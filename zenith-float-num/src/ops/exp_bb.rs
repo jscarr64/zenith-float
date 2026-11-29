@@ -309,3 +309,99 @@ mod tests {
         Ok(())
     }
 }
+
+/// The bit-burst sum is an approximation of a transcendental value, so its result must carry the inexact flag: the
+/// caller (`exp` in pow.rs) rounds it with `try_set_precision`, which treats an unflagged value as exact, and an
+/// unflagged `1 + 2^-p` (the one-term sum for `x = 2^-p`) is an exact tie that ToEven rounds to 1 (the
+/// `exp_just_above_a_tie_at_100032_bits` failure, Jeff 2026-11-28 8:18 PM CT). Every value is checked against MPFR
+/// (through `rug`); exp(0) = 1 is the one exact result.
+#[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
+mod inexact_tests {
+    use super::{exp_arf_bb, ARB_EXP_BB_MIN_PREC};
+    use crate::defs::{Error, Exponent, RoundingMode, Sign};
+    use crate::num::ExactNumNumber;
+    use rug::Float;
+
+    /// `2^k` at `w` bits.
+    fn pow2(k: Exponent, w: usize) -> Result<ExactNumNumber, Error> {
+        let mut x = ExactNumNumber::from_word(1, w)?;
+        x.set_exponent(k + 1);
+        Ok(x)
+    }
+
+    /// The exact value of `z` as an MPFR number.
+    fn to_mpfr(z: &ExactNumNumber) -> Result<Float, String> {
+        let (words, _, sign, e, _) = z.as_raw_parts();
+        let bits = 64 * words.len();
+        let int = rug::Integer::from_digits(words, rug::integer::Order::Lsf);
+        let prec = u32::try_from(bits.max(64)).map_err(|e| e.to_string())?;
+        let mut f = Float::with_val(prec, &int);
+        let shift = isize::try_from(e - bits as Exponent).map_err(|e| e.to_string())?;
+        f <<= shift;
+        Ok(if sign == Sign::Neg { -f } else { f })
+    }
+
+    /// Destination widths of `exp_arf_bb`: the threshold itself, the first width `exp` passes at 10048 bits
+    /// (`p + 64 + 2`), and 2^14 + 66.
+    const WIDTHS: [usize; 3] = [ARB_EXP_BB_MIN_PREC, 10_048 + 66, 16_384 + 66];
+
+    /// Arguments at destination width `p`, at `p + 128` bits so each is exact. With `q = 0` (|x| < 2^-16) the
+    /// fixed-point argument is `x * 2^wp`, `wp = p + 10 + 2 bitlen(p)`, consumed in chunks of `r = 32, 64, ...`
+    /// leading bits (`r` capped at `wp`): 2^-20 sits entirely in the first chunk, 2^-p and its neighbours only in
+    /// the last one (`r = wp`), 2^-20 + 2^-p in both; 2^-1 takes the squaring path (`q = 15`), and 2^(-2p - 101) the
+    /// early return below FLINT's range.
+    fn arguments(p: usize) -> Result<Vec<(String, ExactNumNumber)>, Error> {
+        let w = p + 128;
+        let pe = p as Exponent;
+        let mut v = Vec::new();
+        for k in [-pe, -pe - 1, -pe - 2, 1 - pe, -20, -1, -2 * pe - 101] {
+            v.push((format!("2^{k}"), pow2(k, w)?));
+        }
+        let both = pow2(-20, w)?.add(&pow2(-pe, w)?, w, RoundingMode::None)?;
+        v.push((format!("2^-20 + 2^-{p}"), both));
+        Ok(v)
+    }
+
+    #[test]
+    fn bit_burst_result_is_flagged_inexact_and_within_two_ulps_of_mpfr() -> Result<(), String> {
+        let er = |e: Error| format!("{e:?}");
+        for p in WIDTHS {
+            for (label, x) in arguments(p).map_err(er)? {
+                let fx = to_mpfr(&x)?;
+                let k = label.trim_start_matches("2^").parse::<i64>().ok();
+                if let Some(k) = k {
+                    if fx != Float::with_val(64, 1) << k as isize {
+                        return Err(format!("argument {label} was built as {fx}"));
+                    }
+                }
+                let z = exp_arf_bb(&x, p).map_err(er)?;
+                if !z.inexact() {
+                    return Err(format!("exp_arf_bb({label}, {p}) is not flagged inexact"));
+                }
+                let hi = u32::try_from(3 * p).map_err(|e| e.to_string())?;
+                let want = Float::with_val(hi, fx.exp_ref());
+                let err = Float::with_val(hi, to_mpfr(&z)? - &want).abs();
+                // The result lies in [1, 2) (2^-1 gives e^0.5): two units of 2^(1 - p) bound the truncation error.
+                let bound = Float::with_val(64, 1) << (2 - p as isize);
+                if err > bound {
+                    return Err(format!(
+                        "exp_arf_bb({label}, {p}) is {err} away from MPFR, more than 2^{}",
+                        2 - p as i64
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn bit_burst_of_zero_is_exactly_one() -> Result<(), String> {
+        let er = |e: Error| format!("{e:?}");
+        let z =
+            exp_arf_bb(&ExactNumNumber::new(64).map_err(er)?, ARB_EXP_BB_MIN_PREC).map_err(er)?;
+        if z.inexact() || to_mpfr(&z)? != 1 {
+            return Err(format!("exp_arf_bb(0) is {z:?}, not an exact 1"));
+        }
+        Ok(())
+    }
+}
