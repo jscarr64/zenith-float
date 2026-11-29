@@ -371,6 +371,26 @@ mod tests {
 
     #[cfg(feature = "std")]
     #[test]
+    fn csv_temp_file_is_removed_when_the_body_panics() {
+        let path = pid_temp_path("zenith_csv_body_panics");
+        let unwound = std::panic::catch_unwind(|| {
+            with_temp_file(&path, |p| -> Result<(), crate::Error> {
+                std::fs::write(p, b"1\n").map_err(|_| crate::Error::InvalidArgument)?;
+                std::panic::resume_unwind(Box::new("the body unwinds after writing"))
+            })
+        });
+        assert!(unwound.is_err(), "the body must unwind");
+        let leaked = path.exists();
+        let _ = std::fs::remove_file(&path);
+        assert!(
+            !leaked,
+            "{} left behind after the body unwound",
+            path.display()
+        );
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
     fn csv_path_roundtrip() -> Result<(), crate::Error> {
         let a = Ieee64Array::from_shape(
             2,
