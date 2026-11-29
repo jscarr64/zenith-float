@@ -329,15 +329,25 @@ mod tests {
         std::env::temp_dir().join(format!("{}.{}.csv", stem, std::process::id()))
     }
 
-    /// Runs `body` on `path`, then removes the file.
+    /// Removes its file when dropped, so an early `?` return cannot leave the file behind.
+    #[cfg(feature = "std")]
+    struct RemoveOnDrop<'a>(&'a std::path::Path);
+
+    #[cfg(feature = "std")]
+    impl Drop for RemoveOnDrop<'_> {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(self.0);
+        }
+    }
+
+    /// Runs `body` on `path`; the file is removed on every return, an `Err` included.
     #[cfg(feature = "std")]
     fn with_temp_file<T>(
         path: &std::path::Path,
         body: impl FnOnce(&std::path::Path) -> Result<T, crate::Error>,
     ) -> Result<T, crate::Error> {
-        let v = body(path)?;
-        let _ = std::fs::remove_file(path);
-        Ok(v)
+        let _remove = RemoveOnDrop(path);
+        body(path)
     }
 
     #[cfg(feature = "std")]
