@@ -5,8 +5,10 @@
 #   tools/digests.sh run [MANIFEST] OUTDIR       one file OUTDIR/<target>-<profile>-t<threads>.txt per run
 #   tools/digests.sh compare OUTDIR [EXPECTED]   exit 1 and print the first differing line of every run that differs from EXPECTED
 #   tools/digests.sh all                         run into a temp dir, compare, remove it (the gate step)
-# The '#' lines of a run file (arch, pointer width) are not compared. Env: DIGESTS_CARGO (default cargo), DIGESTS_TMP (where the test writes;
-# default <target dir>/tmp, or <target dir>/<triple>/tmp with --target). A manifest line is a target triple or `host`; a target needs its std installed and a way to
+# The '#' lines of a run file (arch, pointer width) are not compared. Env: DIGESTS_CARGO (default cargo). Every run gets its own fresh dir
+# (under zb_scratch, removed at exit), passed to the test as ZB_DIGESTS_DIR; the test writes grid_digests.txt there. Two jobs on one
+# target dir therefore never share the file (a shared CARGO_TARGET_TMPDIR let one job's rm -f delete the file another job had just
+# written: a false RUN WROTE NO DIGEST FILE). A manifest line is a target triple or `host`; a target needs its std installed and a way to
 # execute its binaries (a native one, or CARGO_TARGET_<TRIPLE>_RUNNER); a run that fails makes the job fail, it is never skipped.
 # shellcheck source=tools/runlog.sh
 . "${BASH_SOURCE[0]%/*}/runlog.sh"; runlog_wrap digests "$@"   # run log (tools/runlog.sh)
@@ -14,15 +16,16 @@ set -u
 export LC_ALL=C
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cargo_cmd=${DIGESTS_CARGO:-cargo}
-tbase=${CARGO_TARGET_DIR:-$root/target}   # the harness writes to $CARGO_TARGET_TMPDIR: <target dir>/tmp for the host, <target dir>/<triple>/tmp for --target
 threads_list="1 7"
 test_filter=grid_digests_write
 
 rows() { grep -v '^#' "$1"; }
 
 do_run() { # do_run MANIFEST OUTDIR
-  local manifest="$1" out="$2" n=0 target profile th label args
+  local manifest="$1" out="$2" n=0 target profile th label args runs rd
   mkdir -p "$out" || return 1
+  runs=$(mktemp -d "$(zb_scratch)"/zb-digests-runs.XXXXXX) || return 1
+  runlog_on_exit "rm -rf \"$runs\""
   while IFS= read -r target; do
     case "$target" in ''|'#'*) continue ;; esac
     n=$((n + 1))
@@ -32,14 +35,13 @@ do_run() { # do_run MANIFEST OUTDIR
         args=(test)
         [ "$profile" = release ] && args+=(--release)
         [ "$target" != host ] && args+=(--target "$target")
-        tmpdir=${DIGESTS_TMP:-$tbase/tmp}
-        [ "$target" != host ] && tmpdir=${DIGESTS_TMP:-$tbase/$target/tmp}
         args+=(--test harness "$test_filter" -- "--test-threads=$th")
-        rm -f "$tmpdir/grid_digests.txt"
+        rd="$runs/$label"
+        mkdir "$rd" || { echo "digests: the manifest lists $target twice"; return 1; }
         echo "digests: $label"
-        (cd "$root" && "$cargo_cmd" "${args[@]}") >"$out/$label.log" 2>&1 || { echo "digests: RUN FAILED: $label (see $out/$label.log)"; tail -5 "$out/$label.log"; return 1; }
-        [ -s "$tmpdir/grid_digests.txt" ] || { echo "digests: RUN WROTE NO DIGEST FILE: $label"; return 1; }
-        cp "$tmpdir/grid_digests.txt" "$out/$label.txt" || return 1
+        (cd "$root" && ZB_DIGESTS_DIR="$rd" "$cargo_cmd" "${args[@]}") >"$out/$label.log" 2>&1 || { echo "digests: RUN FAILED: $label (see $out/$label.log)"; tail -5 "$out/$label.log"; return 1; }
+        [ -s "$rd/grid_digests.txt" ] || { echo "digests: RUN WROTE NO DIGEST FILE: $label"; return 1; }
+        cp "$rd/grid_digests.txt" "$out/$label.txt" || return 1
       done
     done
   done < "$manifest"

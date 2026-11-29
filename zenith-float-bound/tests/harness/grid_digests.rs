@@ -3,7 +3,7 @@
 //! profiles and test-thread counts by tools/digests.sh. Suites: `splitmix` (the rng stream), `generators` (S2 draws), `mag_grid` (every Mag
 //! op over an edge grid of operands, plus the ulp helpers over PS-fast) and `ball_rows` (the exact-integer recomputation of every row of
 //! tests/goldens/ball_exact_ops.txt). The expected digests are pinned in tools/digest_expected.txt; a mismatch prints the actual rows.
-//! The digest file of the current run is written to `$CARGO_TARGET_TMPDIR/grid_digests.txt` (rows only matter to the script; the `#` header
+//! The digest file of the current run is written to `$ZB_DIGESTS_DIR/grid_digests.txt` (default `$CARGO_TARGET_TMPDIR`) (rows only matter to the script; the `#` header
 //! lines name the arch and pointer width and are NOT compared). Oracle: FNV-1a published vectors; sensitivity and thread-independence tests.
 
 use crate::common::ballrows::{check_row, parse_row, Checked};
@@ -14,7 +14,8 @@ use crate::common::generators::{
 use crate::common::goldens::golden_dir;
 use crate::common::rng::SplitMix64;
 use crate::common::seeds::{seed_for, CASE_CLASS_GATE};
-use crate::common::{expect_eq, pid_tmp_path, RemoveOnDrop};
+use crate::common::{expect_eq, RemoveOnDrop};
+use std::path::PathBuf;
 use zenith_float_bound::mag::Mag;
 
 const EXPS: [i64; 25] = [
@@ -340,10 +341,13 @@ fn grid_digests_match_the_committed_expected_digests() -> Result<(), String> {
 #[test]
 fn grid_digests_write_the_digest_file_for_the_script() -> Result<(), String> {
     let rows = rows_sequential()?;
-    // tools/digests.sh reads this fixed name, so the text is written and checked in a per-process file, then renamed
-    // into place: a concurrent run on the same target dir can no longer truncate the file between write and read.
-    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("grid_digests.txt");
-    let staged = RemoveOnDrop(pid_tmp_path("grid_digests", "txt"));
+    // tools/digests.sh gives every run its own dir in ZB_DIGESTS_DIR (default CARGO_TARGET_TMPDIR) and reads the fixed name
+    // grid_digests.txt there. The text is written and checked in a per-process file, then renamed into place, so a concurrent
+    // run on the same dir can no longer truncate the file between write and read.
+    let dir = std::env::var_os("ZB_DIGESTS_DIR")
+        .map_or_else(|| PathBuf::from(env!("CARGO_TARGET_TMPDIR")), PathBuf::from);
+    let path = dir.join("grid_digests.txt");
+    let staged = RemoveOnDrop(dir.join(format!("grid_digests.{}.txt", std::process::id())));
     let text = format!(
         "# zenith-float-bound grid digests (S13); arch={} pointer_width={} (these two lines are not compared)\n# columns: SUITE WORDS FNV1A64\n{}",
         std::env::consts::ARCH,

@@ -46,13 +46,15 @@ cat > "$t/fakecargo" <<'FC'
 echo "$*" >> "$FAKE_LOG"
 [ -n "${FAKE_FAIL:-}" ] && exit 1
 [ -n "${FAKE_NOFILE:-}" ] && exit 0
-mkdir -p "$DIGESTS_TMP"; printf '# fake\n%s\n' "$FAKE_ROWS" > "$DIGESTS_TMP/grid_digests.txt"
+echo "$ZB_DIGESTS_DIR" >> "$FAKE_DIRS"
+[ -d "$ZB_DIGESTS_DIR" ] && [ -z "$(ls -A "$ZB_DIGESTS_DIR")" ] || exit 1
+printf '# fake\n%s\n' "$FAKE_ROWS" > "$ZB_DIGESTS_DIR/grid_digests.txt"
 [ -n "${FAKE_FAIL_AFTER_WRITE:-}" ] && exit 1
 exit 0
 FC
 chmod +x "$t/fakecargo"
 printf '# manifest\nhost\naarch64-unknown-linux-gnu\n' > "$t/manifest.txt"
-export DIGESTS_CARGO="$t/fakecargo" DIGESTS_TMP="$t/tmp" FAKE_LOG="$t/log" FAKE_ROWS="$ROWS"
+export DIGESTS_CARGO="$t/fakecargo" FAKE_LOG="$t/log" FAKE_DIRS="$t/dirs" FAKE_ROWS="$ROWS" ZB_SCRATCH="$t/scratch"
 ck; "$d" run "$t/manifest.txt" "$t/runs" >/dev/null 2>&1 || fail "run failed with a working fake cargo"
 ck; [ "$(ls "$t/runs"/*.txt | wc -l)" = 8 ] || fail "run did not collect 2 targets x 2 profiles x 2 thread counts: $(ls "$t/runs")"
 ck; [ "$(wc -l < "$t/log")" = 8 ] || fail "run made $(wc -l < "$t/log") cargo calls, want 8"
@@ -60,9 +62,12 @@ ck; grep -q -- '--release .*--target aarch64-unknown-linux-gnu' "$t/log" || grep
 ck; [ "$(grep -c -- '--target' "$t/log")" = 4 ] || fail "the host runs must not pass --target"
 ck; [ "$(grep -c -- '--test-threads=1' "$t/log")" = 4 ] && [ "$(grep -c -- '--test-threads=7' "$t/log")" = 4 ] || fail "thread counts 1 and 7 are not both run for every cell"
 ck; "$d" compare "$t/runs" "$t/expected.txt" >/dev/null 2>&1 || fail "the collected fake runs do not compare equal"
+# 8. per-run isolation (F5): every run gets its own fresh, empty ZB_DIGESTS_DIR, and none is left after the job
+ck; [ "$(sort -u "$t/dirs" | wc -l)" = 8 ] || fail "the 8 runs did not get 8 distinct ZB_DIGESTS_DIR: $(cat "$t/dirs")"
+ck; [ -z "$(ls -A "$t/scratch")" ] || fail "per-run digest dirs left behind: $(ls -A "$t/scratch")"
 ck; FAKE_FAIL=1 "$d" run "$t/manifest.txt" "$t/runs2" >/dev/null 2>&1 && fail "a failing cargo run was accepted"
 ck; FAKE_FAIL_AFTER_WRITE=1 "$d" run "$t/manifest.txt" "$t/runs5" >/dev/null 2>&1 && fail "a cargo run that failed after writing the file was accepted"
-ck; FAKE_NOFILE=1 rm -f "$t/tmp/grid_digests.txt"; FAKE_NOFILE=1 "$d" run "$t/manifest.txt" "$t/runs3" >/dev/null 2>&1 && fail "a run that wrote no digest file was accepted"
+ck; FAKE_NOFILE=1 "$d" run "$t/manifest.txt" "$t/runs3" >/dev/null 2>&1 && fail "a run that wrote no digest file was accepted"
 ck; printf '# manifest only comments\n' > "$t/m0.txt"; "$d" run "$t/m0.txt" "$t/runs4" >/dev/null 2>&1 && fail "an empty manifest was accepted"
-st_done digests 22   # WANT: cases this script runs (tools/selftest_cases.sh)
+st_done digests 24   # WANT: cases this script runs (tools/selftest_cases.sh)
 echo "digests selftest: ok"
