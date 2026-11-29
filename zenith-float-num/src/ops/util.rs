@@ -91,17 +91,22 @@ impl ExactNumNumber {
         }
     }
 
-    /// Reduce `self` to interval (-2*pi; 2*pi)
+    /// Reduce `self` to interval (-2*pi; 2*pi), at the precision of `self`.
     pub(crate) fn reduce_trig_arg(self, cc: &mut Consts, rm: RoundingMode) -> Result<Self, Error> {
         if self.exponent() > 2 {
             // π carries exponent(self) extra bits, so the remainder keeps every bit of `self`;
             // the width is checked (`MemoryAllocation` past what the machine holds), never capped.
-            let width = reduction_width(self.mantissa_max_bit_len(), self.exponent())?;
+            let p_self = self.mantissa_max_bit_len();
+            let width = reduction_width(p_self, self.exponent())?;
             let mut pi = cc.pi_num(width, rm)?;
 
             pi.set_exponent(pi.exponent() + 1);
 
-            self.rem(&pi)
+            // The remainder is good to about 2^(3 - p_self) absolute, so its bits past p_self carry nothing;
+            // keeping π's width would run the series after it at p_self + exponent(self) bits.
+            let mut r = self.rem(&pi)?;
+            r.set_precision(p_self, RoundingMode::None)?;
+            Ok(r)
         } else {
             Ok(self)
         }
@@ -280,6 +285,27 @@ mod tests {
             up.abs_below_two_pi(&mut cc, 127),
             Err(Error::PrecisionRetryExhausted)
         );
+        Ok(())
+    }
+
+    /// The reduced argument of `2^E` (E = 66000 and 10^6, past main's old 2^16 cap) keeps the argument's own 64
+    /// bits, not the `64 + E` bits of the π it was reduced with: the series after it runs at the working
+    /// precision. Its value is the 64-bit truncation of the full-width remainder.
+    #[test]
+    fn reduced_argument_keeps_the_working_precision() -> Result<(), Error> {
+        let mut cc = Consts::new()?;
+        for e in [66_000i64, 1_000_000] {
+            let x = word(0x8000_0000_0000_0000, e + 1)?;
+            let r = x.reduce_trig_arg(&mut cc, RoundingMode::None)?;
+            assert_eq!(r.mantissa_max_bit_len(), 64, "2^{e}");
+            let x = word(0x8000_0000_0000_0000, e + 1)?;
+            let width = reduction_width(64, e + 1)?;
+            let mut pi = cc.pi_num(width, RoundingMode::None)?;
+            pi.set_exponent(pi.exponent() + 1);
+            let mut full = x.rem(&pi)?;
+            full.set_precision(64, RoundingMode::None)?;
+            assert_eq!(r.cmp(&full), 0, "2^{e}: {r:?} vs {full:?}");
+        }
         Ok(())
     }
 
