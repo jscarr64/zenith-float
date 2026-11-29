@@ -21,6 +21,7 @@ pub mod overflow_modes;
 pub mod pow_specials;
 pub mod precision_boundaries;
 pub mod rem_exact;
+pub mod rem_pi_exact;
 pub mod retry_budget;
 pub mod rng_isolation;
 pub mod shifted;
