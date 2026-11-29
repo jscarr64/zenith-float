@@ -321,6 +321,44 @@ mod tests {
         Ok(())
     }
 
+    /// `temp_dir()/<stem>.<pid>.csv`. One file per process: temp_dir() is shared by every concurrent cargo test run on
+    /// the host (gate slots, agents, cargo-mutants copies), and a fixed name let one run's remove_file or truncating
+    /// write hit another run between its write and read (Error: InvalidArgument from read_to_string, or an empty read).
+    #[cfg(feature = "std")]
+    fn pid_temp_path(stem: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("{}.{}.csv", stem, std::process::id()))
+    }
+
+    /// Runs `body` on `path`, then removes the file.
+    #[cfg(feature = "std")]
+    fn with_temp_file<T>(
+        path: &std::path::Path,
+        body: impl FnOnce(&std::path::Path) -> Result<T, crate::Error>,
+    ) -> Result<T, crate::Error> {
+        let v = body(path)?;
+        let _ = std::fs::remove_file(path);
+        Ok(v)
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn csv_temp_file_is_removed_when_the_body_fails() -> Result<(), crate::Error> {
+        let path = pid_temp_path("zenith_csv_body_fails");
+        let r = with_temp_file(&path, |p| {
+            std::fs::write(p, b"1,x\n").map_err(|_| crate::Error::InvalidArgument)?;
+            Ieee64Array::from_csv(p)
+        });
+        assert!(r.is_err(), "a non-numeric cell must fail the read");
+        let leaked = path.exists();
+        let _ = std::fs::remove_file(&path);
+        assert!(
+            !leaked,
+            "{} left behind after the body failed",
+            path.display()
+        );
+        Ok(())
+    }
+
     #[cfg(feature = "std")]
     #[test]
     fn csv_path_roundtrip() -> Result<(), crate::Error> {
@@ -335,14 +373,11 @@ mod tests {
             ],
         )
         .ok_or(crate::Error::InvalidArgument)?;
-        // One file per process: temp_dir() is shared by every concurrent cargo test run on the host (gate slots,
-        // agents, cargo-mutants copies), and a fixed name let one run's remove_file or truncating write hit
-        // another run between its write and read (Error: InvalidArgument from read_to_string, or an empty read).
-        let path =
-            std::env::temp_dir().join(format!("zenith_csv_path_gold.{}.csv", std::process::id()));
-        a.to_csv(&path)?;
-        let b = Ieee64Array::from_csv(&path)?;
-        let _ = std::fs::remove_file(&path);
+        let path = pid_temp_path("zenith_csv_path_gold");
+        let b = with_temp_file(&path, |p| {
+            a.to_csv(p)?;
+            Ieee64Array::from_csv(p)
+        })?;
         assert_eq!(a.as_bits(), b.as_bits());
         assert!(Ieee64Array::from_csv("/no/such/zenith_csv_missing.csv").is_err());
         Ok(())
