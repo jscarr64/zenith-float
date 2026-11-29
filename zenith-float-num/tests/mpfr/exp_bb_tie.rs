@@ -19,6 +19,7 @@ use std::ops::Neg;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use zenith_float_num::{Consts, ExactNum, Exponent, RoundingMode, WORD_BIT_SIZE};
+use zenith_float_testkit::test_time;
 
 type Res = Result<(), Box<dyn std::error::Error>>;
 type Answer = (Vec<ExactNum>, Consts, ExactNum);
@@ -45,8 +46,8 @@ fn exp_all_modes(
         let out: Vec<ExactNum> = MODES.iter().map(|&rm| x.exp(p, rm, &mut cc)).collect();
         let _ = tx.send((out, cc, x));
     });
-    rx.recv_timeout(Duration::from_secs(limit))
-        .map_err(|_| format!("exp({info}) at p={p} did not return within {limit} s").into())
+    test_time::wait_row(&rx, Duration::from_secs(limit))
+        .map_err(|w| format!("exp({info}) at p={p} did not return within {limit} s: {w:?}").into())
 }
 
 /// Checks every mode of `exp(x, p)` against MPFR bit for bit.

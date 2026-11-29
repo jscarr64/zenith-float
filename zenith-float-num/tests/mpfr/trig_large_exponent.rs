@@ -12,6 +12,7 @@ use rug::Float;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use zenith_float_num::{Consts, ExactNum, RoundingMode};
+use zenith_float_testkit::test_time;
 
 type Res = Result<(), Box<dyn std::error::Error>>;
 
@@ -42,9 +43,9 @@ fn trig_of_pow2(
         let _ = tx.send(run());
     });
     let t = Instant::now();
-    let rows = rx.recv_timeout(limit).map_err(|_| {
+    let rows = test_time::wait_row(&rx, limit).map_err(|w| {
         format!(
-            "trig of 2^{e} did not finish within {} s (series at the π width?)",
+            "trig of 2^{e} did not finish within {} s (series at the π width?): {w:?}",
             limit.as_secs()
         )
     })??;
@@ -88,13 +89,12 @@ fn trig_of_two_to_the_e_matches_mpfr() -> Res {
     Ok(())
 }
 
-/// 2^(2^24), ToEven and Up, within 300 s (f051a9c3: one sin call did not finish in 900 s). Full tier only.
+/// 2^(2^24), every mode, within 300 s (f051a9c3: one sin call did not finish in 900 s). Full tier only.
 #[test]
 fn trig_of_two_to_the_2_24_is_bounded() -> Res {
     if crate::mpfr::common::fast_tier_skips_100032_bits("trig_of_two_to_the_2_24_is_bounded") {
         return Ok(());
     }
-    const M: [RoundingMode; 2] = [RoundingMode::ToEven, RoundingMode::Up];
-    let rows = trig_of_pow2(1 << 24, &M, Duration::from_secs(300))?;
+    let rows = trig_of_pow2(1 << 24, &MODES, Duration::from_secs(300))?;
     check_rows(1 << 24, rows)
 }

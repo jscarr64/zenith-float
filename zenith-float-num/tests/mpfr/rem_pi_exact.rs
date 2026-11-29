@@ -15,6 +15,7 @@ use std::ops::Neg;
 use std::sync::mpsc;
 use std::time::Duration;
 use zenith_float_num::{Consts, ExactNum, Exponent, Radix, RoundingMode, WORD_BIT_SIZE};
+use zenith_float_testkit::test_time;
 
 type Res = Result<(), Box<dyn std::error::Error>>;
 
@@ -41,8 +42,8 @@ fn rem_pi_all_modes(
         let out: Vec<ExactNum> = MODES.iter().map(|&rm| x.rem_pi(p, rm, &mut cc)).collect();
         let _ = tx.send((out, cc, x));
     });
-    rx.recv_timeout(Duration::from_secs(TIMEOUT_S)).map_err(|_| {
-        format!("rem_pi({info}) at p={p} did not return within {TIMEOUT_S} s (unbounded reduction loop)").into()
+    test_time::wait_row(&rx, Duration::from_secs(TIMEOUT_S)).map_err(|w| {
+        format!("rem_pi({info}) at p={p} did not return within {TIMEOUT_S} s (unbounded reduction loop): {w:?}").into()
     })
 }
 
