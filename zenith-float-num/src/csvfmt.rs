@@ -335,7 +335,11 @@ mod tests {
             ],
         )
         .ok_or(crate::Error::InvalidArgument)?;
-        let path = std::env::temp_dir().join("zenith_csv_path_gold.csv");
+        // One file per process: temp_dir() is shared by every concurrent cargo test run on the host (gate slots,
+        // agents, cargo-mutants copies), and a fixed name let one run's remove_file or truncating write hit
+        // another run between its write and read (Error: InvalidArgument from read_to_string, or an empty read).
+        let path =
+            std::env::temp_dir().join(format!("zenith_csv_path_gold.{}.csv", std::process::id()));
         a.to_csv(&path)?;
         let b = Ieee64Array::from_csv(&path)?;
         let _ = std::fs::remove_file(&path);
