@@ -183,7 +183,10 @@ pub(crate) fn exp_arf_bb(x: &ExactNumNumber, p: usize) -> Result<ExactNumNumber,
         if mag > 200 {
             return Err(Error::ExponentOverflow(x.sign()));
         }
-        return ExactNumNumber::from_word(1, p);
+        // 1 approximates exp(x) for a nonzero x: never an exact value.
+        let mut one = ExactNumNumber::from_word(1, p)?;
+        one.set_inexact(true);
+        return Ok(one);
     }
 
     let q = if mag + ARGRED_BITS > 0 { mag + ARGRED_BITS } else { 0 };
@@ -252,6 +255,9 @@ pub(crate) fn exp_arf_bb(x: &ExactNumNumber, p: usize) -> Result<ExactNumNumber,
     }
 
     z.set_precision(p, RoundingMode::None)?;
+    // exp of a nonzero number is transcendental: the truncated sum is an approximation, never an exact value
+    // (`try_set_precision` in the caller would take an unflagged `1 + 2^-p` for an exact tie).
+    z.set_inexact(true);
     Ok(z)
 }
 
@@ -348,13 +354,13 @@ mod inexact_tests {
     /// Arguments at destination width `p`, at `p + 128` bits so each is exact. With `q = 0` (|x| < 2^-16) the
     /// fixed-point argument is `x * 2^wp`, `wp = p + 10 + 2 bitlen(p)`, consumed in chunks of `r = 32, 64, ...`
     /// leading bits (`r` capped at `wp`): 2^-20 sits entirely in the first chunk, 2^-p and its neighbours only in
-    /// the last one (`r = wp`), 2^-20 + 2^-p in both; 2^-1 takes the squaring path (`q = 15`), and 2^(-2p - 101) the
-    /// early return below FLINT's range.
+    /// the last one (`r = wp`), 2^-20 + 2^-p in both; 2^-1 takes the squaring path (`q = 15`), and 2^(-2p - 102) (exponent
+    /// -2p - 101) the early return below FLINT's range.
     fn arguments(p: usize) -> Result<Vec<(String, ExactNumNumber)>, Error> {
         let w = p + 128;
         let pe = p as Exponent;
         let mut v = Vec::new();
-        for k in [-pe, -pe - 1, -pe - 2, 1 - pe, -20, -1, -2 * pe - 101] {
+        for k in [-pe, -pe - 1, -pe - 2, 1 - pe, -20, -1, -2 * pe - 102] {
             v.push((format!("2^{k}"), pow2(k, w)?));
         }
         let both = pow2(-20, w)?.add(&pow2(-pe, w)?, w, RoundingMode::None)?;
