@@ -8,13 +8,13 @@
 
 use crate::common::ballrows::{check_row, parse_row, Checked};
 use crate::common::digest::Digest;
-use crate::common::expect_eq;
 use crate::common::generators::{
     draw_ball, draw_exponent, draw_mantissa, draw_precision, ExpDomain, PrecSource, PS_FAST,
 };
 use crate::common::goldens::golden_dir;
 use crate::common::rng::SplitMix64;
 use crate::common::seeds::{seed_for, CASE_CLASS_GATE};
+use crate::common::{expect_eq, pid_tmp_path, RemoveOnDrop};
 use zenith_float_bound::mag::Mag;
 
 const EXPS: [i64; 25] = [
@@ -340,14 +340,18 @@ fn grid_digests_match_the_committed_expected_digests() -> Result<(), String> {
 #[test]
 fn grid_digests_write_the_digest_file_for_the_script() -> Result<(), String> {
     let rows = rows_sequential()?;
+    // tools/digests.sh reads this fixed name, so the text is written and checked in a per-process file, then renamed
+    // into place: a concurrent run on the same target dir can no longer truncate the file between write and read.
     let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("grid_digests.txt");
+    let staged = RemoveOnDrop(pid_tmp_path("grid_digests", "txt"));
     let text = format!(
         "# zenith-float-bound grid digests (S13); arch={} pointer_width={} (these two lines are not compared)\n# columns: SUITE WORDS FNV1A64\n{}",
         std::env::consts::ARCH,
         usize::BITS,
         rows
     );
-    std::fs::write(&path, &text).map_err(|e| format!("{:?}: {}", path, e))?;
-    let back = std::fs::read_to_string(&path).map_err(|e| format!("{:?}: {}", path, e))?;
-    expect_eq("file text", &back, &text)
+    std::fs::write(&staged.0, &text).map_err(|e| format!("{:?}: {}", staged.0, e))?;
+    let back = std::fs::read_to_string(&staged.0).map_err(|e| format!("{:?}: {}", staged.0, e))?;
+    expect_eq("file text", &back, &text)?;
+    std::fs::rename(&staged.0, &path).map_err(|e| format!("{:?} -> {:?}: {}", staged.0, path, e))
 }

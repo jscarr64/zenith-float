@@ -4,10 +4,10 @@
 //! tools/tightness_selftest.sh, so the Rust writer and the Python reader agree on the format. Oracle: hand arithmetic. Every checker
 //! gets a wrong input it must reject (a ratio one unit over the tight bound, malformed rows, an unsorted file).
 
-use crate::common::expect_eq;
 use crate::common::tightness::{
     check_tight, p99_rank, parse_results, slack_q16, CellStat, TightnessLog, Q16_ONE,
 };
+use crate::common::{expect_eq, pid_tmp_path, RemoveOnDrop};
 
 const PINNED: &str = "# zenith-float-bound tightness results (S12), written by the tightness sets; ratio = rad / R_ref in units of 1/65536 (q16), rounded up\n# columns: OP PREC COUNT MIN MEDIAN P99 MAX\nadd 24 3 65536 65536 98304 98304\nadd 53 2 0 0 131072 131072\nmul 24 4 10 20 40 40\n";
 
@@ -178,14 +178,12 @@ fn record_rejects_bad_names_precisions_and_references() -> Result<(), String> {
 
 #[test]
 fn write_results_writes_the_rendered_text() -> Result<(), String> {
-    let path =
-        std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("tightness_selftest_results.txt");
-    fixture_log()?.write_results(&path)?;
-    let back = std::fs::read_to_string(&path).map_err(|e| format!("{:?}: {}", path, e))?;
+    let file = RemoveOnDrop(pid_tmp_path("tightness_selftest_results", "txt"));
+    let path = &file.0;
+    fixture_log()?.write_results(path)?;
+    let back = std::fs::read_to_string(path).map_err(|e| format!("{:?}: {}", path, e))?;
     expect_eq("file text", &back.as_str(), &PINNED)?;
-    let unwritable = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("no-such-dir")
-        .join("x.txt");
+    let unwritable = pid_tmp_path("no-such-dir", "d").join("x.txt");
     if fixture_log()?.write_results(&unwritable).is_ok() {
         return Err(String::from("writing into a missing directory succeeded"));
     }

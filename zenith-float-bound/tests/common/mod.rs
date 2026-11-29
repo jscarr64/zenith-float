@@ -18,6 +18,22 @@ pub mod shrink;
 pub mod tightness;
 
 use core::fmt::Debug;
+use std::path::{Path, PathBuf};
+
+/// `$CARGO_TARGET_TMPDIR/<stem>.<pid>.<ext>`. Every test process built into one target dir shares CARGO_TARGET_TMPDIR, so a
+/// fixed name let one run's truncating write hit another run between its write and read; the pid keeps the file per process.
+pub fn pid_tmp_path(stem: &str, ext: &str) -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{}.{}.{}", stem, std::process::id(), ext))
+}
+
+/// Removes its file when dropped, so an early `?` return cannot leave the file behind.
+pub struct RemoveOnDrop(pub PathBuf);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
 
 /// A failing check returns `Err` (never a panic): `label` names the check, `got` and `want` are printed with `{:?}`.
 pub fn expect_eq<T: PartialEq + Debug>(label: &str, got: &T, want: &T) -> Result<(), String> {
