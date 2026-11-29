@@ -470,26 +470,29 @@ mod cost_overflow_tests {
         for p in ps {
             assert_iter(p);
         }
-        // Smallest precision whose clamped iter cost is `u64::MAX`, when one exists.
+        // Smallest precision whose clamped iter cost is `u64::MAX`. The cap is reached below
+        // MAX_PRECISION: `9 * isqrt(2^60 - 1)^3 = 9 * (2^30 - 1)^3 > u64::MAX`, and p = 1 is far below it.
         let max_p = crate::defs::MAX_PRECISION;
-        if tan_iter_oracle(max_p) == u64::MAX && tan_iter_oracle(1) != u64::MAX {
-            let mut lo = 1usize;
-            let mut hi = max_p;
-            while lo.checked_add(1).is_some_and(|n| n < hi) {
-                let mid = lo + (hi - lo) / 2;
-                if tan_iter_oracle(mid) == u64::MAX {
-                    hi = mid;
-                } else {
-                    lo = mid;
-                }
+        assert_eq!(
+            tan_iter_oracle(max_p),
+            u64::MAX,
+            "cap reached at MAX_PRECISION"
+        );
+        assert!(tan_iter_oracle(1) != u64::MAX, "p = 1 below the cap");
+        let mut lo = 1usize;
+        let mut hi = max_p;
+        while lo + 1 < hi {
+            let mid = lo + (hi - lo) / 2;
+            if tan_iter_oracle(mid) == u64::MAX {
+                hi = mid;
+            } else {
+                lo = mid;
             }
-            assert!(tan_iter_oracle(lo) != u64::MAX, "lo={lo}");
-            assert_eq!(tan_iter_oracle(hi), u64::MAX, "hi={hi}");
-            assert_iter(lo);
-            assert_iter(hi);
-        } else {
-            // On 32-bit, `9 * isqrt(MAX_PRECISION)^3` stays below `u64::MAX`.
-            assert!(tan_iter_oracle(max_p) != u64::MAX, "cap not reachable");
         }
+        assert!(tan_iter_oracle(lo) != u64::MAX, "lo={lo}");
+        assert_eq!(tan_iter_oracle(hi), u64::MAX, "hi={hi}");
+        assert_eq!(lo + 1, hi, "lo={lo} hi={hi}");
+        assert_iter(lo);
+        assert_iter(hi);
     }
 }

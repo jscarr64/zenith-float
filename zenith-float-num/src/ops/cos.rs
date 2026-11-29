@@ -421,8 +421,8 @@ mod cost_overflow_tests {
         // 15: fifteen reductions; the product is 15 * (f(p) + p) before the clamp.
         let ns = [1_usize, 15_usize];
         // 1625: first p of the isqrt(p)^3 branch; 40^2 = 1_600 <= 1625 < 1_681 = 41^2; <= MAX_PRECISION on every target.
-        // 2_643_876 = 1626^2: isqrt = 1626, 1626^3 = 4_298_942_376 > u32::MAX; still <= 2^30 - 2.
-        // MAX_PRECISION: 2^30 - 2 on 32-bit (isqrt = 32_767, 32_767^3 > u32::MAX) and 2^60 - 1 on 64-bit (isqrt = 2^30 - 1, cube > u64::MAX).
+        // 2_643_876 = 1626^2: first p with isqrt = 1626, 1626^3 = 4_298_942_376.
+        // MAX_PRECISION = 2^60 - 1: isqrt = 2^30 - 1, cube > u64::MAX.
         let ps = [1625_usize, 2_643_876_usize, crate::defs::MAX_PRECISION];
         for n in ns {
             for p in ps {
@@ -475,7 +475,7 @@ mod cost_overflow_tests {
         run_bounded(30, || {
             // On 64-bit the cost plateau (all costs clamped at u64::MAX) must stop the loop via `cost2 < cost1` being false.
             let p = crate::defs::MAX_PRECISION;
-            // 2 * MAX_PRECISION: add cost of two numbers. 2*(2^60 - 1) and 2*(2^30 - 2) both fit in usize.
+            // 2 * MAX_PRECISION: add cost of two numbers. 2*(2^60 - 1) fits in usize.
             // 2 * p <= 2^61 always fits u64 on every target.
             let gen = FixedCostGen(u64::try_from(2 * p).unwrap_or(u64::MAX));
             // m = 0: negative exponent is zero, so the first candidate reduction count is floor(log2(p))/2.
@@ -552,7 +552,7 @@ mod cost_overflow_tests {
     #[test]
     fn series_cost_optimize_first_candidate_capped_does_not_underflow() {
         run_bounded(30, || {
-            // p = 1 << 28 = 268_435_456, accepted on 32- and 64-bit. log2_floor(p) = 28, so reduction_num_step = 14.
+            // p = 1 << 28 = 268_435_456, an accepted precision. log2_floor(p) = 28, so reduction_num_step = 14.
             // For m = 14 the initial reduction_times is 0, m_eff = 14,
             // niter = 268_435_456 / (28 - 4 + 14 - 2) / 2 = 3_728_270,
             // calc_mul_cost(p) = (2^14)^3 = 2^42,
@@ -582,13 +582,13 @@ mod cost_overflow_tests {
             assert_evaluated_candidate(p, 15, true, &gen_max);
 
             let p_max = crate::defs::MAX_PRECISION;
-            // 2 * MAX_PRECISION fits u64: 2*(2^30 - 2) on 32-bit and 2*(2^60 - 1) on 64-bit.
+            // 2 * MAX_PRECISION = 2*(2^60 - 1) fits u64.
             let gen_max_p = FixedCostGen(u64::try_from(2 * p_max).unwrap_or(u64::MAX));
-            // m = 0: initial = step. 32-bit step = 14, m_eff = 14, niter = (2^30 - 2) / 37 / 2 = 14_510_024, and 14_510_024 * 32_767^3 = 510_479_344_801_353_209_912 > u64::MAX. 64-bit step = 29, m_eff = 29, denom = 81, niter = (2^60 - 1) / 81 / 2 > 1, and (2^30 - 1)^3 > u64::MAX so calc_mul_cost is already capped.
+            // m = 0: initial = step. step = 29, m_eff = 29, denom = 81, niter = (2^60 - 1) / 81 / 2 > 1, and (2^30 - 1)^3 > u64::MAX so calc_mul_cost is already capped.
             assert_evaluated_candidate(p_max, 0, false, &gen_max_p);
-            // m = 1: initial = step - 1, m_eff = step, the series cost matches the capped m = 0 cost on both widths.
+            // m = 1: initial = step - 1, m_eff = step, the series cost matches the capped m = 0 cost.
             assert_evaluated_candidate(p_max, 1, false, &gen_max_p);
-            // m = 0, ext: niter > 1 on both widths (14_510_024 on 32-bit; (2^60 - 1) / 81 / 2 on 64-bit), so u64::MAX * niter does not fit in u64.
+            // m = 0, ext: niter = (2^60 - 1) / 81 / 2 > 1, so u64::MAX * niter does not fit in u64.
             assert_evaluated_candidate(p_max, 0, true, &gen_max);
             // m = 1, ext: m_eff and niter match m = 0, so u64::MAX * niter does not fit in u64.
             assert_evaluated_candidate(p_max, 1, true, &gen_max);

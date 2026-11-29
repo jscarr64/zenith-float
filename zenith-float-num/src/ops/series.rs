@@ -539,8 +539,8 @@ mod cost_overflow_tests {
         // 1_000_000 = 10^6 <= 2^20: rectangular; isqrt = 10^3 and niter/10 = 10^5. f(p) <= 2^90, so the product fits in u128.
         let niters = [super::RECT_ITER_THRESHOLD - 1, super::RECT_ITER_THRESHOLD, 1_000_000_usize];
         // 1625: first p of the isqrt(p)^3 branch; 40^2 = 1_600 <= 1625 < 1_681 = 41^2; <= MAX_PRECISION on every target.
-        // 2_643_876 = 1626^2: isqrt = 1626, 1626^3 = 4_298_942_376 > u32::MAX; still <= 2^30 - 2.
-        // MAX_PRECISION: 2^30 - 2 on 32-bit (isqrt = 32_767, cube > u32::MAX) and 2^60 - 1 on 64-bit (isqrt = 2^30 - 1, cube > u64::MAX).
+        // 2_643_876 = 1626^2: first p with isqrt = 1626, 1626^3 = 4_298_942_376.
+        // MAX_PRECISION = 2^60 - 1: isqrt = 2^30 - 1, cube > u64::MAX.
         let ps = [1625_usize, 2_643_876_usize, crate::defs::MAX_PRECISION];
         for niter in niters {
             for p in ps {
@@ -571,14 +571,13 @@ mod cost_overflow_tests {
         );
     }
 
-    #[cfg(target_pointer_width = "64")]
     #[test]
     fn series_cost_past_u128_is_capped() {
         let p = crate::defs::MAX_PRECISION;
         // 2p: add cost of two numbers (`calc_add_cost` returns p).
         // 2 * p <= 2^61 always fits u64 on every target.
         let gen = FixedCost(u64::try_from(2 * p).unwrap_or(u64::MAX));
-        // on 64-bit f(p) = isqrt(2^60 - 1)^3 = (2^30 - 1)^3 ~ 2^90, so niter * f(p) ~ 2^130 does not fit u128
+        // f(p) = isqrt(2^60 - 1)^3 = (2^30 - 1)^3 ~ 2^90, so niter * f(p) ~ 2^130 does not fit u128
         let niter = 1_usize << 40;
         assert_eq!(super::series_cost(niter, p, &gen), u64::MAX);
     }

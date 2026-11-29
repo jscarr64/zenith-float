@@ -819,7 +819,7 @@ mod cost_overflow_tests {
     }
 
     fn precisions() -> Vec<usize> {
-        let mut ps = vec![
+        vec![
             // 1: smallest accepted precision; schoolbook branch, f(1) = 1*1 = 1.
             1,
             // 69: last p of the schoolbook branch (p < 70); 69*69 = 4_761.
@@ -830,31 +830,25 @@ mod cost_overflow_tests {
             1624,
             // 1625: first p of the isqrt(p)^3 branch; 40^2 = 1_600 <= 1625 < 1_681 = 41^2.
             1625,
-            // 2_643_875 = 1626^2 - 1, so isqrt = 1625; 1625^3 = 4_291_015_625 <= u32::MAX: last p before the u32 cube overflow.
+            // 2_643_875 = 1626^2 - 1: last p with isqrt = 1625; 1625^3 = 4_291_015_625.
             2_643_875,
-            // 1626^3 = 4_298_942_376 > u32::MAX: first 32-bit overflow.
+            // 2_643_876 = 1626^2: first p with isqrt = 1626; 1626^3 = 4_298_942_376.
             2_643_876,
-            // 2^30 - 2 = usize::MAX / 4 - 1: equals MAX_PRECISION on 32-bit targets. isqrt = 32_767; 32_767^3 = 35_181_150_961_663 > u32::MAX and fits u64.
-            (1_usize << 30) - 2,
-        ];
-        #[cfg(target_pointer_width = "64")]
-        {
-            // 2^32 + 1: low 32 bits are 1, so a u32 truncation of p is 1; first listed p above 2^32.
-            ps.push((1_usize << 32) + 1);
+            // 2^32 - 1: largest p that a u32 conversion keeps; isqrt = 65_535.
+            (1_usize << 32) - 1,
+            // 2^32: low 32 bits are 0, so a u32 truncation of p is 0; isqrt = 2^16, cube = 2^48.
+            1_usize << 32,
+            // 2^32 + 1: low 32 bits are 1, so a u32 truncation of p is 1; isqrt = 2^16, cube = 2^48.
+            (1_usize << 32) + 1,
             // 2^42: isqrt = 2^21 = 2_097_152, cube = 2^63 < u64::MAX: last listed power of two below the clamp.
-            ps.push(1_usize << 42);
+            1_usize << 42,
             // 2^43: isqrt = 2_965_820, cube ~2^64.4: first clamped value region.
-            ps.push(1_usize << 43);
-            // 2^60 - 1: MAX_PRECISION on 64-bit; isqrt = 2^30 - 1, and (2^30 - 1)^3 > u64::MAX, so f(p) clamps.
-            ps.push(crate::defs::MAX_PRECISION);
-        }
-        let max_p = crate::defs::MAX_PRECISION;
-        ps.retain(|&p| p <= max_p);
-        // (1 << 30) - 2 equals MAX_PRECISION on 32-bit and is already listed; on 64-bit MAX_PRECISION was pushed above. isqrt(2^30 - 2) = 32_767; 32_767^3 = 35_181_150_961_663 > u32::MAX.
-        if !ps.contains(&max_p) {
-            ps.push(max_p);
-        }
-        ps
+            1_usize << 43,
+            // 2^60 - 2: one below MAX_PRECISION; isqrt = 2^30 - 1, so f(p) clamps.
+            crate::defs::MAX_PRECISION - 1,
+            // 2^60 - 1: MAX_PRECISION; isqrt = 2^30 - 1, and (2^30 - 1)^3 > u64::MAX, so f(p) clamps.
+            crate::defs::MAX_PRECISION,
+        ]
     }
 
     #[test]
@@ -977,8 +971,8 @@ mod cost_overflow_tests {
         // 63, 64, 65: neighbors of a 64-bit word. Add cost is still the identity.
         // 69: last schoolbook `p * p`. 70: first `isqrt(p^3)`.
         // 1624: last `isqrt(p^3)` (`1624^3 < 2^32`). 1625: first `isqrt(p)^3` (`40^3 = 64_000`).
-        // 2_643_875 = 1626^2 - 1: `isqrt = 1625`, `1625^3 = 4_291_015_625 <= u32::MAX`.
-        // 2_643_876 = 1626^2: `1626^3 = 4_298_942_376 > u32::MAX`.
+        // 2_643_875 = 1626^2 - 1: last `isqrt = 1625`, `1625^3 = 4_291_015_625`.
+        // 2_643_876 = 1626^2: first `isqrt = 1626`, `1626^3 = 4_298_942_376`.
         for p in [0usize, 1, 2, 63, 64, 65, 69, 70, 1624, 1625, 2_643_875, 2_643_876] {
             f(p);
         }
@@ -987,16 +981,9 @@ mod cost_overflow_tests {
         if let Some(prev) = max_p.checked_sub(1) {
             f(prev);
         }
-        // `u32::MAX` fits in `usize` on every supported target. The next value is `1 << 32`,
-        // which exists only when `usize` is wider than 32 bits.
-        if let Ok(u32_max) = usize::try_from(u32::MAX) {
-            if let Some(prev) = u32_max.checked_sub(1) {
-                f(prev);
-            }
-            f(u32_max);
-            if let Some(next) = u32_max.checked_add(1) {
-                f(next);
-            }
+        // 2^32 - 2, 2^32 - 1, 2^32, 2^32 + 1: the edges where a `p as u32` conversion starts to truncate.
+        for p in [(1_usize << 32) - 2, (1_usize << 32) - 1, 1_usize << 32, (1_usize << 32) + 1] {
+            f(p);
         }
     }
 
