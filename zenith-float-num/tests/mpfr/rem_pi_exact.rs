@@ -198,3 +198,125 @@ fn rem_pi_exhaustive_small_grid() -> Res {
     assert_eq!(n, 128 * 16 * 2 * 3);
     Ok(())
 }
+
+/// Mantissa kinds used by the large-argument rem_pi tests: `2^e`, a π/4-like significand,
+/// a significand just under 1, and π rounded down or up (so `π · 2^e` sits next to a
+/// multiple of 2π).
+fn large_arg(k: usize, e: i64, neg: bool, px: usize, cc: &mut Consts) -> ExactNum {
+    let ev = RoundingMode::ToEven;
+    let x = match k {
+        0 => ExactNum::from_u8(1, px).ldexp(e, px, ev),
+        1 => ExactNum::parse(
+            "0.78539816339744830961566084581987572104929234984377",
+            Radix::Dec,
+            px,
+            ev,
+            cc,
+        )
+        .ldexp(e, px, ev),
+        2 => ExactNum::parse(
+            "0.99999999999999999999999999999999999999999999999999",
+            Radix::Dec,
+            px,
+            ev,
+            cc,
+        )
+        .ldexp(e, px, ev),
+        3 => cc.pi(px, RoundingMode::Down).ldexp(e, px, ev),
+        _ => cc.pi(px, RoundingMode::Up).ldexp(e, px, ev),
+    };
+    if neg {
+        x.neg()
+    } else {
+        x
+    }
+}
+
+/// An argument whose mantissa is wider than `p + 16384` bits and `|x| >= 2π`. Replacing
+/// `p.max(self.mantissa_max_bit_len())` at util.rs:21 with `p` makes `p_max` fall below
+/// the first working precision, so rem_pi returns `PrecisionRetryExhausted` (NaN) instead
+/// of the MPFR value. `px = 16512` is just past that bound at `p = 1`; `32768` is a full
+/// extra word-block wider.
+#[test]
+fn rem_pi_wide_argument_all_modes() -> Res {
+    let mut cc = Consts::new()?;
+    let mut n = 0;
+    for p in [1usize, 64] {
+        for px in [16512usize, 32768] {
+            for e in [3i64, 5, 66_000] {
+                for k in 0..5 {
+                    for neg in [false, true] {
+                        let x = large_arg(k, e, neg, px, &mut cc);
+                        let info = format!("k{k} e{e} {} px{px}", if neg { "neg" } else { "pos" });
+                        cc = check_point(x, p, &info, cc)?;
+                        n += 1;
+                    }
+                }
+            }
+        }
+    }
+    eprintln!(
+        "rem_pi_wide_argument_all_modes: {n} points x {} modes",
+        MODES.len()
+    );
+    assert_eq!(n, 2 * 2 * 3 * 5 * 2);
+    Ok(())
+}
+
+/// Bit-for-bit rem_pi against MPFR for `|x| >> 2π`, covering the bounded Ziv loop and the
+/// truncated reduced argument (util.rs:40-68 and :107-108). Value tests otherwise stop at
+/// `|x| < 8`. Each point is stored at the word precision of `p` and one word wider.
+#[test]
+fn rem_pi_large_exponents_all_modes() -> Res {
+    let mut cc = Consts::new()?;
+    let mut n = 0;
+    for p in [1usize, 32, 33, 64, 65, 128, 1024] {
+        for px in [storage(p), storage(p) + WORD_BIT_SIZE] {
+            for e in [3i64, 4, 5, 64, 65, 128, 129, 1000, 66_000] {
+                for k in 0..5 {
+                    for neg in [false, true] {
+                        let x = large_arg(k, e, neg, px, &mut cc);
+                        let info = format!("k{k} e{e} {} px{px}", if neg { "neg" } else { "pos" });
+                        cc = check_point(x, p, &info, cc)?;
+                        n += 1;
+                    }
+                }
+            }
+        }
+    }
+    eprintln!(
+        "rem_pi_large_exponents_all_modes: {n} points x {} modes",
+        MODES.len()
+    );
+    assert_eq!(n, 7 * 2 * 9 * 5 * 2);
+    Ok(())
+}
+
+/// rem_pi of arguments at exponent `2^20` (full tier): both signs, every mantissa kind, at
+/// `p = 1` and `64`. Completes the large-exponent value check past 66000.
+#[test]
+fn rem_pi_two_to_the_20_all_modes() -> Res {
+    if crate::mpfr::common::fast_tier_skips_100032_bits("rem_pi_two_to_the_20_all_modes") {
+        return Ok(());
+    }
+    let mut cc = Consts::new()?;
+    let mut n = 0;
+    let e = 1i64 << 20;
+    for p in [1usize, 64] {
+        let px = storage(p);
+        for k in 0..5 {
+            for neg in [false, true] {
+                let x = large_arg(k, e, neg, px, &mut cc);
+                let info = format!("k{k} e{e} {} px{px}", if neg { "neg" } else { "pos" });
+                cc = check_point(x, p, &info, cc)?;
+                n += 1;
+            }
+        }
+    }
+    eprintln!(
+        "rem_pi_two_to_the_20_all_modes: {n} points x {} modes",
+        MODES.len()
+    );
+    assert_eq!(n, 2 * 5 * 2);
+    Ok(())
+}
