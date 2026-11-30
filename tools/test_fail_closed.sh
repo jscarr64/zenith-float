@@ -3,11 +3,12 @@
 # - The scans that scripts/zenith_prepublish.sh and scripts/ci.sh run (scripts/ci_no_intrinsics.sh,
 #   scripts/ci_no_name.sh) see a stub git/rg/grep on PATH: rc 0 = hit (must FAIL), rc 1 = clean (must PASS),
 #   rc 2 or 127 = tool error or missing tool (must FAIL with an "error:" line).
-# - scripts/bench-compare.sh --update-from: a log that parses to zero rows (empty, or no Criterion lines) is
-#   refused and the baseline is left byte-for-byte unchanged; a one-row log still refreshes it.
-# - scripts/bench-compare.sh --check and compare mode: the same zero-row inputs are refused and the baseline
-#   is left unchanged; a one-row log that matches the baseline still passes (compare mode uses a stub cargo,
-#   no real bench run).
+# - scripts/bench-compare.sh, every mode (--update-from, --update, --check, compare): a log that parses to zero
+#   rows (empty, whitespace, non-Criterion, a name line with no time line, a malformed time triple, a change-%
+#   line only) is refused with rc 1 and the zero-row error, and the baseline is left byte-for-byte unchanged, even
+#   when the baseline is also empty or missing. One row: --update-from refreshes the baseline; --check and compare
+#   pass against a matching baseline and exit 2 (no overlapping benchmarks) against an empty one. Argument errors
+#   exit 1. Each case has its own fresh baseline (--update and compare use a stub cargo, no real bench run).
 # usage: tools/test_fail_closed.sh   (no cargo build; scratch in a mktemp dir; compare mode uses a stub cargo)
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -54,69 +55,78 @@ for scan in scripts/ci_no_intrinsics.sh scripts/ci_no_name.sh; do
   done
 done
 
-# bench-compare.sh --update-from
-base="$t/base.tsv"
-printf 'benchmark_id\ttime_ns\tthroughput_per_s\nkeep/1\t5\t-\n' > "$base"
-before="$(sha256sum < "$base")"
+# bench-compare.sh. Every case gets its own fresh baseline (so one bad case cannot change what a later case sees),
+# pins the exit code (1 = refused by the zero-row guard or an argument/baseline error, 2 = no overlapping benchmarks,
+# 0 = ok), checks the expected message, and checks the baseline afterwards (same bytes, changed, or still absent).
+# Cargo stubs (compare and --update modes) print a fixed log and run no bench.
+zero='error: no Criterion benchmark rows parsed'
+crit='keep/1                  time:   [4.0000 ns 5.0000 ns 6.0000 ns]'
 : > "$t/empty.log"
 printf 'Compiling zenith-float-num\nno criterion lines here\n' > "$t/junk.log"
-for log in empty junk; do
-  got=0; REGRESSION_FILE="$base" bash scripts/bench-compare.sh --update-from "$t/$log.log" > "$t/out" 2>&1 || got=$?
-  if [[ $got -eq 0 ]]; then fail "bench-compare.sh --update-from $log log (zero rows): rc=0, want fail"; else ok "bench-compare.sh --update-from $log log refused rc=$got"; fi
-  if [[ "$(sha256sum < "$base")" == "$before" ]]; then ok "baseline untouched after $log log"; else fail "bench-compare.sh --update-from $log log overwrote the baseline"; fi
-done
-# bench-compare.sh --check: zero-row logs must be refused with the parse-time error; baseline untouched.
-# A later awk "no overlapping benchmarks" exit is not enough: that is a different failure.
-for log in empty junk; do
-  got=0; REGRESSION_FILE="$base" bash scripts/bench-compare.sh --check "$t/$log.log" > "$t/out" 2>&1 || got=$?
-  if [[ $got -eq 0 ]]; then fail "bench-compare.sh --check $log log (zero rows): rc=0, want fail"
-  else
-    mrc=0; grep -q 'error: no Criterion benchmark rows parsed' "$t/out" || mrc=$?
-    case $mrc in
-      0) ok "bench-compare.sh --check $log log refused rc=$got with zero-row error" ;;
-      1) fail "bench-compare.sh --check $log log fails rc=$got but not with zero-row error: $(tail -1 "$t/out")" ;;
-      *) fail "grep on --check $log output exited $mrc" ;;
-    esac
-  fi
-  if [[ "$(sha256sum < "$base")" == "$before" ]]; then ok "baseline untouched after --check $log log"; else fail "bench-compare.sh --check $log log overwrote the baseline"; fi
-done
-
-# bench-compare.sh compare mode: stub cargo emits a zero-row log (no real bench run)
-mkdir -p "$t/cargoempty" "$t/cargojunk"
-printf '#!/bin/sh\nexit 0\n' > "$t/cargoempty/cargo"
-chmod +x "$t/cargoempty/cargo"
-printf '#!/bin/sh\necho "Compiling zenith-float-num"\necho "no criterion lines here"\nexit 0\n' > "$t/cargojunk/cargo"
-chmod +x "$t/cargojunk/cargo"
-for kind in empty junk; do
-  got=0; PATH="$t/cargo$kind:$PATH" REGRESSION_FILE="$base" bash scripts/bench-compare.sh > "$t/out" 2>&1 || got=$?
-  if [[ $got -eq 0 ]]; then fail "bench-compare.sh compare $kind cargo log (zero rows): rc=0, want fail"
-  else
-    mrc=0; grep -q 'error: no Criterion benchmark rows parsed' "$t/out" || mrc=$?
-    case $mrc in
-      0) ok "bench-compare.sh compare $kind cargo log refused rc=$got with zero-row error" ;;
-      1) fail "bench-compare.sh compare $kind cargo log fails rc=$got but not with zero-row error: $(tail -1 "$t/out")" ;;
-      *) fail "grep on compare $kind output exited $mrc" ;;
-    esac
-  fi
-  if [[ "$(sha256sum < "$base")" == "$before" ]]; then ok "baseline untouched after compare $kind cargo log"; else fail "bench-compare.sh compare $kind cargo log overwrote the baseline"; fi
-done
-
-# one-row matching log still passes in --check and compare; baseline untouched
-printf 'keep/1                  time:   [4.0000 ns 5.0000 ns 6.0000 ns]\n' > "$t/keep.log"
-got=0; REGRESSION_FILE="$base" bash scripts/bench-compare.sh --check "$t/keep.log" > "$t/out" 2>&1 || got=$?
-if [[ $got -eq 0 && "$(sha256sum < "$base")" == "$before" ]]; then ok "bench-compare.sh --check one-row matching log passes, baseline untouched"
-else fail "bench-compare.sh --check one-row matching log: rc=$got, baseline unchanged: $([[ "$(sha256sum < "$base")" == "$before" ]] && echo yes || echo no): $(tail -1 "$t/out")"; fi
-mkdir -p "$t/cargokeep"
-printf '#!/bin/sh\necho "keep/1                  time:   [4.0000 ns 5.0000 ns 6.0000 ns]"\nexit 0\n' > "$t/cargokeep/cargo"
-chmod +x "$t/cargokeep/cargo"
-got=0; PATH="$t/cargokeep:$PATH" REGRESSION_FILE="$base" bash scripts/bench-compare.sh > "$t/out" 2>&1 || got=$?
-if [[ $got -eq 0 && "$(sha256sum < "$base")" == "$before" ]]; then ok "bench-compare.sh compare one-row matching cargo log passes, baseline untouched"
-else fail "bench-compare.sh compare one-row matching cargo log: rc=$got, baseline unchanged: $([[ "$(sha256sum < "$base")" == "$before" ]] && echo yes || echo no): $(tail -1 "$t/out")"; fi
-
+printf '   \n\t\n\n' > "$t/blank.log"
+printf 'keep/1\n' > "$t/nameonly.log"
+printf 'keep/1                  time:   [4.0000 ns]\n' > "$t/badtriple.log"
+printf 'keep/1  change: [-1.0000%% +0.5000%% +2.0000%%] (p = 0.50 > 0.05)\n' > "$t/changeonly.log"
+printf '%s\n' "$crit" > "$t/keep.log"
 printf 'add/64                  time:   [1.0000 ns 2.0000 ns 3.0000 ns]\n' > "$t/one.log"
-got=0; REGRESSION_FILE="$base" bash scripts/bench-compare.sh --update-from "$t/one.log" > "$t/out" 2>&1 || got=$?
-if [[ $got -eq 0 && "$(sha256sum < "$base")" != "$before" ]]; then ok "bench-compare.sh --update-from one-row log refreshes the baseline"
-else fail "bench-compare.sh --update-from one-row log: rc=$got, baseline changed: $([[ "$(sha256sum < "$base")" != "$before" ]] && echo yes || echo no): $(tail -1 "$t/out")"; fi
+for kind in empty junk keep; do
+  mkdir -p "$t/cargo$kind"
+  { echo '#!/bin/sh'; echo "cat '$t/$kind.log'"; echo 'exit 0'; } > "$t/cargo$kind/cargo"
+  chmod +x "$t/cargo$kind/cargo"
+done
+n=0
+# bc NAME WANT_RC WANT_MSG BASE(keep|header|zero|missing) WANT_BASE(same|changed|absent) CARGO(none|empty|junk|keep) -- ARGS...
+bc() {
+  local name=$1 want_rc=$2 want_msg=$3 base_kind=$4 want_base=$5 cargo=$6; shift 7
+  n=$((n + 1)); local d="$t/case$n"; mkdir -p "$d"; local base="$d/base.tsv" path="$PATH" got=0 before="" now="" msg_ok=1 base_ok=1
+  case $base_kind in
+    keep) printf 'benchmark_id\ttime_ns\tthroughput_per_s\nkeep/1\t5\t-\n' > "$base" ;;
+    header) printf 'benchmark_id\ttime_ns\tthroughput_per_s\n' > "$base" ;;
+    zero) : > "$base" ;;
+    missing) ;;
+  esac
+  [[ -e "$base" ]] && before="$(sha256sum < "$base")"
+  [[ $cargo != none ]] && path="$t/cargo$cargo:$PATH"
+  PATH="$path" REGRESSION_FILE="$base" bash scripts/bench-compare.sh "$@" > "$d/out" 2>&1 || got=$?
+  if [[ -n "$want_msg" ]]; then grep -qF -- "$want_msg" "$d/out" || msg_ok=0; fi
+  [[ -e "$base" ]] && now="$(sha256sum < "$base")"
+  case $want_base in
+    same) [[ -n "$before" && "$now" == "$before" ]] || base_ok=0 ;;
+    changed) [[ -n "$now" && "$now" != "$before" ]] || base_ok=0 ;;
+    absent) [[ ! -e "$base" ]] || base_ok=0 ;;
+  esac
+  if [[ $got -eq $want_rc && $msg_ok -eq 1 && $base_ok -eq 1 ]]; then ok "bench-compare.sh $name: rc=$got, baseline $want_base"
+  else fail "bench-compare.sh $name: rc=$got (want $want_rc), message ok=$msg_ok (want '$want_msg'), baseline $want_base ok=$base_ok: $(tail -1 "$d/out")"; fi
+}
+# Zero rows: every mode refuses with the zero-row error, rc 1, baseline untouched.
+bc "--update-from empty log"                  1 "$zero" keep same none -- --update-from "$t/empty.log"
+bc "--update-from non-Criterion log"          1 "$zero" keep same none -- --update-from "$t/junk.log"
+bc "--update-from whitespace-only log"        1 "$zero" keep same none -- --update-from "$t/blank.log"
+bc "--update-from name line, no time line"    1 "$zero" keep same none -- --update-from "$t/nameonly.log"
+bc "--update-from malformed time triple"      1 "$zero" keep same none -- --update-from "$t/badtriple.log"
+bc "--update-from change-% line only"         1 "$zero" keep same none -- --update-from "$t/changeonly.log"
+bc "--update, bench run prints nothing"       1 "$zero" keep same empty -- --update
+bc "--update, bench run prints no rows"       1 "$zero" keep same junk -- --update
+bc "--check empty log"                        1 "$zero" keep same none -- --check "$t/empty.log"
+bc "--check non-Criterion log"                1 "$zero" keep same none -- --check "$t/junk.log"
+bc "--check whitespace-only log"              1 "$zero" keep same none -- --check "$t/blank.log"
+bc "compare, bench run prints nothing"        1 "$zero" keep same empty --
+bc "compare, bench run prints no rows"        1 "$zero" keep same junk --
+# Both inputs empty, and the order of the checks: the zero-row guard comes before the baseline checks.
+bc "--check empty log, 0-byte baseline"       1 "$zero" zero same none -- --check "$t/empty.log"
+bc "--check empty log, header-only baseline"  1 "$zero" header same none -- --check "$t/empty.log"
+bc "--check empty log, missing baseline"      1 "$zero" missing absent none -- --check "$t/empty.log"
+# One row (the boundary above zero).
+bc "--update-from one-row log refreshes"      0 "Updated" keep changed none -- --update-from "$t/one.log"
+bc "--check one-row matching log"             0 "ok: 1 benchmarks" keep same none -- --check "$t/keep.log"
+bc "compare one-row matching bench run"       0 "ok: 1 benchmarks" keep same keep --
+bc "--check one row, header-only baseline"    2 "error: no overlapping benchmarks" header same none -- --check "$t/keep.log"
+bc "--check one row, 0-byte baseline"         2 "error: no overlapping benchmarks" zero same none -- --check "$t/keep.log"
+bc "--check one row, missing baseline"        1 "error: missing baseline" missing absent none -- --check "$t/keep.log"
+# Argument errors next to the guard.
+bc "--update-from with no path"               1 "error: --update-from requires a bench log file path" keep same none -- --update-from
+bc "--check with no path"                     1 "error: --check requires a bench log file path" keep same none -- --check
+bc "--update-from missing log file"           1 "" keep same none -- --update-from "$t/no-such.log"
 
 if [[ "$bad" -ne 0 ]]; then echo "test_fail_closed: FAIL" >&2; exit 1; fi
 echo "test_fail_closed: ok"
