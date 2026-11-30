@@ -28,5 +28,6 @@ pub mod rng_isolation;
 pub mod shifted;
 pub mod subnormal_odd;
 pub mod subnormal_ops;
+pub mod transcendental_grid;
 pub mod trig_large_exponent;
 pub mod wide_primitives;
