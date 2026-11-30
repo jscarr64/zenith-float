@@ -146,7 +146,6 @@
 //! zenith-float = { version = "1.0.1", default-features = false }
 //! ```
 //!
-
 #![deny(missing_docs)]
 #![deny(unused)]
 #![deny(clippy::suspicious)]
@@ -161,6 +160,10 @@
     )
 )]
 #![cfg_attr(not(feature = "std"), no_std)]
+
+// P6/P8 (Jeff 2026-11-10 "Yes 64 bit only please"): 64-bit targets only.
+#[cfg(not(target_pointer_width = "64"))]
+compile_error!("zenith-float requires a 64-bit target (target_pointer_width = 64); 32-bit targets are not supported.");
 
 /// Computes an expression with the specified precision and rounding mode.
 ///
@@ -326,3 +329,25 @@
 pub use zenith_float_macro::{cexpr, exact, expr, fbig};
 
 pub use zenith_float_num::*;
+
+/// The bound layer (ball arithmetic with `Mag` radii: `Mag`, `Ball`, `CBall`, containers, matrices, enclosures).
+/// Its `Ball` is `zenith_float::bound::ball::Ball`; `zenith_float::Ball` stays the zenith-float-num ball.
+/// On by default; needs `std`.
+#[cfg(feature = "bound")]
+pub use zenith_float_bound as bound;
+
+#[cfg(test)]
+mod facade_smoke_tests {
+    use crate::{ExactNum, RoundingMode};
+
+    #[test]
+    fn facade_add_uses_reexported_types() {
+        let one = ExactNum::from_i32(1, 64);
+        let two = ExactNum::from_i32(2, 64);
+        let three = ExactNum::from_i32(3, 64);
+        assert_eq!(
+            one.add(&two, 64, RoundingMode::ToEven).compare(&three),
+            Some(0)
+        );
+    }
+}

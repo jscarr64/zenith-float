@@ -3,7 +3,10 @@
 //! Exponentiation.
 
 use crate::common::consts::{FOUR, THREE};
-use crate::common::util::{bump_prec_retry, calc_add_cost, calc_mul_cost, round_p};
+use crate::common::util::{
+    bump_prec_retry, calc_add_cost, calc_mul_cost, cost_from_u128, cost_product, cost_sum, round_p,
+    wide,
+};
 use crate::ops::consts::Consts;
 use crate::ops::util::compute_small_exp;
 use crate::{
@@ -25,16 +28,24 @@ const POWI_EXP_BITS: usize = 64;
 /// The top bit of the `powi_internal` exponent integer.
 const POWI_EXP_TOP: u64 = 1 << 63;
 
+/// Largest exponent part in `powsi`'s negative path: x0^part with x0 in [1/2, 1) stays >= 2^-(2^61), inside
+/// the normal range, and so does its reciprocal.
+const POWSI_PART_MAX: u64 = 1 << 61;
+
 struct SinhArgReductionEstimator {}
 
 impl ArgReductionEstimator for SinhArgReductionEstimator {
     /// Estimates cost of reduction n times for number with precision p.
     fn reduction_cost(n: usize, p: usize) -> u64 {
-        let cost_mul = calc_mul_cost(p);
-        let cost_add = calc_add_cost(p);
-        let cost_mul2 = calc_mul_cost(THREE.mantissa_max_bit_len());
-
-        n as u64 * (2 * cost_mul + 3 * cost_add + cost_mul2) as u64
+        let cost_mul = u128::from(calc_mul_cost(p));
+        let cost_add = u128::from(calc_add_cost(p));
+        let cost_mul2 = u128::from(calc_mul_cost(THREE.mantissa_max_bit_len()));
+        let per_reduction = cost_sum(&[
+            cost_product(Some(2), Some(cost_mul)),
+            cost_product(Some(3), Some(cost_add)),
+            Some(cost_mul2),
+        ]);
+        cost_from_u128(cost_product(Some(wide(n)), per_reduction))
     }
 
     /// Given m, the negative power of 2 of a number, returns the negative power of 2 if reduction is applied n times.
@@ -172,6 +183,12 @@ impl ExactNumNumber {
             return Err(Error::ExponentOverflow(self.sign()));
         }
 
+        if crate::ops::exp_bb::use_exp_arf_bb(self, p) {
+            // This helper always returns exp(|self|); the caller inverts when self < 0.
+            let mag = self.with_sign(Sign::Pos)?;
+            return crate::ops::exp_bb::exp_arf_bb(&mag, p);
+        }
+
         let p_work = p + 4;
 
         // compute separately for int and fract parts, then combine the results.
@@ -253,22 +270,42 @@ impl ExactNumNumber {
             let mut p_wrk = q.max(self.mantissa_max_bit_len()) + p_inc;
 
             loop {
-                let p_x = p_wrk + 2;
+                // Up to four factors (k <= 2^63, each part <= 2^61) can add a few units of error: 8 guard bits.
+                let p_x = p_wrk + 8;
 
-                let y = self.powi_internal(k, p_x, RoundingMode::None, false, true)?;
-                if y.is_zero() || y.is_subnormal() {
-                    // x0^k below the range needs k > 2^62; the reciprocal is then past every finite value.
-                    return Err(Error::ExponentOverflow(y.sign()));
+                // x0^k itself leaves the range once k > 2^62 (ZF-71: 2^-(2^62 + 1000) came back +Inf). Form
+                // 1 / x0^k as a product of 1 / x0^part with part <= 2^61, so each factor is normal; the factors
+                // and the product are kept at exponent 0, their binary exponents summed in `carry` (i128).
+                let mut carry: i128 = 0;
+                let mut acc: Option<Self> = None;
+                let mut left = k;
+                while left > 0 {
+                    let part = left.min(POWSI_PART_MAX);
+                    left -= part;
+                    let y = self.powi_internal(part, p_x, RoundingMode::None, false, true)?;
+                    let mut f = ONE.div(&y, p_x, RoundingMode::None)?;
+                    carry += i128::from(f.exponent());
+                    f.set_exponent(0);
+                    acc = Some(match acc {
+                        None => f,
+                        Some(a) => {
+                            let mut m = a.mul(&f, p_x, RoundingMode::None)?;
+                            carry += i128::from(m.exponent());
+                            m.set_exponent(0);
+                            m
+                        }
+                    });
                 }
-
-                let mut r = ONE.div(&y, p_x, RoundingMode::None)?;
+                let Some(mut r) = acc else {
+                    return Err(Error::InvalidArgument); // k >= 2 here
+                };
                 let rounded = r.inexact();
                 if !rounded || r.try_set_precision(q, RoundingMode::ToZero, p_wrk)? {
                     if !rounded {
                         r.set_precision(q, RoundingMode::ToZero)?;
                     }
                     let rounded = r.inexact();
-                    let e = i128::from(r.exponent()) + scale;
+                    let e = i128::from(r.exponent()) + carry + scale;
                     let mut ret = r.place_scaled(e, rounded, p, rm)?;
                     ret.set_inexact(ret.inexact() | self.inexact());
                     return Ok(ret);
@@ -417,8 +454,7 @@ impl ExactNumNumber {
             return self.pow_exact_integer_underflow(mag, k * lead, p, rm);
         }
         let p = round_p(p);
-        let mut square = self.clone()?;
-        square.set_sign(Sign::Pos);
+        let mut square = self.with_sign(Sign::Pos)?;
         let mut exp = mag;
         let mut acc = ExactNumNumber::small_const(1);
         while exp > 1 {
@@ -1016,6 +1052,7 @@ impl ExactNumNumber {
 
 #[cfg(test)]
 mod test {
+    use crate::test_must::Must;
 
     use crate::common::{consts::TWO, util::random_subnormal};
 
@@ -1185,7 +1222,15 @@ mod test {
         let tiny = ExactNumNumber::from_word(1, p)?.ldexp(-10, p, RoundingMode::None)?;
         // y = 1 - 2^-10: x^y = x x^(-2^-10) ~ 2^(EXPONENT_MIN + 2^52), normal
         let y = ONE.sub(&tiny, p, RoundingMode::None)?;
-        for rm in [RoundingMode::ToZero, RoundingMode::FromZero, RoundingMode::ToEven] {
+        for rm in [
+            RoundingMode::ToEven,
+            RoundingMode::ToOdd,
+            RoundingMode::Up,
+            RoundingMode::Down,
+            RoundingMode::ToZero,
+            RoundingMode::FromZero,
+            RoundingMode::None,
+        ] {
             let r = x.pow(&y, p, rm, &mut cc)?;
             let e = i128::from(r.exponent()) - i128::from(EXPONENT_MIN);
             assert!(
@@ -1203,10 +1248,266 @@ mod test {
             ExactNumNumber::from_word(1, p)?.ldexp(EXPONENT_MIN - 34, p, RoundingMode::None)?;
         let hi =
             ExactNumNumber::from_word(1, p)?.ldexp(EXPONENT_MIN - 32, p, RoundingMode::None)?;
-        for rm in [RoundingMode::ToZero, RoundingMode::FromZero, RoundingMode::ToEven] {
+        for rm in [
+            RoundingMode::ToEven,
+            RoundingMode::ToOdd,
+            RoundingMode::Up,
+            RoundingMode::Down,
+            RoundingMode::ToZero,
+            RoundingMode::FromZero,
+            RoundingMode::None,
+        ] {
             let r = x.pow(&y, p, rm, &mut cc)?;
             assert!(r.cmp(&lo) > 0 && r.cmp(&hi) < 0, "{rm:?}: {r:?}");
         }
         Ok(())
+    }
+
+    fn parse_exp_arg(arg: &str, p: usize, cc: &mut Consts) -> crate::ExactNum {
+        if let Some((num, den)) = arg.split_once('/') {
+            let n = crate::ExactNum::parse(num, crate::Radix::Dec, p, RoundingMode::ToEven, cc);
+            let d = crate::ExactNum::parse(den, crate::Radix::Dec, p, RoundingMode::ToEven, cc);
+            crate::ExactNum::div_ref(&n, &d, p, RoundingMode::ToEven)
+        } else {
+            crate::ExactNum::parse(arg, crate::Radix::Dec, p, RoundingMode::ToEven, cc)
+        }
+    }
+
+    fn agree_bits(got: &crate::ExactNum, want: &crate::ExactNum) -> i32 {
+        let d =
+            crate::ExactNum::sub_ref(got, want, got.precision().unwrap_or(64), RoundingMode::None)
+                .abs();
+        if d.is_zero() {
+            10_000
+        } else {
+            (want.exponent().unwrap_or(0) - d.exponent().unwrap_or(0)) as i32
+        }
+    }
+
+    #[test]
+    fn zf_exp_matches_flint_golds() -> Result<(), String> {
+        // FLINT 3.6 arb.exp midpoints at dest p = 64, 4096, 65536, and 2^20.
+        let mut cc = crate::Consts::new()?;
+        let raw = include_str!("../testdata/exp_flint_golds.txt");
+        for line in raw.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let mut parts = line.splitn(3, ' ');
+            let p: usize = parts.next().must("field")?.parse().must("parse")?;
+            let arg = parts.next().must("field")?;
+            let dec = parts.next().must("field")?;
+            let t0 = std::time::Instant::now();
+            let x = parse_exp_arg(arg, p, &mut cc);
+            let got = x.exp(p, RoundingMode::ToEven, &mut cc);
+            let ms = t0.elapsed().as_millis();
+            // The gold is a FLINT midpoint with far more digits than dest p;
+            // p+256 is enough to compare to dest-p accuracy without a 4p parse
+            // at dest 2^20 (4*2^20 bits of decimal conversion is minutes).
+            let want = crate::ExactNum::parse(
+                dec,
+                crate::Radix::Dec,
+                p.saturating_add(256),
+                RoundingMode::ToEven,
+                &mut cc,
+            );
+            let bits = agree_bits(&got, &want);
+            eprintln!("exp({arg}) p={p}: {ms} ms, {bits} bits");
+            assert!(
+                bits >= (p as i32) - 16 || got == want,
+                "exp({arg}) p={p} only {bits} bits after {ms} ms"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn zf_exp_edge_cases() -> Result<(), String> {
+        let mut cc = crate::Consts::new()?;
+        let p = 256usize;
+
+        let zero = crate::ExactNum::from_u8(0, p);
+        let e0 = zero.exp(p, RoundingMode::ToEven, &mut cc);
+        let one = crate::ExactNum::from_u8(1, p);
+        assert!(e0 == one, "exp(0) must be 1");
+
+        // Tiny argument: exp(2^{-1000}) = 1 + 2^{-1000} + O(2^{-2000}), rounds to 1 at 256 bits.
+        let tiny = crate::ExactNum::from_u8(1, p).ldexp(-1000, p, RoundingMode::None);
+        let et = tiny.exp(p, RoundingMode::ToEven, &mut cc);
+        assert!(
+            et == one,
+            "exp of a 2^{{-1000}} argument must round to 1 at 256 bits"
+        );
+
+        // Huge but finite: exp(10) matches the FLINT gold at this width (already in the gold file
+        // at 64 and up); check a modest-p value is finite and greater than 2^{14}.
+        let ten = crate::ExactNum::from_u8(10, p);
+        let e10 = ten.exp(p, RoundingMode::ToEven, &mut cc);
+        assert!(!e10.is_nan() && !e10.is_inf(), "exp(10) is finite");
+        let thresh = crate::ExactNum::from_u8(1, p).ldexp(14, p, RoundingMode::None);
+        assert!(e10 > thresh, "exp(10) > 2^{{14}}");
+
+        // Overflow refusal: exp(2^{100}) is far past the exponent range.
+        let mut huge = ExactNumNumber::from_word(1, p)?;
+        huge.set_exponent(100);
+        match huge.exp(p, RoundingMode::ToEven, &mut cc) {
+            Err(crate::Error::ExponentOverflow(Sign::Pos)) => {}
+            other => {
+                return Err(format!(
+                    "exp(2^{{100}}) must refuse with ExponentOverflow(Pos), got {other:?}"
+                ))
+            }
+        }
+
+        // Underflow of exp(-2^{100}): either a refusal or a result at/below the subnormal range.
+        let mut huge_neg = ExactNumNumber::from_word(1, p)?;
+        huge_neg.set_sign(Sign::Neg);
+        huge_neg.set_exponent(100);
+        match huge_neg.exp(p, RoundingMode::ToEven, &mut cc) {
+            Err(crate::Error::ExponentOverflow(_)) => {}
+            Ok(v) => {
+                assert!(
+                    v.is_zero() || v.exponent() <= crate::EXPONENT_MIN + p as i64,
+                    "exp(-2^{{100}}) must underflow, got exponent {}",
+                    v.exponent()
+                );
+            }
+            other => return Err(format!("exp(-2^{{100}}) unexpected {other:?}")),
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod cost_overflow_tests {
+    use crate::ops::series::ArgReductionEstimator;
+
+    use super::SinhArgReductionEstimator;
+
+    fn widen_usize(n: usize) -> u128 {
+        crate::common::util::wide(n)
+    }
+
+    fn clamp_to_u64(v: u128) -> u128 {
+        let cap = u128::from(u64::MAX);
+        if v > cap {
+            cap
+        } else {
+            v
+        }
+    }
+
+    fn mul_cost(p: usize) -> u128 {
+        let p_u = widen_usize(p);
+        let raw = if p_u < 70 {
+            p_u.checked_mul(p_u)
+        } else if p_u < 1625 {
+            p_u.checked_mul(p_u)
+                .and_then(|s| s.checked_mul(p_u))
+                .map(|v| v.isqrt())
+        } else {
+            let q = p_u.isqrt();
+            q.checked_mul(q).and_then(|s| s.checked_mul(q))
+        };
+        match raw {
+            Some(v) => clamp_to_u64(v),
+            None => u128::from(u64::MAX),
+        }
+    }
+
+    fn add_cost(p: usize) -> u128 {
+        clamp_to_u64(widen_usize(p))
+    }
+
+    fn scale_cost(n: usize, per: Option<u128>) -> u64 {
+        let prod = per.and_then(|v| widen_usize(n).checked_mul(v));
+        crate::common::util::cost_from_u128(prod)
+    }
+
+    /// Same formula as sine: `n * (2 * mul(p) + 3 * add(p) + mul(DEFAULT_P))`.
+    /// `expf` calls `sinh_series`, which uses this estimator.
+    fn sinh_per(p: usize) -> Option<u128> {
+        let mul2 = mul_cost(crate::defs::DEFAULT_P);
+        mul_cost(p)
+            .checked_mul(2)
+            .and_then(|v| add_cost(p).checked_mul(3).and_then(|a| v.checked_add(a)))
+            .and_then(|v| v.checked_add(mul2))
+    }
+
+    fn assert_cap(p: usize, per: Option<u128>, cost: impl Fn(usize) -> u64) {
+        let cap = u128::from(u64::MAX);
+        let Some(per) = per else {
+            assert_eq!(cost(0), u64::MAX, "none per p={p}");
+            assert_eq!(cost(1), u64::MAX, "none per p={p}");
+            return;
+        };
+        if per == 0 {
+            assert_eq!(cost(0), 0, "p={p}");
+            assert_eq!(cost(1), 0, "p={p}");
+            return;
+        }
+        if per > cap {
+            assert_eq!(cost(0), 0, "p={p}");
+            assert_eq!(cost(1), u64::MAX, "per above u64 p={p}");
+            return;
+        }
+        let n_below = cap / per;
+        // `n_below = cap / per`, so `n_below * per <= cap`: the product fits
+        // in `u128` and needs no checked form.
+        let exact = n_below * per;
+        assert!(exact <= cap, "p={p}");
+        let crossed = match n_below.checked_add(1).and_then(|n| n.checked_mul(per)) {
+            Some(v) => v > cap,
+            None => true,
+        };
+        assert!(crossed, "successor crosses u64 p={p}");
+        match usize::try_from(n_below) {
+            Ok(n) => {
+                assert_eq!(u128::from(cost(n)), exact, "below cap p={p} n={n}");
+                match n.checked_add(1) {
+                    Some(n_hi) => assert_eq!(cost(n_hi), u64::MAX, "at cap p={p} n={n_hi}"),
+                    None => assert!(crossed, "successor is not a usize p={p}"),
+                }
+            }
+            Err(_) => match widen_usize(usize::MAX).checked_mul(per) {
+                Some(v) => {
+                    assert!(v <= cap, "unreachable cap still below u64 p={p}");
+                    assert_eq!(u128::from(cost(usize::MAX)), v, "p={p}");
+                }
+                None => assert_eq!(cost(usize::MAX), u64::MAX, "p={p}"),
+            },
+        }
+    }
+
+    #[test]
+    fn reduction_cost_grid_matches_integer_oracle() {
+        assert_eq!(
+            crate::common::consts::THREE.mantissa_max_bit_len(),
+            crate::defs::DEFAULT_P
+        );
+        let ns = [0usize, 1, 2, 1usize << 20];
+        let ps = [
+            1usize,
+            2,
+            69,
+            70,
+            1624,
+            1625,
+            2_643_876,
+            1usize << 28,
+            crate::defs::MAX_PRECISION,
+        ];
+        for p in ps {
+            let per = sinh_per(p);
+            for n in ns {
+                assert_eq!(
+                    SinhArgReductionEstimator::reduction_cost(n, p),
+                    scale_cost(n, per),
+                    "n={n} p={p}"
+                );
+            }
+            assert_cap(p, per, |n| SinhArgReductionEstimator::reduction_cost(n, p));
+        }
     }
 }

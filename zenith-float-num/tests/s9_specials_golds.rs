@@ -6,8 +6,8 @@
 //! rounding mode (`ToEven`, `Up`, `Down`, `ToZero`, `FromZero`) at exactly `p`
 //! bits over the i64 exponent range.
 //!
-//! Digamma rows at p >= 16384, and in debug builds the rows in `DEBUG_FULL_TIER_IDS`, run only
-//! with `MPFR_TIER=full` (see `full_tier_only`). `EXCLUDED_IDS` (empty since S3) never run.
+//! Digamma rows at p >= 16384 run only with `MPFR_TIER=full` (see `full_tier_only`). `EXCLUDED_IDS` (empty since S3) never run.
+//! `POLE08_ZETA_HELD` (the five zeta(1) rows, known-wrong NaN) never run either; `s9_zeta` counts them.
 //!
 //! One test per function. A test fails when any of its rows differs, times out,
 //! or has no directed implementation yet (`Unsupported`).
@@ -17,7 +17,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+
+// Timing limits apply in the release step only (Jeff 2026-11-23 23:04 CT); one switch, shared with the library.
 use zenith_float_num::{Consts, Error, ExactNum, Exponent, RoundingMode, Sign, Word};
+use zenith_float_testkit::test_time;
 
 const GOLDS: &str = include_str!("oracle/goldens/s9_specials.jsonl");
 
@@ -27,6 +30,60 @@ const ROW_BUDGET: Duration = Duration::from_secs(10);
 const FN_BUDGET: Duration = Duration::from_secs(120);
 const FULL_ROW_BUDGET: Duration = Duration::from_secs(120);
 const FULL_FN_BUDGET: Duration = Duration::from_secs(900);
+/// Largest accepted ZF_TIME_FACTOR, in thousandths (8.000). The slowest emulated runner
+/// measured is aarch64 under qemu-aarch64-static at 6.50 (wine x86_64-pc-windows-gnu is
+/// lower), so 8.000 leaves headroom; anything larger is a typo or a runner too slow
+/// to be a fair same-work allowance, and is refused instead of silently loosening the budget.
+/// Pin: tools/qemu_aarch64_zf_time_factor.txt. s9_erf re-measure 2026-11-05 (ZF_TIME_FACTOR=8):
+/// median finished-in native 11.52s, qemu 71.99s, ratio 6.25; pin is 6.50 = 6.25 + 0.25 margin
+/// (logs ~/pop-logs/harper/2026-11-05/1236-zf-qemu-tf.log, 1237-zf-qemu-tf.log).
+const MAX_TIME_FACTOR_MILLI: u64 = 8000;
+/// ZF-T02 slowdown factor for emulated runners, in thousandths (no IEEE float): unset is
+/// native (1000). Accepts ASCII digits with at most 3 fraction digits and a value in
+/// [1, 8] (`MAX_TIME_FACTOR_MILLI`), e.g. "4.27" -> 4270; leading zeros are plain digits
+/// ("01.5" -> 1500, "1.000" -> 1000). Anything else (non-numeric, inf, NaN, exponent,
+/// sign, < 1, > 8) is Err, so the run FAILs instead of panicking.
+///
+/// Who sets it: nothing in this PR sets ZF_TIME_FACTOR; native runs leave it unset. The
+/// cross-target release-check step (FIXLIST ALL-X01 / ZF-T02 wiring, the next Harper
+/// branch) sets it for emulated targets, e.g. the pin in tools/qemu_aarch64_zf_time_factor.txt for aarch64 under qemu.
+fn time_factor_milli(raw: Option<&str>) -> Result<u64, String> {
+    let Some(s) = raw else { return Ok(1000) };
+    let bad = || {
+        format!(
+            "ZF_TIME_FACTOR={s:?}: want a decimal in [1, 8] with at most 3 fraction digits (e.g. 4.27)"
+        )
+    };
+    let (int, frac, dot) = match s.split_once('.') {
+        Some((i, f)) => (i, f, true),
+        None => (s, "", false),
+    };
+    let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    if !digits(int) || (dot && !digits(frac)) || frac.len() > 3 {
+        return Err(bad());
+    }
+    let whole: u64 = int.parse().map_err(|_| bad())?;
+    let mut part: u64 = if dot { frac.parse().map_err(|_| bad())? } else { 0 };
+    for _ in frac.len()..3 {
+        part = part.checked_mul(10).ok_or_else(bad)?;
+    }
+    let milli = whole
+        .checked_mul(1000)
+        .and_then(|m| m.checked_add(part))
+        .ok_or_else(bad)?;
+    if !(1000..=MAX_TIME_FACTOR_MILLI).contains(&milli) {
+        return Err(bad());
+    }
+    Ok(milli)
+}
+
+/// Exact budget scaling: native ms times the milli-factor is the scaled budget in µs.
+fn scaled(native: Duration, milli: u64) -> Result<Duration, String> {
+    let ms = u64::try_from(native.as_millis()).map_err(|e| format!("budget {native:?}: {e}"))?;
+    ms.checked_mul(milli)
+        .map(Duration::from_micros)
+        .ok_or_else(|| format!("budget {native:?} x {milli}/1000 overflows"))
+}
 /// Mismatch lines printed per function.
 const SHOW: usize = 8;
 
@@ -203,32 +260,40 @@ fn full_tier() -> bool {
 /// Full-tier rows: digamma at p >= 16384. ψ(½) = −γ − 2 ln 2 needs Euler γ at the working
 /// precision; since S3 (binary-splitting B1) that is 0.49 s release at p=65536 (was 44 s).
 fn full_tier_only(row: &Value) -> bool {
-    let high_p_digamma = row.get("fn").and_then(Value::as_str) == Some("digamma")
+    row.get("fn").and_then(Value::as_str) == Some("digamma")
         && row
             .get("p")
             .and_then(Value::as_u64)
-            .is_some_and(|p| p >= 16384);
-    high_p_digamma || (cfg!(debug_assertions) && row_id_in(row, DEBUG_FULL_TIER_IDS))
+            .is_some_and(|p| p >= 16384)
 }
-
-/// Debug builds only: rows that exceed the default row budget unoptimized (measured in the
-/// debug gate) run in the full tier. Chosen by id, never by timing; release keeps them.
-const DEBUG_FULL_TIER_IDS: &[&str] = &[
-    "s9-erf-65536-ToEven-1695",
-    "s9-erf-65536-Up-1696",
-    "s9-erf-65536-Down-1697",
-    "s9-erf-65536-ToZero-1698",
-    "s9-erf-65536-FromZero-1699",
-    "s9-digamma-4096-ToEven-3170",
-    "s9-digamma-4096-Up-3171",
-    "s9-digamma-4096-Down-3172",
-    "s9-digamma-4096-ToZero-3173",
-    "s9-digamma-4096-FromZero-3174",
-];
 
 /// Rows excluded from every tier by id. Empty: ψ(½)@65536 (s9-digamma-65536-*) runs in the
 /// full tier again since S3 made Euler γ 0.49 s (release) at p=65536.
 const EXCLUDED_IDS: &[&str] = &[];
+
+/// M27-POLE08 (held): the zeta(1) rows at p = 53, one per mode. The golden expects NaN(InvalidArgument); POLE-08
+/// rules zeta(1) = +Inf, divideByZero, exact. The library still returns NaN, so the rows are left out by id (no
+/// golden regen in #39); `s9_zeta` asserts all 5 are in the goldens. ZF-M27 fixes them red-first.
+const POLE08_ZETA_HELD: &[&str] = &[
+    "s9-zeta-53-ToEven-4580",
+    "s9-zeta-53-Up-4581",
+    "s9-zeta-53-Down-4582",
+    "s9-zeta-53-ToZero-4583",
+    "s9-zeta-53-FromZero-4584",
+];
+
+/// How many golden rows have an id in `ids`.
+fn held_rows(ids: &[&str]) -> Result<usize, String> {
+    let mut n = 0usize;
+    for line in GOLDS.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let row: Value = serde_json::from_str(line).map_err(|e| format!("json: {e}"))?;
+        n += usize::from(row_id_in(&row, ids));
+    }
+    Ok(n)
+}
 
 fn row_id_in(row: &Value, ids: &[&str]) -> bool {
     row.get("id")
@@ -246,6 +311,7 @@ fn rows_for(func: &str) -> Result<Vec<Value>, String> {
         if row.get("fn").and_then(Value::as_str) == Some(func)
             && (full_tier() || !full_tier_only(&row))
             && !row_id_in(&row, EXCLUDED_IDS)
+            && !row_id_in(&row, POLE08_ZETA_HELD)
         {
             out.push(row);
         }
@@ -259,6 +325,11 @@ fn short(s: &str) -> &str {
 
 /// Runs every row of `func` on a worker thread with per-row and per-table budgets.
 fn check(func: &'static str) -> Result<(), String> {
+    let milli = match std::env::var("ZF_TIME_FACTOR") {
+        Err(std::env::VarError::NotPresent) => time_factor_milli(None)?,
+        Err(e) => return Err(format!("ZF_TIME_FACTOR: {e}")),
+        Ok(s) => time_factor_milli(Some(&s))?,
+    };
     let rows = rows_for(func)?;
     let total = rows.len();
     if total == 0 {
@@ -288,11 +359,21 @@ fn check(func: &'static str) -> Result<(), String> {
             }
         }
     });
-    let (row_budget, fn_budget) = if full_tier() {
+    // The default-tier row/table budgets are timing limits: release step only (Jeff 2026-11-23 23:04 CT,
+    // shared switch test_time::LIMITS_ENFORCED). A debug build runs every row under the full-tier budgets,
+    // which stay as the hang watchdog.
+    let (native_row, native_fn) = if full_tier() || !test_time::LIMITS_ENFORCED {
         (FULL_ROW_BUDGET, FULL_FN_BUDGET)
     } else {
         (ROW_BUDGET, FN_BUDGET)
     };
+    // ZF-T02: an emulated runner (qemu, wine) gets the native budget times its measured
+    // slowdown factor (ZF_TIME_FACTOR; aarch64 under qemu pin 6.50 on Pop). Same work
+    // allowance, not a looser one; native runs leave it unset (factor 1, budget unchanged).
+    let (row_budget, fn_budget) = (scaled(native_row, milli)?, scaled(native_fn, milli)?);
+    eprintln!(
+        "S9 {func}: budget native row={native_row:?} fn={native_fn:?} factor={milli}/1000 scaled row={row_budget:?} fn={fn_budget:?}"
+    );
     let start = Instant::now();
     let mut pass = 0usize;
     let mut fails: Vec<String> = Vec::new();
@@ -387,10 +468,56 @@ fn s9_bessel_j1() -> Result<(), String> {
 
 #[test]
 fn s9_zeta() -> Result<(), String> {
+    // M27-POLE08: the 5 zeta(1) NaN rows are held, not asserted
+    assert_eq!(held_rows(POLE08_ZETA_HELD)?, 5);
     check("zeta")
 }
 
 #[test]
 fn s9_beta() -> Result<(), String> {
     check("beta")
+}
+
+#[test]
+fn s9_time_factor_rejects_bad() -> Result<(), String> {
+    for bad in [
+        "abc", "", "0", "0.999", "0.5", "-1", "+2", "inf", "NaN", "1e3", "4.2701", "1.", ".5",
+        "1.2.3", " 2", "8.001", "1000",
+    ] {
+        if let Ok(v) = time_factor_milli(Some(bad)) {
+            return Err(format!("ZF_TIME_FACTOR={bad:?} accepted as {v}"));
+        }
+    }
+    for (raw, want) in [
+        (None, 1000u64),
+        (Some("1"), 1000),
+        (Some("1.34"), 1340),
+        (Some("4.27"), 4270),
+        (Some("2.5"), 2500),
+        (Some("8.000"), 8000),
+        (Some("8"), 8000),
+        (Some("1.000"), 1000),
+        (Some("01.5"), 1500),
+    ] {
+        let got = time_factor_milli(raw)?;
+        if got != want {
+            return Err(format!("ZF_TIME_FACTOR={raw:?}: got {got}, want {want}"));
+        }
+    }
+    let row = scaled(ROW_BUDGET, 4270)?;
+    if row != Duration::from_millis(42_700) {
+        return Err(format!("ROW_BUDGET x 4.27 = {row:?}, want 42.7s"));
+    }
+    let full = scaled(FULL_FN_BUDGET, 1340)?;
+    if full != Duration::from_secs(1206) {
+        return Err(format!("FULL_FN_BUDGET x 1.34 = {full:?}, want 1206s"));
+    }
+    if scaled(Duration::from_secs(u64::MAX), 2000).is_ok() {
+        return Err("overflowing budget accepted".to_string());
+    }
+    // from_secs(u64::MAX) already fails at u64::try_from(as_millis); this one reaches checked_mul.
+    if scaled(Duration::from_millis(u64::MAX), 2000).is_ok() {
+        return Err("budget ms x milli overflow accepted".to_string());
+    }
+    Ok(())
 }
