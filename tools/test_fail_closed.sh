@@ -97,7 +97,13 @@ bc() {
     esac
   fi
   if [[ "$want_msg" == "$zero" ]]; then
-    grep -qxE "error: no Criterion benchmark rows parsed from the bench log; refusing to (update|update-only|check-only|compare) \(baseline $base left unchanged\)" "$d/stderr" || msg_ok=0
+    local want_mode=compare
+    case ${1:-} in
+      --update) want_mode=update ;;
+      --update-from) want_mode=update-only ;;
+      --check) want_mode=check-only ;;
+    esac
+    grep -qxF "error: no Criterion benchmark rows parsed from the bench log; refusing to $want_mode (baseline $base left unchanged)" "$d/stderr" || msg_ok=0
   fi
   [[ -e "$base" ]] && now="$(sha256sum < "$base")"
   case $want_base in
