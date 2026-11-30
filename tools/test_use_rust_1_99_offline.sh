@@ -2,7 +2,8 @@
 # scripts/use_rust_1_99.sh must not need the network when Rust 1.99 (with clippy and rustfmt) is already installed,
 # and must still go online (rustup toolchain install) when any one of rustc, clippy or rustfmt is missing.
 # Stub rustup on PATH: "toolchain install" succeeds or fails the way an offline rustup does (STUB_INSTALL), and
-# afterwards every component is present; "run 1.99 <tool>" works unless that tool is listed in STUB_MISSING.
+# afterwards every component is present; "run 1.99 <tool>" works unless that tool is listed in STUB_MISSING, and
+# "run <other channel> ..." fails.
 # Every call is appended to $tmp/calls so a case can check whether the script went online.
 set -u
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -17,6 +18,8 @@ case "$1" in
     if [ "${STUB_INSTALL:-fail}" = ok ]; then : > "$STUB_DIR/installed"; exit 0; fi
     echo "error: could not download file (dns error)" >&2; exit 1 ;;
   run)
+    # Only channel 1.99 is installed; any other channel is unknown, as with a real rustup.
+    [ "${2:-}" = 1.99 ] || exit 1
     shift 2
     tool=$1; [ "$tool" = cargo ] && tool=clippy
     if [ ! -e "$STUB_DIR/installed" ] && [[ " ${STUB_MISSING:-} " == *" $tool "* ]]; then exit 1; fi
