@@ -236,8 +236,10 @@ impl ExactNum {
     /// from an infinite operand is the correct MPFR answer (`dim(+Inf, 1) = +Inf`,
     /// `dim(1, -Inf) = +Inf`) and is returned as `Ok(Inf)`. With
     /// `RoundingMode::None` no rounding to `p` bits is applied, matching `sub`.
-    /// No allocation is made by this function itself; the `sub` kernel's fallible
-    /// paths surface as a NaN carrying `MemoryAllocation`, mapped here to `Err`.
+    /// Both results are `p`-bit values: the `sub` kernel's and the `+0`'s allocation
+    /// failures surface as a NaN carrying `MemoryAllocation`, mapped here to `Err`
+    /// (a valid `p` such as `MAX_PRECISION` that cannot be allocated is refused on
+    /// every branch except an infinite result, which needs no storage).
     ///
     /// Accuracy: correctly-rounded (the `sub` result, single rounding)
     ///
@@ -249,7 +251,8 @@ impl ExactNum {
     ///  - `ExponentOverflow(Pos)`: the exact difference overflows and `rm` rounds
     ///    away from zero; `ExponentOverflow(Neg)` cannot occur for `x > y` but is
     ///    mapped from the `sub` result's sign if it ever did.
-    ///  - `MemoryAllocation`: the `sub` kernel could not allocate.
+    ///  - `MemoryAllocation`: the `p`-bit difference or the `p`-bit `+0` could not be
+    ///    allocated.
     pub fn dim(&self, y: &Self, p: usize, rm: RoundingMode) -> Result<Self, Error> {
         if !(crate::defs::MIN_PRECISION..=crate::defs::MAX_PRECISION).contains(&p) {
             return Err(Error::InvalidArgument);
@@ -287,7 +290,18 @@ impl ExactNum {
                 }
                 Ok(r)
             }
-            Some(_) => Ok(Self::new(p)),
+            Some(_) => {
+                // The +0 is a p-bit value too: at a precision that cannot be allocated it is a NaN carrying
+                // MemoryAllocation, refused here like the difference (P2: never Ok(NaN)).
+                let z = Self::new(p);
+                if z.is_nan() {
+                    return Err(match z.err() {
+                        Some(e) => e,
+                        None => Error::MemoryAllocation,
+                    });
+                }
+                Ok(z)
+            }
             None => Err(Error::InvalidArgument),
         }
     }
