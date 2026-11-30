@@ -87,8 +87,18 @@ bc() {
   esac
   [[ -e "$base" ]] && before="$(sha256sum < "$base")"
   [[ $cargo != none ]] && path="$t/cargo$cargo:$PATH"
-  PATH="$path" REGRESSION_FILE="$base" bash scripts/bench-compare.sh "$@" > "$d/out" 2>&1 || got=$?
-  if [[ -n "$want_msg" ]]; then grep -qF -- "$want_msg" "$d/out" || msg_ok=0; fi
+  PATH="$path" REGRESSION_FILE="$base" bash scripts/bench-compare.sh "$@" > "$d/stdout" 2> "$d/stderr" || got=$?
+  cat "$d/stdout" "$d/stderr" > "$d/out"
+  # An "error:" message must be on stderr; the zero-row error must be the whole line, naming the baseline it kept.
+  if [[ -n "$want_msg" ]]; then
+    case $want_msg in
+      error:*) grep -qF -- "$want_msg" "$d/stderr" || msg_ok=0 ;;
+      *) grep -qF -- "$want_msg" "$d/out" || msg_ok=0 ;;
+    esac
+  fi
+  if [[ "$want_msg" == "$zero" ]]; then
+    grep -qxE "error: no Criterion benchmark rows parsed from the bench log; refusing to (update|update-only|check-only|compare) \(baseline $base left unchanged\)" "$d/stderr" || msg_ok=0
+  fi
   [[ -e "$base" ]] && now="$(sha256sum < "$base")"
   case $want_base in
     same) [[ -n "$before" && "$now" == "$before" ]] || base_ok=0 ;;
