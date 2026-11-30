@@ -13,7 +13,9 @@
 use crate::mpfr::common::assert_exact_eq;
 use crate::mpfr::common::conv_to_mpfr;
 use crate::mpfr::common::mpfr_reference_with;
-use gmp_mpfr_sys::mpfr::{self, rnd_t};
+use crate::mpfr::retry_budget::{round_of, ternary};
+use gmp_mpfr_sys::mpfr::rnd_t;
+use rug::ops::AssignRound;
 use rug::Float;
 use zenith_float_num::{Consts, ExactNum, RoundingMode, WORD_BIT_SIZE};
 
@@ -140,7 +142,7 @@ fn mpfr_grid_cos() -> Result<(), Box<dyn std::error::Error>> {
     sweep_unary(
         "cos",
         |x, p, rm, cc| x.cos(p, rm, cc),
-        |r, a, rnd| unsafe { mpfr::cos(r.as_raw_mut(), a.as_raw(), rnd) },
+        |r, a, rnd| ternary(r.assign_round(a.cos_ref(), round_of(rnd))),
     )
 }
 
@@ -149,7 +151,7 @@ fn mpfr_grid_sin() -> Result<(), Box<dyn std::error::Error>> {
     sweep_unary(
         "sin",
         |x, p, rm, cc| x.sin(p, rm, cc),
-        |r, a, rnd| unsafe { mpfr::sin(r.as_raw_mut(), a.as_raw(), rnd) },
+        |r, a, rnd| ternary(r.assign_round(a.sin_ref(), round_of(rnd))),
     )
 }
 
@@ -158,7 +160,7 @@ fn mpfr_grid_tan() -> Result<(), Box<dyn std::error::Error>> {
     sweep_unary(
         "tan",
         |x, p, rm, cc| x.tan(p, rm, cc),
-        |r, a, rnd| unsafe { mpfr::tan(r.as_raw_mut(), a.as_raw(), rnd) },
+        |r, a, rnd| ternary(r.assign_round(a.tan_ref(), round_of(rnd))),
     )
 }
 
@@ -167,7 +169,7 @@ fn mpfr_grid_atan() -> Result<(), Box<dyn std::error::Error>> {
     sweep_unary(
         "atan",
         |x, p, rm, cc| x.atan(p, rm, cc),
-        |r, a, rnd| unsafe { mpfr::atan(r.as_raw_mut(), a.as_raw(), rnd) },
+        |r, a, rnd| ternary(r.assign_round(a.atan_ref(), round_of(rnd))),
     )
 }
 
@@ -176,7 +178,7 @@ fn mpfr_grid_ln() -> Result<(), Box<dyn std::error::Error>> {
     sweep_unary(
         "ln",
         |x, p, rm, cc| x.ln(p, rm, cc),
-        |r, a, rnd| unsafe { mpfr::log(r.as_raw_mut(), a.as_raw(), rnd) },
+        |r, a, rnd| ternary(r.assign_round(a.ln_ref(), round_of(rnd))),
     )
 }
 
@@ -197,8 +199,8 @@ fn mpfr_grid_pow_sinh_path() -> Result<(), Box<dyn std::error::Error>> {
                         Ok(v) => v,
                         Err(_) => return Err("precision does not fit u32".into()),
                     };
-                    let (want, _) = mpfr_reference_with(p32, rm, |r, rnd| unsafe {
-                        mpfr::pow(r.as_raw_mut(), fx.as_raw(), fy.as_raw(), rnd)
+                    let (want, _) = mpfr_reference_with(p32, rm, |r, rnd| {
+                        ternary(r.assign_round(rug::ops::Pow::pow(&fx, &fy), round_of(rnd)))
                     })?;
                     let sign = if neg { "-" } else { "+" };
                     let info = format!("pow({sign}{}, 1/3) p={p} {rm:?}", case.label);
