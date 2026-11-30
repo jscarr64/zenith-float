@@ -59,7 +59,7 @@ fn assert_pos_zero(got: &ExactNum, what: &str) {
     assert!(!got.is_negative(), "{what}: got {got:?}, want +0 not -0");
 }
 
-fn expect_err(got: Result<ExactNum, Error>, want: Error, what: &str) {
+fn want_err(got: Result<ExactNum, Error>, want: Error, what: &str) {
     assert!(got.is_err(), "{what}: want Err({want:?}), got Ok");
     if let Err(e) = got {
         assert_eq!(e, want, "{what}: wrong error");
@@ -171,12 +171,12 @@ fn dim_nan_is_error() -> Result<(), Error> {
     let mut cc = Consts::new()?;
     let p = 128;
     let one = parse("1", p, &mut cc);
-    expect_err(
+    want_err(
         ExactNum::nan(Some(Error::InvalidArgument)).dim(&one, p, RoundingMode::ToEven),
         Error::InvalidArgument,
         "dim(NaN,1)",
     );
-    expect_err(
+    want_err(
         one.dim(
             &ExactNum::nan(Some(Error::InvalidArgument)),
             p,
@@ -186,13 +186,13 @@ fn dim_nan_is_error() -> Result<(), Error> {
         "dim(1,NaN)",
     );
     // A NaN carrying a different error propagates that error, per the pack (Err or propagate).
-    expect_err(
+    want_err(
         ExactNum::nan(Some(Error::DivisionByZero)).dim(&one, p, RoundingMode::ToEven),
         Error::DivisionByZero,
         "dim(NaN(DivisionByZero),1) propagates",
     );
     // A bare NaN (no carried error) is still refused, never Ok(NaN).
-    expect_err(
+    want_err(
         ExactNum::nan(None).dim(&one, p, RoundingMode::ToEven),
         Error::InvalidArgument,
         "dim(bare NaN,1)",
@@ -206,7 +206,7 @@ fn dim_huge_overflow_follows_rounding_mode() -> Result<(), Error> {
     let max = ExactNum::max_value(p);
     let mut neg_max = ExactNum::max_value(p);
     neg_max.set_sign(Sign::Neg);
-    expect_err(
+    want_err(
         max.dim(&neg_max, p, RoundingMode::ToEven),
         Error::ExponentOverflow(Sign::Pos),
         "dim(max,-max) ToEven",
@@ -306,12 +306,12 @@ fn dim_invalid_precision_and_inexact_flag() -> Result<(), Error> {
     let mut cc = Consts::new()?;
     let one = parse("1", 128, &mut cc);
     let two = parse("2", 128, &mut cc);
-    expect_err(
+    want_err(
         two.dim(&one, 0, RoundingMode::ToEven),
         Error::InvalidArgument,
         "dim p=0",
     );
-    expect_err(
+    want_err(
         two.dim(&one, MAX_PRECISION + 1, RoundingMode::ToEven),
         Error::InvalidArgument,
         "dim p>MAX_PRECISION",
