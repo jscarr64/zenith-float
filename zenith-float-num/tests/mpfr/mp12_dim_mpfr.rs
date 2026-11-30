@@ -7,8 +7,8 @@
 //! - random pairs at every precision tier (`PRECISIONS`, `P14_PRECISIONS`, 1, 2, 63, 1000, 4096):
 //!   same band, wide exponent gaps, and near-equal operands (`x` and `x` nudged by one ulp);
 //! - overflow (`dim(max, -max)` and neighbours): MPFR overflows to `+Inf` exactly where zenith refuses
-//!   with `Err(ExponentOverflow(Pos))`; finite operands never give `Ok(Inf)`. Six modes
-//!   (`NONE_GAP_MODES`): a `None` overflow is the queued NONE-GAP row (ZF-M27; Jeff ruled +-MAX, the
+//!   with `Err(ExponentOverflow(Pos))`; finite operands never give `Ok(Inf)`. Every mode but
+//!   `None` (`NONE_GAP_MODES`, NONE-GAP F-B): a `None` overflow is the queued NONE-GAP row (ZF-M27; Jeff ruled +-MAX, the
 //!   `sub` kernel `dim` uses gives +Inf, so `dim` refuses it), not pinned either way until that PR;
 //! - subnormal and tiny normal operands, either sign, on the shifted frame of `shifted.rs` (MPFR alone
 //!   cannot hold them), all seven modes.
@@ -223,6 +223,7 @@ fn mpfr_dim_overflow() -> Res {
             .collect::<Result<_, _>>()?;
         for (i, x) in vals.iter().enumerate() {
             for (j, y) in vals.iter().enumerate() {
+                // NONE-GAP F-B: None overflow gives +Inf and Jeff ruled +-MAX (ZF-M27), so None is left out
                 for rm in NONE_GAP_MODES {
                     check_dim((x, &conv[i]), (y, &conv[j]), p, rm, true, &mut cc)?;
                 }

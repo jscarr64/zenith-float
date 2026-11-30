@@ -296,6 +296,7 @@ fn dim_rounding_and_precisions() -> Result<(), Error> {
     let mut below_one = one_128.sub(&tiny64_128, 128, RoundingMode::ToEven);
     below_one.set_precision(64, RoundingMode::ToEven)?;
     assert!(!below_one.inexact(), "1-2^-64 must be exact at p=64");
+    // MODE-SUBSET mode-specific: only these modes round 1-2^-200 up to 1 (Down/ToZero below)
     for rm in [
         RoundingMode::ToEven,
         RoundingMode::ToOdd,
@@ -304,6 +305,7 @@ fn dim_rounding_and_precisions() -> Result<(), Error> {
     ] {
         assert_eq_num(&one.dim(&tiny, p, rm)?, &one, "dim(1,2^-200) rounds to 1");
     }
+    // MODE-SUBSET mode-specific: only these modes round 1-2^-200 down to 1-2^-64
     for rm in [RoundingMode::Down, RoundingMode::ToZero] {
         assert_eq_num(
             &one.dim(&tiny, p, rm)?,
