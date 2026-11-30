@@ -460,14 +460,22 @@ mod cost_overflow_tests {
     /// a suite timeout, without weakening max-precision coverage. The worker
     /// keeps walking after the bound trips, but it is detached and dies with
     /// the test process.
+    ///
+    /// The wait goes through `test_time::wait_row` (Jeff 2026-11-23: timing
+    /// limits are enforced in the release step only). Release: the call fails
+    /// at `secs`. Debug: `secs` is not a limit; the call fails only at the hang
+    /// watchdog, `secs` x `DEBUG_WATCHDOG_FACTOR`.
     fn run_bounded(secs: u64, f: impl FnOnce() + Send + 'static) {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             f();
             let _ = tx.send(());
         });
-        let done = rx.recv_timeout(std::time::Duration::from_secs(secs));
-        assert!(done.is_ok(), "bounded call did not finish within {secs}s");
+        let done = crate::test_time::wait_row(&rx, std::time::Duration::from_secs(secs));
+        assert!(
+            done.is_ok(),
+            "bounded call did not finish within {secs}s ({done:?})"
+        );
     }
 
     #[test]
