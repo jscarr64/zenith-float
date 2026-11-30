@@ -495,4 +495,32 @@ mod cost_overflow_tests {
         assert_iter(lo);
         assert_iter(hi);
     }
+
+    /// `tan_series` calls the optimizer with `ext = true`: the series part of a candidate's cost
+    /// is `iter_cost * niter`, not `series_cost(niter, p, gen)`. At p = 49_152, m = 0 the two
+    /// cost models select different reduction counts, so this pins the `ext` arm of
+    /// `series_candidate_cost`. Swapping the arms (`if !ext`) returns (455, 105, 455).
+    #[test]
+    fn optimizer_ext_arm_pins_tan_choice_at_p_49152() -> Result<(), crate::defs::Error> {
+        let p = 49_152_usize;
+        let gen = TanPolycoeffGen::new(p)?;
+        // ext = true, pwr_step = 1, m = 0: the arguments `tan_series` passes for an exponent of 0.
+        assert_eq!(
+            crate::ops::series::series_cost_optimize::<TanArgReductionEstimator>(
+                p, &gen, 0, 1, true
+            ),
+            (441, 108, 441),
+            "ext arm"
+        );
+        // The same input through the series-cost arm selects a different candidate, so the
+        // assertion above fails if the arms are swapped.
+        assert_eq!(
+            crate::ops::series::series_cost_optimize::<TanArgReductionEstimator>(
+                p, &gen, 0, 1, false
+            ),
+            (455, 105, 455),
+            "series-cost arm"
+        );
+        Ok(())
+    }
 }

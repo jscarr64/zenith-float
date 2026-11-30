@@ -165,7 +165,10 @@ pub(crate) fn series_cost_optimize<S: ArgReductionEstimator>(
         series_candidate_cost::<S>(p, polycoeff_gen, m, pwr_step, ext, reduction_times);
 
     loop {
-        // A sum that does not fit in `usize` is past the limit checked below.
+        // A sum that does not fit in `usize` is past the limit checked below. This arm cannot be
+        // reached at an accepted precision: `reduction_times <= p + reduction_num_step` (the
+        // check below), `p <= MAX_PRECISION = 2^60 - 1` and `reduction_num_step <= 30`, so the
+        // sum stays far below `usize::MAX`. It is kept so the loop has no overflowing addition.
         let Some(next_times) = reduction_times.checked_add(reduction_num_step) else {
             return (reduction_times, niter, m_eff);
         };

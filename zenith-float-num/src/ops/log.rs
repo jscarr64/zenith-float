@@ -1259,4 +1259,37 @@ mod cost_overflow_tests {
             assert_cap(p, per, |n| LnArgReductionEstimator::reduction_cost(n, p));
         }
     }
+
+    /// `AtanhPolycoeffGen` iter cost: `add(p) + add(width of acc)`. `acc` is built by
+    /// `from_word(1, 1)`, one word, so its width is `WORD_BIT_SIZE`; the test reads the real
+    /// allocated width and checks it is one word.
+    fn atanh_iter_oracle(p: usize, acc_width: usize) -> u128 {
+        (add_cost(p) + add_cost(acc_width)).min(u128::from(u64::MAX))
+    }
+
+    #[test]
+    fn atanh_iter_cost_matches_integer_oracle() -> Result<(), crate::defs::Error> {
+        use crate::ops::series::PolycoeffGen;
+        // 1: smallest precision. 64, 65: one word and the first two-word precision.
+        // 4095, 4096: around a word boundary of a precision that is not a power of two.
+        // 1 << 28: 32 MiB mantissas, the largest listed precision that must allocate.
+        for p in [1_usize, 2, 63, 64, 65, 4095, 4096, 1_usize << 28] {
+            let gen = super::AtanhPolycoeffGen::new(p)?;
+            let acc_width = gen.acc.mantissa_max_bit_len();
+            assert_eq!(acc_width, crate::WORD_BIT_SIZE, "p={p}");
+            assert_eq!(
+                u128::from(gen.iter_cost()),
+                atanh_iter_oracle(p, acc_width),
+                "p={p}"
+            );
+        }
+        // MAX_PRECISION: the `p`-bit mantissas cannot be allocated, so construction is refused
+        // with `MemoryAllocation` before an iter cost exists.
+        let p = crate::defs::MAX_PRECISION;
+        assert!(matches!(
+            super::AtanhPolycoeffGen::new(p),
+            Err(crate::defs::Error::MemoryAllocation)
+        ));
+        Ok(())
+    }
 }
