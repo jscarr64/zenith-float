@@ -231,8 +231,10 @@ impl ExactNum {
     /// The difference is the correctly-rounded `sub` at `(p, rm)`; the zero result is
     /// always `+0`, including `dim(-0, +0)`. A genuine infinity from a finite difference
     /// is impossible, so an infinite `sub` result from finite operands is refused as
-    /// `ExponentOverflow` following the rounding mode (toward-zero modes return the
-    /// largest finite value instead, per `tests/overflow_modes.rs`); an infinite result
+    /// `ExponentOverflow`. That happens when the rounded result exceeds the largest
+    /// finite value: `Up` and `FromZero` past it, `ToEven` from the midpoint
+    /// `max + ulp/2` on, `ToOdd` strictly past that midpoint (the tie goes to the odd
+    /// `max`); `Down` and `ToZero` give the largest finite value; an infinite result
     /// from an infinite operand is the correct MPFR answer (`dim(+Inf, 1) = +Inf`,
     /// `dim(1, -Inf) = +Inf`) and is returned as `Ok(Inf)`. With
     /// `RoundingMode::None` no rounding to `p` bits is applied, matching `sub`.
@@ -248,8 +250,9 @@ impl ExactNum {
     ///  - `InvalidArgument`: a NaN input with no carried error, or `p` outside
     ///    `MIN_PRECISION..=MAX_PRECISION`.
     ///  - The NaN input's own carried error, when it has one.
-    ///  - `ExponentOverflow(Pos)`: the exact difference overflows and `rm` rounds
-    ///    away from zero; `ExponentOverflow(Neg)` cannot occur for `x > y` but is
+    ///  - `ExponentOverflow(Pos)`: the rounded difference exceeds the largest finite
+    ///    value (`ToEven` and `ToOdd` past the midpoint, `Up`, `FromZero`; `None`
+    ///    follows `sub`); `ExponentOverflow(Neg)` cannot occur for `x > y` but is
     ///    mapped from the `sub` result's sign if it ever did.
     ///  - `MemoryAllocation`: the `p`-bit difference or the `p`-bit `+0` could not be
     ///    allocated.

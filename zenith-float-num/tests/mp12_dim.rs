@@ -10,7 +10,7 @@
 //!    NaN gives Err(InvalidArgument). Never Ok(NaN).
 //! F. Negatives: dim(-3,3)=+0; dim(-5,-3)=+0; dim(3,-3)=6; dim(-3,-5)=2.
 //! G. Huge values: dim(max_value(128),-max_value(128)) at ToEven -> Err(ExponentOverflow(Pos))
-//!    (the exact difference overflows and ToEven rounds away from zero); at ToZero the same
+//!    (the exact difference 2 max is far past the midpoint max + ulp/2, see V); at ToZero the same
 //!    pair -> Ok(max_value(128)) (overflow follows the rounding mode, tests/overflow_modes.rs).
 //! H. Tiny values: dim(2^-1000,2^-1001)=2^-1001; dim(min_positive(128),-min_positive(128))
 //!    = 2*min_positive(128); dim(pow2(1000),pow2(999))=pow2(999), all at p=128.
@@ -34,12 +34,21 @@
 //!    zero of either sign and infinite operands; x < y in every mode is +0 as well.
 //! Q. Overflow in every mode: the positive overflow dim(max, -max) is Err(ExponentOverflow(Pos))
 //!    under ToEven, ToOdd, Up and FromZero, and the largest finite value under ToZero and Down; None
-//!    is the queued NONE-GAP row (ZF-M27, Jeff ruled +-MAX) and is not pinned;
+//!    is the queued NONE-GAP F-B row (ZF-M27, Jeff ruled +-MAX): its value is not pinned, only the
+//!    invariant that holds before and after ZF-M27, Err(ExponentOverflow(Pos)) or Ok(max), never
+//!    Ok(Inf) or Ok(NaN) (Cassie B1);
 //!    an infinite operand gives Ok(+Inf) in every mode.
 //! R. Extremes: dim(max, max) = +0, dim(max, 0) = max, dim(0, -max) = max, dim(min_positive, 0) =
 //!    min_positive, dim(0, min_positive) = +0, dim(-min_positive, -max) = max - min_positive rounded.
 //! S. Per-operation inexact flag: operands carrying an accumulated inexact flag give an exact result
 //!    (inexact() false) for dim(5,3) and for the +0 branch.
+//! U. (Cassie B2) The +0 is a p-bit value: its storage is p rounded up to the word, like the difference's,
+//!    at every word edge and at the former 32-bit limit.
+//! V. (Cassie B3) The overflow boundary: x = max_value(p), y = -(ulp(max)/2) so x - y is the exact midpoint
+//!    max + ulp/2 between max (odd significand) and the overflow, and y 2^-64 ulp/2 above and below it, at
+//!    p = 64, 128, 192. Overflow happens only when the rounded result exceeds max: below the midpoint only
+//!    Up/FromZero overflow; at it ToEven overflows (ties to the even 2^e) but ToOdd gives max (ties to
+//!    the odd max); above it every mode overflows but Down/ToZero (max); None keeps the B1 invariant.
 //! T. MPFR mpfr_dim oracle (tests/mpfr/mp12_dim_mpfr.rs, --features mpfr-tests): exhaustive at
 //!    small precisions, random pairs at every precision tier, overflow, subnormals.
 //! M. Golds: exact integers and powers of two (identities), overflow rows from the rounding-mode
@@ -393,6 +402,16 @@ fn infs(p: usize) -> (ExactNum, ExactNum) {
     (pos, neg)
 }
 
+/// NONE-GAP F-B invariant for a `None` overflow from finite operands: `Err(ExponentOverflow(Pos))` today
+/// (the sub kernel gives +Inf) or `Ok(max)` after ZF-M27 (Jeff: +-MAX); never `Ok(Inf)` or `Ok(NaN)`.
+fn none_overflow_ok(r: &Result<ExactNum, Error>, max: &ExactNum) -> bool {
+    match r {
+        Err(Error::ExponentOverflow(Sign::Pos)) => true,
+        Ok(v) => v.compare(max) == Some(0),
+        Err(_) => false,
+    }
+}
+
 #[test]
 fn dim_precision_boundaries_and_word_edges() -> Result<(), Error> {
     let five = ExactNum::from_i8(5, 128);
@@ -406,10 +425,15 @@ fn dim_precision_boundaries_and_word_edges() -> Result<(), Error> {
             Some(p.div_ceil(64) * 64),
             "dim(5,3) storage at p={p}"
         );
-        assert_pos_zero(
-            &three.dim(&five, p, RoundingMode::ToEven)?,
-            &format!("dim(3,5) at p={p}"),
-        );
+        for rm in MODES {
+            let z = three.dim(&five, p, rm)?;
+            assert_pos_zero(&z, &format!("dim(3,5) at p={p} {rm:?}"));
+            assert_eq!(
+                z.mantissa_max_bit_len(),
+                Some(p.div_ceil(64) * 64),
+                "dim(3,5) +0 storage at p={p} {rm:?}"
+            );
+        }
     }
     want_err(
         five.dim(&three, MAX_PRECISION + 1, RoundingMode::ToEven),
@@ -456,9 +480,12 @@ fn dim_former_32bit_precision_limit() -> Result<(), Error> {
             "storage at p={p}"
         );
         drop(d);
-        assert_pos_zero(
-            &three.dim(&five, p, RoundingMode::Down)?,
-            &format!("dim(3,5) at p={p}"),
+        let z = three.dim(&five, p, RoundingMode::Down)?;
+        assert_pos_zero(&z, &format!("dim(3,5) at p={p}"));
+        assert_eq!(
+            z.mantissa_max_bit_len(),
+            Some(p.div_ceil(64) * 64),
+            "dim(3,5) +0 storage at p={p}"
         );
     }
     Ok(())
@@ -469,6 +496,10 @@ fn dim_unallocatable_precision_refuses_on_every_branch() -> Result<(), Error> {
     // MAX_PRECISION and 2^40 bits are valid precisions whose p-bit result cannot be allocated. Every
     // branch that builds a p-bit value refuses with Err(MemoryAllocation): the difference and the +0
     // (P2: never Ok(NaN)). An infinite operand needs no p-bit storage and is still Ok(+Inf).
+    // MAX_PRECISION (2^60 - 1 bits) is past any address space, so that row is deterministic. The 2^40-bit
+    // row (128 GiB) refuses because of the host: Pop has 62 GiB RAM + 20 GiB swap with overcommit 0. On a
+    // host that can allocate 128 GiB (or with vm.overcommit_memory=1) it would allocate and this test
+    // would fail red, never pass falsely (Cassie N2).
     let five = ExactNum::from_i8(5, 128);
     let three = ExactNum::from_i8(3, 128);
     let mut nzero = ExactNum::new(128);
@@ -629,9 +660,12 @@ fn dim_overflow_and_infinite_operands_in_every_mode() -> Result<(), Error> {
             RoundingMode::ToZero | RoundingMode::Down => {
                 assert_eq_num(&r?, &max, &format!("dim(max,-max) {rm:?} is max"))
             }
-            // NONE-GAP (queued for the ZF-M27 conformance PR): Jeff ruled +-MAX for a None overflow; the sub
-            // kernel gives +Inf, so dim refuses it today. Not pinned either way until that PR lands.
-            RoundingMode::None => {}
+            // NONE-GAP F-B: Jeff ruled +-MAX for a None overflow (ZF-M27); the sub kernel gives +Inf, so dim
+            // refuses it today. The value is not pinned, only what holds before and after ZF-M27 (Cassie B1).
+            RoundingMode::None => assert!(
+                none_overflow_ok(&r, &max),
+                "dim(max,-max) None: {r:?} (NONE-GAP F-B: Err(ExponentOverflow(Pos)) or +MAX, never Ok(Inf)/Ok(NaN))"
+            ),
             _ => want_err(
                 r,
                 Error::ExponentOverflow(Sign::Pos),
@@ -646,6 +680,59 @@ fn dim_overflow_and_infinite_operands_in_every_mode() -> Result<(), Error> {
             (&max, &ninf, "dim(max,-Inf)"),
         ] {
             assert!(x.dim(y, p, rm)?.is_inf_pos(), "{what} {rm:?} must be +Inf");
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, PartialEq)]
+enum Mid {
+    Below,
+    At,
+    Above,
+}
+
+/// Row V: does `dim(max, y)` overflow at this point of the overflow boundary? `None` mode is not asked.
+fn overflows(at: &Mid, rm: RoundingMode) -> bool {
+    match rm {
+        RoundingMode::Down | RoundingMode::ToZero => false,
+        RoundingMode::Up | RoundingMode::FromZero => true,
+        RoundingMode::ToEven => *at != Mid::Below,
+        RoundingMode::ToOdd => *at == Mid::Above,
+        RoundingMode::None => false,
+    }
+}
+
+#[test]
+fn dim_overflow_midpoint_boundary() -> Result<(), Error> {
+    for p in [64usize, 128, 192] {
+        let max = ExactNum::max_value(p);
+        let e = max.exponent().ok_or(Error::InvalidArgument)?;
+        let pe = i64::try_from(p).map_err(|_| Error::InvalidArgument)?;
+        // y = -(ulp(max)/2) = -2^(e-p-1), and that moved by 2^(e-p-65) (2^-64 of it) either way.
+        let h = ExactNum::from_i8(-1, 128).ldexp(e - pe - 1, 128, RoundingMode::ToEven);
+        let t = ExactNum::from_i8(-1, 128).ldexp(e - pe - 65, 128, RoundingMode::ToEven);
+        let below = ExactNum::sub_ref(&h, &t, 128, RoundingMode::ToEven);
+        let above = ExactNum::add_ref(&h, &t, 128, RoundingMode::ToEven);
+        assert!(
+            !below.inexact() && !above.inexact(),
+            "p={p}: the ulp/2 neighbours are exact"
+        );
+        for (at, y) in [(Mid::Below, &below), (Mid::At, &h), (Mid::Above, &above)] {
+            for rm in MODES {
+                let what = format!("dim(max, {at:?} -ulp/2) p={p} {rm:?}");
+                let r = max.dim(y, p, rm);
+                if rm == RoundingMode::None {
+                    // NONE-GAP F-B: the B1 invariant, the value is ZF-M27's.
+                    assert!(none_overflow_ok(&r, &max), "{what}: {r:?}");
+                } else if overflows(&at, rm) {
+                    want_err(r, Error::ExponentOverflow(Sign::Pos), &what);
+                } else {
+                    let v = r?;
+                    assert_eq_num(&v, &max, &what);
+                    assert!(v.inexact(), "{what}: inexact");
+                }
+            }
         }
     }
     Ok(())

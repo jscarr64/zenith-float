@@ -61,6 +61,20 @@ fn ternary(o: Ordering) -> i32 {
     }
 }
 
+/// Is `x - y` exactly the overflow midpoint `max_value(p) + ulp/2` (Cassie B3)? There the IEEE ToOdd answer
+/// (ties to the odd neighbour, `max`) differs from ToEven (ties to the even `2^e`, an overflow). Decided
+/// on MPFR values: `x - y` is exact at `p + 1` bits, and truncated to `p` bits it is `max` but not equal.
+fn at_overflow_midpoint(fx: &Float, fy: &Float, p: usize, cc: &mut Consts) -> Result<bool, String> {
+    let p0 = u32::try_from(p).map_err(|e| e.to_string())?;
+    let fmax = with_full_range(|| conv_to_mpfr(storage(p), &ExactNum::max_value(p), cc))
+        .map_err(|e| e.to_string())?;
+    Ok(with_full_range(|| {
+        let (d1, o1) = Float::with_val_round(p0 + 1, fx - fy, Round::Zero);
+        let (dp, op) = Float::with_val_round(p0, &d1, Round::Zero);
+        o1 == Ordering::Equal && op != Ordering::Equal && dp == fmax
+    }))
+}
+
 /// One `dim` call against `mpfr_dim`. `finite` says both operands are finite.
 fn check_dim(
     (x, fx): (&ExactNum, &Float),
@@ -81,9 +95,11 @@ fn check_dim(
                 !(finite && v.is_inf()),
                 "{info}: finite operands gave Ok({v:?})"
             );
-            if rm == RoundingMode::ToOdd {
+            if rm == RoundingMode::ToOdd && !at_overflow_midpoint(fx, fy, p, cc)? {
                 // The ToOdd reference is emulated at p + 1 bits and cannot overflow; an overflowing
-                // ToEven reference is the ToOdd answer too (as in overflow_modes.rs).
+                // ToEven reference is the ToOdd answer too, except exactly at the overflow midpoint,
+                // where ToOdd ties to max and the emulation already gives max (Cassie B3; the copy in
+                // overflow_modes.rs is the N3 follow-up).
                 let (rn, _) = mpfr_reference_with(p as u32, RoundingMode::ToEven, f)?;
                 if rn.is_infinite() {
                     return check(&v, p, RoundingMode::ToEven, &info, cc, f);
@@ -93,7 +109,13 @@ fn check_dim(
         }
         Err(Error::ExponentOverflow(Sign::Pos)) => {
             assert!(finite, "{info}: ExponentOverflow from an infinite operand");
-            let r = if rm == RoundingMode::ToOdd { RoundingMode::ToEven } else { rm };
+            // ToOdd borrows the ToEven reference only strictly past the midpoint (B3): at the midpoint the
+            // emulated ToOdd reference is max, so a ToOdd overflow there fails here.
+            let r = if rm == RoundingMode::ToOdd && !at_overflow_midpoint(fx, fy, p, cc)? {
+                RoundingMode::ToEven
+            } else {
+                rm
+            };
             let (want, _) = mpfr_reference_with(p as u32, r, f)?;
             assert!(
                 want.is_infinite() && want.is_sign_positive(),
@@ -208,6 +230,10 @@ fn mpfr_dim_overflow() -> Res {
     for p in [24usize, 53, 64, 128, 256] {
         let w = storage(p);
         let half = || ExactNum::max_value(p).ldexp(-1, w, RoundingMode::ToEven);
+        // +-ulp(max)/2 = +-2^(e-p-1): dim(max, -ulp/2) is the overflow midpoint (Cassie B3).
+        let e = ExactNum::max_value(p).exponent().ok_or("max exponent")?;
+        let half_ulp =
+            |s: i8| ExactNum::from_i8(s, w).ldexp(e - p as i64 - 1, w, RoundingMode::ToEven);
         let vals = [
             ExactNum::new(w),
             ExactNum::from_i8(1, w),
@@ -216,6 +242,8 @@ fn mpfr_dim_overflow() -> Res {
             negated(ExactNum::max_value(p)),
             half(),
             negated(half()),
+            half_ulp(1),
+            half_ulp(-1),
         ];
         let conv: Vec<Float> = vals
             .iter()
@@ -268,6 +296,8 @@ fn mpfr_dim_subnormal_grid_shifted_frame() -> Res {
             ops.push((m, k, true));
         }
     }
+    // `a > b` on the exact values. A shift past u32 falls back to 0, which is right only because such
+    // exponent gaps occur here only against the zero operands, whose m is 0 (Cassie N4).
     let gt = |a: &Term, b: &Term| -> bool {
         let kmin = a.k.min(b.k);
         let am = rug::Integer::from(&a.m << u32::try_from(a.k - kmin).unwrap_or(0));
