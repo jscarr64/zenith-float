@@ -1,8 +1,10 @@
 //! Correctly rounded cos, sin, tan, atan, ln, and pow against MPFR.
 //!
 //! Arguments are built from integers: ±1/3, ±3/4, ±5·2^−20, ±7, ±(2^20+1).
-//! Rounding modes are the six modes `exact_bit_functions` sweeps (ToEven, ToOdd, Up, Down,
-//! ToZero, FromZero). `RoundingMode::None` has no MPFR counterpart.
+//! Every rounding mode is swept, all 7 (P1): None, ToEven, ToOdd, Up, Down, ToZero, FromZero.
+//! `RoundingMode::None` has no MPFR rounding mode of its own; `mpfr_reference_with` checks it
+//! against the strict None oracle, MPFR toward zero at the storage precision rp(p, 64)
+//! (FIXLIST ZF-M27).
 //!
 //! Pow uses the exponent 1/3. That value is not an integer and, at a full word of precision,
 //! six exponent increments do not land on an integer, so the dyadic-root shortcut does not
@@ -19,7 +21,8 @@ use rug::ops::AssignRound;
 use rug::Float;
 use zenith_float_num::{Consts, ExactNum, RoundingMode, WORD_BIT_SIZE};
 
-const MODES: [RoundingMode; 6] = [
+const MODES: [RoundingMode; 7] = [
+    RoundingMode::None,
     RoundingMode::ToEven,
     RoundingMode::ToOdd,
     RoundingMode::Up,
