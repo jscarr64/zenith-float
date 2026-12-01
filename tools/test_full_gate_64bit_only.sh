@@ -7,11 +7,14 @@
 # ACCEPTANCE-pr39 F1/F5/F6 (Spence 2026-11-10): every crate root (facade, num, bound, compare) refuses a non-64-bit
 # target with compile_error! (F1, Spence 2026-11-11: the zenith-float-compare binary root too), no script under scripts/ builds or runs a 32-bit or wasm target (comments excepted),
 # and nostd-tests/.cargo/ configures no 32-bit target.
+# ci-nostd (Cassie PR #49 B1): the step's whole line is pinned, so a command that swallows the script's rc (`|| true`,
+# `; true`, plain `true`, a trailing `&`) fails here; the planted copies below check each of those four forms.
 # usage: tools/test_full_gate_64bit_only.sh    (no cargo; text checks only)
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
 PAT='thumbv[0-9]|i686|i586|armv7|arm-unknown|wasm32|hex-32bit|ci_hex_32bit|--target'
 PAT32='thumbv[0-9]|i686|i586|armv7|arm-unknown|wasm|hex-32bit|ci_hex_32bit'  # targets, not the --target flag
+NOSTD_LINE='run ci-nostd "bash scripts/ci_nostd.sh"'
 WANT="rules-scan no-clone-progress fmt target-dir clippy-x86_64 golden-sums arm-tests-release qemu-time-factor build-debug mpfr-tests-build zero-test build-release ignored small-p-counts build-nostd ci-nostd features-random-serde oracle-fast oracle-deep mpfr oracle-env rule-checks audit no-intrinsics unsafe-scan prepublish"
 fail=0; bad() { echo "FAIL: $*"; fail=1; }
 check() {  # DIR -> 0 when 64-bit only
@@ -20,6 +23,8 @@ check() {  # DIR -> 0 when 64-bit only
   [ -z "$hits" ] || { echo "  32-bit gate step: $hits"; r=1; }
   steps=$(grep -oE '^run [a-z0-9_-]+' "$d/tools/full_gate.sh" | awk '{print $2}' | tr '\n' ' ' | sed 's/ $//')
   [ "$steps" = "$WANT" ] || { echo "  gate steps: '$steps'"; r=1; }
+  grep -Fxq "$NOSTD_LINE" "$d/tools/full_gate.sh" \
+    || { echo "  ci-nostd line is not exactly: $NOSTD_LINE ($(grep -n '^run ci-nostd ' "$d/tools/full_gate.sh"))"; r=1; }
   for f in scripts/zenith_prepublish.sh scripts/ci.sh; do
     hits=$(grep -nE "^[[:space:]]*(cargo|rustup)[^#]*($PAT)" "$d/$f")
     [ -z "$hits" ] || { echo "  32-bit build in $f: $hits"; r=1; }
@@ -59,5 +64,14 @@ plant scripts/ci_nostd.sh 'cargo build --release --features qemu --bin nostd-qem
 plant scripts/ci_hex_wasm.sh 'target=wasm32-wasip1'
 plant nostd-tests/.cargo/config.toml '[target.thumbv7em-none-eabihf]'
 for f in src/lib.rs zenith-float-num/src/lib.rs zenith-float-bound/src/lib.rs zenith-float-compare/src/main.rs; do unplant "$f"; done
+swallow() {  # NEW_LINE : replace the ci-nostd line with a form that swallows ci_nostd.sh's rc
+  fresh; grep -Fxq "$NOSTD_LINE" "$t/tools/full_gate.sh" || { bad "no exact ci-nostd line to mutate"; return; }
+  NEW="$1" awk -v old="$NOSTD_LINE" '$0 == old { print ENVIRON["NEW"]; next } { print }' "$root/tools/full_gate.sh" > "$t/tools/full_gate.sh"
+  if check "$t" > /dev/null; then bad "swallowed ci-nostd rc '$1' was not caught"; fi
+}
+swallow 'run ci-nostd "bash scripts/ci_nostd.sh || true"'
+swallow 'run ci-nostd "bash scripts/ci_nostd.sh; true"'
+swallow 'run ci-nostd "true"'
+swallow 'run ci-nostd "bash scripts/ci_nostd.sh &"'
 [ $fail = 0 ] && { echo "test_full_gate_64bit_only: ok"; exit 0; }
 exit 1
