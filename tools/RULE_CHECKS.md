@@ -115,7 +115,7 @@ ones. `--list` / `--dry-run` print the plan. Run it from a clean checkout of the
     PYTHONDONTWRITEBYTECODE=1 ~/pop-logs/bin/poprun --agent spence --job scoped-gate-rules -- bash tools/scoped_gate.sh rules
 
 The poprun footer must say `RESULT: PASS` and `gate-commit: <PR head> (clean at start and end)`. It is not
-full_gate evidence: it covers 2 of full_gate's 25 run steps (no Rust builds or tests).
+full_gate evidence: it covers 2 of full_gate's 26 run steps (no Rust builds or tests).
 
 ## Daily full sweep (Jeff 2026-11-25 5:20 PM CT)
 

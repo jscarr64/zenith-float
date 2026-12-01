@@ -117,6 +117,9 @@ run ignored "tools/fresh_test_run.sh cargo test --workspace --release $TT --igno
 # ACCEPTANCE-pr39 I10 (T3): the exhaustive small-p enumeration prints its point counts into this step log (--nocapture).
 run small-p-counts "tools/fresh_test_run.sh cargo test -p zenith-float-num --release --test small_p_exhaustive $TT --nocapture"
 run build-nostd "cargo build --no-default-features && cargo build -p zenith-float-num --no-default-features"
+# Jeff 2026-11-30: the bare-metal no_std builds (x86_64/aarch64-unknown-none) and the #![no_std] host harness
+# (mpmath reference cases; fails on any miss) run in the gate, not only by hand.
+run ci-nostd "bash scripts/ci_nostd.sh"
 # Jeff 2026-11-24 9:06 AM CT: prepublish skips its random,serde rerun only after checking this step passed rc=0 on the same
 # SHA (evidence written here by scripts/gate_serde_evidence.sh; tools/test_prepublish_serde_dedupe.sh).
 run features-random-serde "bash scripts/gate_serde_evidence.sh run '$T/$tag-features-random-serde.evidence' tools/fresh_test_run.sh cargo test --workspace --features random,serde $TT"
