@@ -18,6 +18,7 @@ pub mod extra_modes_seeded;
 pub mod fuzz_round_modes;
 pub mod i64_edges;
 pub mod mag_parts;
+pub mod mp12_dim_mpfr;
 pub mod overflow_modes;
 pub mod pow_specials;
 pub mod precision_boundaries;
