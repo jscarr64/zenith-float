@@ -61,20 +61,6 @@ fn ternary(o: Ordering) -> i32 {
     }
 }
 
-/// Is `x - y` exactly the overflow midpoint `max_value(p) + ulp/2` (Cassie B3)? There the IEEE ToOdd answer
-/// (ties to the odd neighbour, `max`) differs from ToEven (ties to the even `2^e`, an overflow). Decided
-/// on MPFR values: `x - y` is exact at `p + 1` bits, and truncated to `p` bits it is `max` but not equal.
-fn at_overflow_midpoint(fx: &Float, fy: &Float, p: usize, cc: &mut Consts) -> Result<bool, String> {
-    let p0 = u32::try_from(p).map_err(|e| e.to_string())?;
-    let fmax = with_full_range(|| conv_to_mpfr(storage(p), &ExactNum::max_value(p), cc))
-        .map_err(|e| e.to_string())?;
-    Ok(with_full_range(|| {
-        let (d1, o1) = Float::with_val_round(p0 + 1, fx - fy, Round::Zero);
-        let (dp, op) = Float::with_val_round(p0, &d1, Round::Zero);
-        o1 == Ordering::Equal && op != Ordering::Equal && dp == fmax
-    }))
-}
-
 /// One `dim` call against `mpfr_dim`. `finite` says both operands are finite.
 fn check_dim(
     (x, fx): (&ExactNum, &Float),
@@ -95,28 +81,15 @@ fn check_dim(
                 !(finite && v.is_inf()),
                 "{info}: finite operands gave Ok({v:?})"
             );
-            if rm == RoundingMode::ToOdd && !at_overflow_midpoint(fx, fy, p, cc)? {
-                // The ToOdd reference is emulated at p + 1 bits and cannot overflow; an overflowing
-                // ToEven reference is the ToOdd answer too, except exactly at the overflow midpoint,
-                // where ToOdd ties to max and the emulation already gives max (Cassie B3; the copy in
-                // overflow_modes.rs is the N3 follow-up).
-                let (rn, _) = mpfr_reference_with(p as u32, RoundingMode::ToEven, f)?;
-                if rn.is_infinite() {
-                    return check(&v, p, RoundingMode::ToEven, &info, cc, f);
-                }
-            }
+            // ToOdd takes the common reference like every mode (Cassie #21 N6): its emulation at p + 1 bits
+            // overflows past the midpoint max + ulp/2 and gives max at it, where ToOdd ties to the odd max (B3).
             check(&v, p, rm, &info, cc, f)
         }
         Err(Error::ExponentOverflow(Sign::Pos)) => {
             assert!(finite, "{info}: ExponentOverflow from an infinite operand");
-            // ToOdd borrows the ToEven reference only strictly past the midpoint (B3): at the midpoint the
-            // emulated ToOdd reference is max, so a ToOdd overflow there fails here.
-            let r = if rm == RoundingMode::ToOdd && !at_overflow_midpoint(fx, fy, p, cc)? {
-                RoundingMode::ToEven
-            } else {
-                rm
-            };
-            let (want, _) = mpfr_reference_with(p as u32, r, f)?;
+            // The MPFR reference in the same mode must overflow too. At the midpoint the ToOdd reference is
+            // max, so a ToOdd overflow there fails here (Cassie #21 B3, N6).
+            let (want, _) = mpfr_reference_with(p as u32, rm, f)?;
             assert!(
                 want.is_infinite() && want.is_sign_positive(),
                 "{info}: refused, MPFR {}",
