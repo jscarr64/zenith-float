@@ -9,11 +9,11 @@
 #   when the baseline is also empty or missing. One row: --update-from refreshes the baseline; --check and compare
 #   pass against a matching baseline and exit 2 (no overlapping benchmarks) against an empty one. Argument errors
 #   exit 1. Each case has its own fresh baseline (--update and compare use a stub cargo, no real bench run).
-# usage: tools/test_fail_closed.sh   (no cargo build; scratch in a mktemp dir; compare mode uses a stub cargo)
+# usage: tools/test_fail_closed.sh   (no cargo build; scratch under ${TMPDIR:-$HOME}/fail_closed.XXXXXX, not a bare mktemp -d fallback to /tmp; compare mode uses a stub cargo)
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-t="$(mktemp -d)"
+t="$(mktemp -d "${TMPDIR:-$HOME}/fail_closed.XXXXXX")" || exit 2
 trap 'rm -rf "$t"' EXIT
 bad=0
 fail() { echo "FAIL: $*" >&2; bad=1; }
@@ -68,6 +68,7 @@ printf 'keep/1\n' > "$t/nameonly.log"
 printf 'keep/1                  time:   [4.0000 ns]\n' > "$t/badtriple.log"
 printf 'keep/1  change: [-1.0000%% +0.5000%% +2.0000%%] (p = 0.50 > 0.05)\n' > "$t/changeonly.log"
 printf '%s\n' "$crit" > "$t/keep.log"
+printf '%s\r\n' "$crit" > "$t/keep_crlf.log"
 printf 'add/64                  time:   [1.0000 ns 2.0000 ns 3.0000 ns]\n' > "$t/one.log"
 for kind in empty junk keep; do
   mkdir -p "$t/cargo$kind"
@@ -135,6 +136,7 @@ bc "--check empty log, missing baseline"      1 "$zero" missing absent none -- -
 # One row (the boundary above zero).
 bc "--update-from one-row log refreshes"      0 "Updated" keep changed none -- --update-from "$t/one.log"
 bc "--check one-row matching log"             0 "ok: 1 benchmarks" keep same none -- --check "$t/keep.log"
+bc "--check one-row CRLF log"                 0 "ok: 1 benchmarks" keep same none -- --check "$t/keep_crlf.log"
 bc "compare one-row matching bench run"       0 "ok: 1 benchmarks" keep same keep --
 bc "--check one row, header-only baseline"    2 "error: no overlapping benchmarks" header same none -- --check "$t/keep.log"
 bc "--check one row, 0-byte baseline"         2 "error: no overlapping benchmarks" zero same none -- --check "$t/keep.log"
