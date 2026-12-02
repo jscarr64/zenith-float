@@ -1,14 +1,17 @@
 //! Overflow rounds by mode in every operation: `±max` under `ToZero`, under `Down` for a
 //! positive result and under `Up` for a negative result; `±inf` otherwise
-//! (2.0.0 audit, round 2: item b).
+//! (2.0.0 audit, round 2: item b). `ToOdd` is checked against the common reference like every other mode: its
+//! `p + 1`-bit emulation already overflows past the midpoint `max + ulp(max)/2` and gives `max` at it (Cassie #21
+//! N3; the old override that substituted the `ToEven` reference was wrong exactly at the midpoint).
 
 use crate::mpfr::common::conv_to_mpfr;
 use crate::mpfr::common::draw_seed;
-use crate::mpfr::common::mpfr_reference_with;
 use crate::mpfr::common::rebuild_from_seed;
 use crate::mpfr::common::reset_test_rng;
 use crate::mpfr::exact_bit_functions::{check, input, MODES, NONE_GAP_MODES, PRECISIONS};
+use crate::mpfr::retry_budget::{round_of, ternary};
 use gmp_mpfr_sys::mpfr::{self, rnd_t};
+use rug::ops::AssignRound;
 use rug::Float;
 use zenith_float_num::Exponent;
 use zenith_float_num::{Consts, ExactNum, RoundingMode, EXPONENT_MAX, WORD_BIT_SIZE};
@@ -17,28 +20,6 @@ use zenith_float_num::{Consts, ExactNum, RoundingMode, EXPONENT_MAX, WORD_BIT_SI
 fn neg_of(x: &ExactNum) -> ExactNum {
     let p = x.mantissa_max_bit_len().unwrap_or(WORD_BIT_SIZE);
     ExactNum::from_i8(-1, p).mul(x, p, RoundingMode::None)
-}
-
-/// Like `check`, except that `ToOdd` (round half to odd) is compared with the `ToEven`
-/// reference when that one overflowed: the common reference emulates `ToOdd` at `p + 1`
-/// bits, which cannot overflow.
-fn check_ovf(
-    got: &ExactNum,
-    p: usize,
-    rm: RoundingMode,
-    info: &str,
-    cc: &mut Consts,
-    f: impl Fn(&mut Float, rnd_t) -> i32,
-) -> Result<(), Box<dyn std::error::Error>> {
-    if rm == RoundingMode::ToOdd {
-        let (rn, _) = mpfr_reference_with(p as u32, RoundingMode::ToEven, &f)?;
-        if rn.is_infinite() {
-            check(got, p, RoundingMode::ToEven, info, cc, f)?;
-            return Ok(());
-        }
-    }
-    check(got, p, rm, info, cc, f)?;
-    Ok(())
 }
 
 /// `conv_to_mpfr` for values near the exponent limit: converts `x / 2^e`, then scales.
@@ -53,6 +34,131 @@ fn conv_big(w: usize, x: ExactNum, cc: &mut Consts) -> Result<Float, Box<dyn std
     let f = f << (e as isize);
     unsafe { mpfr::set_emax(old) };
     Ok(f)
+}
+
+/// Where the exact result sits against the overflow midpoint `max + ulp(max)/2` (in magnitude).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mid {
+    Below,
+    At,
+    Above,
+}
+
+/// Does a result whose magnitude is just below, at or just above `max + ulp(max)/2` overflow under `rm`? Overflow
+/// is IEEE style: round with an unbounded exponent, then overflow only if the rounded magnitude exceeds `max`.
+/// At the midpoint `ToEven` ties to the even `2^e` (overflow) and `ToOdd` to the odd `max` (Cassie #21 B3).
+fn midpoint_overflows(at: Mid, rm: RoundingMode, neg: bool) -> bool {
+    match rm {
+        RoundingMode::ToZero | RoundingMode::None => false,
+        RoundingMode::FromZero => true,
+        RoundingMode::Up => !neg,
+        RoundingMode::Down => neg,
+        RoundingMode::ToEven => at != Mid::Below,
+        RoundingMode::ToOdd => at == Mid::Above,
+    }
+}
+
+/// The overflow table for one result: `±Inf` when [`midpoint_overflows`], else `±max`, inexact.
+fn midpoint_row(
+    got: &ExactNum,
+    max: &ExactNum,
+    at: Mid,
+    rm: RoundingMode,
+    neg: bool,
+    what: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if midpoint_overflows(at, rm, neg) {
+        if !(got.is_inf() && got.is_negative() == neg) {
+            return Err(format!(
+                "{what}: want {}Inf, got {got:?}",
+                if neg { "-" } else { "+" }
+            )
+            .into());
+        }
+    } else if got.compare(max) != Some(0) || !got.inexact() {
+        return Err(format!("{what}: want {max:?} (inexact), got {got:?}").into());
+    }
+    Ok(())
+}
+
+/// Cassie #21 N3 (the B3 follow-up): the overflow boundary for add, sub and fma, in both signs. `±max_value(p)`
+/// plus `±ulp(max)/2` is the exact midpoint between `max` (odd significand) and the overflow `2^e`; the addend
+/// moved by 2^-64 of itself puts the exact result just below or just above it (the addend needs 66 bits, so it is
+/// stored one word wider than `p`). Each result is checked against the overflow table above and bit for bit
+/// against the MPFR reference, at p = 64, 128 and 192.
+#[test]
+fn overflow_midpoint_by_mode() -> Result<(), Box<dyn std::error::Error>> {
+    let mut cc = Consts::new()?;
+    let mut n = 0usize;
+    for p in [64usize, 128, 192] {
+        let w = p.div_ceil(WORD_BIT_SIZE) * WORD_BIT_SIZE;
+        let wy = w + WORD_BIT_SIZE;
+        let e = ExactNum::max_value(p)
+            .exponent()
+            .ok_or("max_value has no exponent")?;
+        let pe = Exponent::try_from(p)?;
+        for neg in [false, true] {
+            let s: i8 = if neg { -1 } else { 1 };
+            let mk_max = || {
+                let m = ExactNum::max_value(p);
+                if neg {
+                    neg_of(&m)
+                } else {
+                    m
+                }
+            };
+            // y = ±ulp(max)/2 = ±2^(e-p-1), moved by ±2^(e-p-65) toward or away from zero.
+            let mk_y = |at: Mid| {
+                let h = ExactNum::from_i8(s, wy).ldexp(e - pe - 1, wy, RoundingMode::ToEven);
+                let t = ExactNum::from_i8(s, wy).ldexp(e - pe - 65, wy, RoundingMode::ToEven);
+                match at {
+                    Mid::Below => ExactNum::sub_ref(&h, &t, wy, RoundingMode::ToEven),
+                    Mid::At => h,
+                    Mid::Above => ExactNum::add_ref(&h, &t, wy, RoundingMode::ToEven),
+                }
+            };
+            for at in [Mid::Below, Mid::At, Mid::Above] {
+                let (x, y, one) = (mk_max(), mk_y(at), ExactNum::from_i8(1, w));
+                let ny = neg_of(&y);
+                assert!(
+                    !y.inexact() && !ny.inexact(),
+                    "p={p} {at:?}: the addend is exact"
+                );
+                let fx = conv_big(w, mk_max(), &mut cc)?;
+                let fy = conv_big(wy, mk_y(at), &mut cc)?;
+                let fny = conv_big(wy, neg_of(&mk_y(at)), &mut cc)?;
+                let fone = Float::with_val(64, 1);
+                // NONE-GAP F-B: past the midpoint these overflow (ZF-M27), so None is left out
+                for rm in NONE_GAP_MODES {
+                    let what = |op: &str| format!("{op}(max, {at:?} ulp/2) p={p} neg={neg} {rm:?}");
+                    let got_add = ExactNum::add_ref(&x, &y, p, rm);
+                    let got_sub = ExactNum::sub_ref(&x, &ny, p, rm);
+                    let got_fma = x.fma(&one, &y, p, rm);
+                    for (op, got) in [("add", &got_add), ("sub", &got_sub), ("fma", &got_fma)] {
+                        midpoint_row(got, &x, at, rm, neg, &what(op))?;
+                    }
+                    // rug's safe operators (no new unsafe: tools/unsafe_pending.tsv pins this file)
+                    check(&got_add, p, rm, &what("add"), &mut cc, |r, rnd| {
+                        ternary(r.assign_round(&fx + &fy, round_of(rnd)))
+                    })?;
+                    check(&got_sub, p, rm, &what("sub"), &mut cc, |r, rnd| {
+                        ternary(r.assign_round(&fx - &fny, round_of(rnd)))
+                    })?;
+                    check(&got_fma, p, rm, &what("fma"), &mut cc, |r, rnd| {
+                        ternary(r.assign_round(fx.mul_add_ref(&fone, &fy), round_of(rnd)))
+                    })?;
+                    n += 3;
+                }
+            }
+        }
+    }
+    // 3 precisions x 2 signs x 3 points x NONE_GAP_MODES x 3 operations
+    assert_eq!(
+        n,
+        3 * 2 * 3 * NONE_GAP_MODES.len() * 3,
+        "midpoint row count"
+    );
+    Ok(())
 }
 
 type Binop = fn(&ExactNum, &ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum;
@@ -123,7 +229,7 @@ fn overflow_by_mode_binary() -> Result<(), Box<dyn std::error::Error>> {
                 for rm in NONE_GAP_MODES {
                     let got = zf(&x, b, p, rm, &mut cc);
                     let info = format!("{name} p={p} {rm:?} {x:?} {b:?}");
-                    check_ovf(&got, p, rm, &info, &mut cc, |r, rnd| mp(r, &fx, &fb, rnd))?;
+                    check(&got, p, rm, &info, &mut cc, |r, rnd| mp(r, &fx, &fb, rnd))?;
                 }
             }
             // fma(x, y, x), ldexp(x, 4), powi(x, 3)
@@ -132,7 +238,7 @@ fn overflow_by_mode_binary() -> Result<(), Box<dyn std::error::Error>> {
             // NONE-GAP F-B: fma, ldexp and powi overflow here (ZF-M27)
             for rm in NONE_GAP_MODES {
                 let got = x.fma(&y, &x, p, rm);
-                check_ovf(
+                check(
                     &got,
                     p,
                     rm,
@@ -143,7 +249,7 @@ fn overflow_by_mode_binary() -> Result<(), Box<dyn std::error::Error>> {
                     },
                 )?;
                 let got = mk_x()?.ldexp(4, p, rm);
-                check_ovf(
+                check(
                     &got,
                     p,
                     rm,
@@ -152,7 +258,7 @@ fn overflow_by_mode_binary() -> Result<(), Box<dyn std::error::Error>> {
                     |r, rnd| unsafe { mpfr::mul_2si(r.as_raw_mut(), fx.as_raw(), 4, rnd) },
                 )?;
                 let got = x.powi(3, p, rm);
-                check_ovf(
+                check(
                     &got,
                     p,
                     rm,
@@ -242,7 +348,7 @@ fn overflow_by_mode_unary() -> Result<(), Box<dyn std::error::Error>> {
                 for rm in MODES {
                     let got = zf(&x, p, rm, &mut cc);
                     let info = format!("{name} p={p} {rm:?} {x:?}");
-                    check_ovf(&got, p, rm, &info, &mut cc, |r, rnd| mp(r, &fx, rnd))?;
+                    check(&got, p, rm, &info, &mut cc, |r, rnd| mp(r, &fx, rnd))?;
                 }
             }
         }

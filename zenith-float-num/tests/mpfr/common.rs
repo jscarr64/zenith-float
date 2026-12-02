@@ -658,8 +658,10 @@ where
             mpfr::set_emin(emin as mpfr::exp_t);
         }
         // Above the range nearest-ties-to-odd is nearest: `RNDZ` clamped `w` to the largest finite value, so the
-        // overflow is redone with `RNDN` (an exact midpoint above the largest finite value has `p + 1` bits all
-        // ones; none of the callers produce one).
+        // overflow is redone with `RNDN`. The flag is raised only from `2^emax` up. The midpoint `max + ulp/2` is
+        // the largest `p + 1`-bit value, so it raises no flag and the tie rule below gives the odd `max`; a value
+        // strictly between it and `2^emax` rounds up to the overflow there (Cassie #21 B3/N6, pinned by
+        // overflow_modes.rs `overflow_midpoint_by_mode` and mp12_dim_mpfr.rs `mpfr_dim_overflow`).
         if unsafe { mpfr::overflow_p() } != 0 {
             let mut r = Float::new(p);
             let t = f(&mut r, rnd_t::RNDN);
