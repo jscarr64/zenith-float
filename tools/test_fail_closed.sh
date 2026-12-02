@@ -19,6 +19,18 @@ bad=0
 fail() { echo "FAIL: $*" >&2; bad=1; }
 ok() { echo "ok   $*"; }
 
+# Pin N3: scratch is ${TMPDIR:-$HOME}/fail_closed.*, not a bare mktemp -d or a /tmp fallback.
+case "$t" in
+  "${TMPDIR:-$HOME}"/fail_closed.*) ok "scratch matches ${TMPDIR:-$HOME}/fail_closed.*" ;;
+  *) fail "scratch $t does not match ${TMPDIR:-$HOME}/fail_closed.*" ;;
+esac
+if [[ -z "${TMPDIR:-}" ]]; then
+  case "$t" in
+    /tmp/*) fail "scratch $t is under /tmp with TMPDIR unset" ;;
+    *) ok "scratch is not under /tmp (TMPDIR unset)" ;;
+  esac
+fi
+
 # The callers must still run the scans this test covers (a scan moved back inline would be untested).
 for pair in "scripts/zenith_prepublish.sh|scripts/ci_no_intrinsics.sh" "scripts/ci.sh|scripts/ci_no_intrinsics.sh" "scripts/ci.sh|scripts/ci_no_name.sh"; do
   IFS='|' read -r caller scan <<< "$pair"
@@ -145,6 +157,54 @@ bc "--check one row, missing baseline"        1 "error: missing baseline" missin
 bc "--update-from with no path"               1 "error: --update-from requires a bench log file path" keep same none -- --update-from
 bc "--check with no path"                     1 "error: --check requires a bench log file path" keep same none -- --check
 bc "--update-from missing log file"           1 "" keep same none -- --update-from "$t/no-such.log"
+
+# Pin N2: dropping the CRLF case, or writing that log without a CR, must go red.
+if [[ $n -eq 26 ]]; then ok "bench-compare.sh case count is 26"
+else fail "bench-compare.sh case count is $n, want 26"; fi
+cr=0; grep -a -F $'\r' -q "$t/keep_crlf.log" || cr=$?
+case $cr in
+  0) ok "keep_crlf.log contains a CR" ;;
+  1) fail "keep_crlf.log does not contain a CR" ;;
+  *) fail "grep for CR in keep_crlf.log exited $cr" ;;
+esac
+if grep -qE '^bc "--check one-row CRLF log".*keep_crlf\.log' "$root/tools/test_fail_closed.sh"; then
+  ok "CRLF case checks keep_crlf.log"
+else
+  fail "CRLF case does not check keep_crlf.log"
+fi
+
+# Self-invocation pins (skipped when we are the inner run).
+if [[ -z "${TEST_FAIL_CLOSED_INNER:-}" ]]; then
+  # B2: a row with TMPDIR unset, so a /tmp fallback or bare mktemp -d goes red even if this run has TMPDIR set.
+  got=0
+  env -u TMPDIR TEST_FAIL_CLOSED_INNER=1 bash "$root/tools/test_fail_closed.sh" >"$t/inner_notmpdir.out" 2>&1 || got=$?
+  if [[ $got -eq 0 && -n "$(grep -F 'test_fail_closed: ok' "$t/inner_notmpdir.out")" ]]; then
+    ok "self-test with TMPDIR unset passes"
+  else
+    fail "self-test with TMPDIR unset: rc=$got, want 0: $(tail -3 "$t/inner_notmpdir.out" | tr '\n' ' ')"
+  fi
+  # B3: a stub-failing mktemp must exit 2 exactly (not 1 via set -e, and not swallowed).
+  mkdir -p "$t/failmktemp"
+  printf '#!/bin/sh\nexit 1\n' > "$t/failmktemp/mktemp"
+  chmod +x "$t/failmktemp/mktemp"
+  got=0
+  TEST_FAIL_CLOSED_INNER=1 PATH="$t/failmktemp:$PATH" bash "$root/tools/test_fail_closed.sh" >"$t/inner_failmk.out" 2>&1 || got=$?
+  if [[ $got -eq 2 ]]; then
+    ok "mktemp failure exits 2"
+  else
+    fail "mktemp failure: rc=$got, want 2: $(tail -3 "$t/inner_failmk.out" | tr '\n' ' ')"
+  fi
+  leftover=0
+  shopt -s nullglob
+  for p in "$HOME"/fail_closed.* /tmp/fail_closed.*; do
+    if [[ "$p" != "$t" && -e "$p" ]]; then
+      fail "leftover scratch $p"
+      leftover=1
+    fi
+  done
+  shopt -u nullglob
+  if [[ $leftover -eq 0 ]]; then ok "no leftover fail_closed.* scratch dirs"; fi
+fi
 
 if [[ "$bad" -ne 0 ]]; then echo "test_fail_closed: FAIL" >&2; exit 1; fi
 echo "test_fail_closed: ok"
