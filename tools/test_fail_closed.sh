@@ -15,6 +15,8 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 t="$(mktemp -d "${TMPDIR:-$HOME}/fail_closed.XXXXXX")" || exit 2
 trap 'rm -rf "$t"' EXIT
+# The inner run (TEST_FAIL_CLOSED_INNER) prints its own scratch path; the outer run asserts that exact path is gone.
+if [[ -n "${TEST_FAIL_CLOSED_INNER:-}" ]]; then echo "scratch: $t"; fi
 bad=0
 fail() { echo "FAIL: $*" >&2; bad=1; }
 ok() { echo "ok   $*"; }
@@ -24,12 +26,6 @@ case "$t" in
   "${TMPDIR:-$HOME}"/fail_closed.*) ok "scratch matches ${TMPDIR:-$HOME}/fail_closed.*" ;;
   *) fail "scratch $t does not match ${TMPDIR:-$HOME}/fail_closed.*" ;;
 esac
-if [[ -z "${TMPDIR:-}" ]]; then
-  case "$t" in
-    /tmp/*) fail "scratch $t is under /tmp with TMPDIR unset" ;;
-    *) ok "scratch is not under /tmp (TMPDIR unset)" ;;
-  esac
-fi
 
 # The callers must still run the scans this test covers (a scan moved back inline would be untested).
 for pair in "scripts/zenith_prepublish.sh|scripts/ci_no_intrinsics.sh" "scripts/ci.sh|scripts/ci_no_intrinsics.sh" "scripts/ci.sh|scripts/ci_no_name.sh"; do
@@ -194,16 +190,17 @@ if [[ -z "${TEST_FAIL_CLOSED_INNER:-}" ]]; then
   else
     fail "mktemp failure: rc=$got, want 2: $(tail -3 "$t/inner_failmk.out" | tr '\n' ' ')"
   fi
-  leftover=0
-  shopt -s nullglob
-  for p in "$HOME"/fail_closed.* /tmp/fail_closed.*; do
-    if [[ "$p" != "$t" && -e "$p" ]]; then
-      fail "leftover scratch $p"
-      leftover=1
-    fi
-  done
-  shopt -u nullglob
-  if [[ $leftover -eq 0 ]]; then ok "no leftover fail_closed.* scratch dirs"; fi
+  # B1 (v2): the inner run's own scratch dir must be gone, by its exact path (not a scan of $HOME or /tmp, which
+  # other runs on a shared box also use). A run without its EXIT trap leaves that path behind and goes red.
+  inner_t="$(sed -n 's/^scratch: //p' "$t/inner_notmpdir.out")"
+  case "$inner_t" in
+    "$HOME"/fail_closed.??????) ;;
+    *) fail "inner run did not print its scratch path as $HOME/fail_closed.XXXXXX: '$inner_t'"; inner_t="" ;;
+  esac
+  if [[ -n "$inner_t" ]]; then
+    if [[ -e "$inner_t" ]]; then fail "inner run left its scratch dir $inner_t"
+    else ok "inner run removed its scratch dir"; fi
+  fi
 fi
 
 if [[ "$bad" -ne 0 ]]; then echo "test_fail_closed: FAIL" >&2; exit 1; fi
