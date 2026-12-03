@@ -112,16 +112,25 @@ pub enum RowWait {
     Gone,
 }
 
+/// The duration [`wait_row`] actually waits for `limit` in this build.
+///
+/// Release: `limit`. Debug: `limit` x [`DEBUG_WATCHDOG_FACTOR`], saturating, so a
+/// printed wait can be derived from the same value the waiter uses and cannot drift.
+pub fn wait_row_budget(limit: Duration) -> Duration {
+    if LIMITS_ENFORCED {
+        limit
+    } else {
+        limit.saturating_mul(DEBUG_WATCHDOG_FACTOR)
+    }
+}
+
 /// Waits for one row's result. Release step: the row fails at `limit`, as before ([`RowWait::Limit`]). Debug
 /// build: the limit is not enforced (Jeff 2026-11-23 23:04 CT); the wait stops only at the hang watchdog
 /// `limit` x [`DEBUG_WATCHDOG_FACTOR`] ([`RowWait::Hang`]), so a slow row still has its result checked.
 pub fn wait_row<T>(rx: &std::sync::mpsc::Receiver<T>, limit: Duration) -> Result<T, RowWait> {
     use std::sync::mpsc::RecvTimeoutError;
-    let (wait, missed) = if LIMITS_ENFORCED {
-        (limit, RowWait::Limit)
-    } else {
-        (limit.saturating_mul(DEBUG_WATCHDOG_FACTOR), RowWait::Hang)
-    };
+    let wait = wait_row_budget(limit);
+    let missed = if LIMITS_ENFORCED { RowWait::Limit } else { RowWait::Hang };
     rx.recv_timeout(wait).map_err(|e| match e {
         RecvTimeoutError::Timeout => missed,
         RecvTimeoutError::Disconnected => RowWait::Gone,
@@ -178,6 +187,47 @@ mod tests {
         let (gone, rx) = std::sync::mpsc::channel::<u8>();
         drop(gone);
         assert_eq!(wait_row(&rx, limit), Err(RowWait::Gone));
+    }
+
+    /// The budget [`wait_row`] waits is the release limit, or that limit times
+    /// [`DEBUG_WATCHDOG_FACTOR`] in debug, including 0 and a saturating overflow.
+    #[test]
+    fn wait_row_budget_matches_the_duration_wait_row_waits() {
+        let cases = [
+            Duration::ZERO,
+            Duration::from_millis(5),
+            Duration::from_secs(1),
+            Duration::from_secs(30),
+        ];
+        for limit in cases {
+            let got = wait_row_budget(limit);
+            if LIMITS_ENFORCED {
+                assert_eq!(got, limit, "release budget is the limit {limit:?}");
+            } else {
+                assert_eq!(
+                    got,
+                    limit.saturating_mul(DEBUG_WATCHDOG_FACTOR),
+                    "debug budget is limit x DEBUG_WATCHDOG_FACTOR, limit {limit:?}"
+                );
+            }
+        }
+        // Cassie's #47 numbers: 30s release, 300s debug watchdog.
+        assert_eq!(
+            wait_row_budget(Duration::from_secs(30)).as_secs(),
+            if LIMITS_ENFORCED { 30 } else { 30 * u64::from(DEBUG_WATCHDOG_FACTOR) }
+        );
+        let huge = Duration::from_secs(u64::MAX);
+        let got = wait_row_budget(huge);
+        if LIMITS_ENFORCED {
+            assert_eq!(got, huge);
+        } else {
+            assert_eq!(
+                got,
+                huge.saturating_mul(DEBUG_WATCHDOG_FACTOR),
+                "debug overflow saturates"
+            );
+            assert_eq!(got, Duration::MAX);
+        }
     }
 
     #[test]

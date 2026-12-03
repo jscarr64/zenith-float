@@ -1,0 +1,1 @@
+- Test diagnostic (Cassie #47 nit): `run_bounded` in `src/ops/cos.rs` now prints the duration `wait_row` actually waits, derived from the same `wait_row_budget` helper (`DEBUG_WATCHDOG_FACTOR` in debug). The debug hang message no longer says "within 30s" after a 300s wait. Test-only.
