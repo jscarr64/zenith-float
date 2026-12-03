@@ -5,6 +5,10 @@
 # afterwards every component is present; "run 1.99 <tool>" works unless that tool is listed in STUB_MISSING, and
 # "run <other channel> ..." fails. "run 1.99 cargo" answers only "cargo clippy" (a bare `cargo --version` or
 # `cargo fmt` works without the clippy component, so it must not count as clippy).
+# When a component is missing, the stub prints rustup's usual line
+# (`error: toolchain '1.99' is not installed`) to stderr. Each case asserts that
+# line is absent from the script's captured stderr, which pins the 2>&1 on the
+# detection probes (Cassie #46 N1; kills a drop of 2>&1 on the rustc probe).
 # The script's own exit code is pinned apart from its effect: rc 3 = the sourced script returned nonzero,
 # rc 4 = it returned 0 but RUSTUP_TOOLCHAIN is not 1.99. An "ok" case needs rc 0, a "fail" case rc 3.
 # STUB_MISSING=NO_RUSTUP runs with no rustup on PATH at all.
@@ -30,7 +34,10 @@ case "$1" in
       [ "${2:-}" = clippy ] || exit 1
       tool=clippy
     fi
-    if [ ! -e "$STUB_DIR/installed" ] && [[ " ${STUB_MISSING:-} " == *" $tool "* ]]; then exit 1; fi
+    if [ ! -e "$STUB_DIR/installed" ] && [[ " ${STUB_MISSING:-} " == *" $tool "* ]]; then
+      echo "error: toolchain '1.99' is not installed" >&2
+      exit 1
+    fi
     case "$tool" in
       rustc) echo "rustc ${STUB_VER:-1.99.1} (stub)" ;;
       clippy) echo "clippy 0.1.99 (stub)" ;;
@@ -52,10 +59,12 @@ case_() {
   rc=$?
   got=$(grep -c '^toolchain install' "$tmp/calls")
   want_rc=0; [ "$expect" = fail ] && want_rc=3
-  if [ $rc = $want_rc ]; then
-    if [ "$got" = "$want_installs" ]; then echo "ok: $name"; return; fi
+  leaked=0
+  grep -Fq "error: toolchain '1.99' is not installed" "$tmp/out" && leaked=1
+  if [ $rc = $want_rc ] && [ "$got" = "$want_installs" ] && [ $leaked = 0 ]; then
+    echo "ok: $name"; return
   fi
-  echo "FAIL: $name (rc=$rc, expected $expect rc=$want_rc; toolchain install calls $got, expected $want_installs)" >&2
+  echo "FAIL: $name (rc=$rc, expected $expect rc=$want_rc; toolchain install calls $got, expected $want_installs; leaked=$leaked)" >&2
   sed 's/^/    /' "$tmp/out" >&2
   fails=$((fails + 1))
 }
@@ -74,6 +83,9 @@ case_ "offline path accepts 1.99.0"           ok   0 ""        fail 1.99.0
 # "1.99." needs the dot: 1.990.0 is another minor release and is refused on the offline path.
 case_ "offline path refuses 1.990.0"          fail 0 ""        fail 1.990.0
 # All three components missing: one install call, then 1.99 is used.
+# Kept as documentation of that path (Cassie #46 N2). It is not a unique killer:
+# R7 and R15 are also caught by other cases, and the stub's toolchain install
+# restores all three components at once, as real rustup does with --component clippy,rustfmt.
 case_ "all three missing goes online"         ok   1 "rustc clippy rustfmt" ok 1.99.1
 # No rustup at all: refused before any rustup call, no fallback to another compiler.
 case_ "no rustup refuses"                     fail 0 NO_RUSTUP fail 1.99.1
