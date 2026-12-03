@@ -465,6 +465,10 @@ mod cost_overflow_tests {
     /// limits are enforced in the release step only). Release: the call fails
     /// at `secs`. Debug: `secs` is not a limit; the call fails only at the hang
     /// watchdog, `secs` x `DEBUG_WATCHDOG_FACTOR`.
+    fn bounded_missed_msg(secs: u64, done: &Result<(), crate::test_time::RowWait>) -> String {
+        format!("bounded call did not finish within {secs}s ({done:?})")
+    }
+
     fn run_bounded(secs: u64, f: impl FnOnce() + Send + 'static) {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -472,9 +476,42 @@ mod cost_overflow_tests {
             let _ = tx.send(());
         });
         let done = crate::test_time::wait_row(&rx, std::time::Duration::from_secs(secs));
+        assert!(done.is_ok(), "{}", bounded_missed_msg(secs, &done));
+    }
+
+    /// The failure text must name the duration `wait_row` actually waits, derived
+    /// from `DEBUG_WATCHDOG_FACTOR` in debug (and from the raw limit in release).
+    /// Cassie's #47 nit: the message said "within 30s" after a 300s debug wait.
+    #[test]
+    fn run_bounded_timeout_message_matches_the_real_wait() {
+        let secs = 30u64;
+        let expected_secs = if crate::test_time::LIMITS_ENFORCED {
+            secs
+        } else {
+            secs.saturating_mul(u64::from(crate::test_time::DEBUG_WATCHDOG_FACTOR))
+        };
+        let done: Result<(), crate::test_time::RowWait> =
+            Err(if crate::test_time::LIMITS_ENFORCED {
+                crate::test_time::RowWait::Limit
+            } else {
+                crate::test_time::RowWait::Hang
+            });
+        let msg = bounded_missed_msg(secs, &done);
+        let want = format!("within {expected_secs}s");
         assert!(
-            done.is_ok(),
-            "bounded call did not finish within {secs}s ({done:?})"
+            msg.contains(&want),
+            "message {msg:?} must name the real wait {want}, derived from DEBUG_WATCHDOG_FACTOR"
+        );
+        if expected_secs != secs {
+            let stale = format!("within {secs}s");
+            assert!(
+                !msg.contains(&stale),
+                "message {msg:?} still names the raw limit {stale}, not the real wait {want}"
+            );
+        }
+        assert!(
+            msg.contains(&format!("({done:?})")),
+            "message {msg:?} must include the wait error ({done:?})"
         );
     }
 
