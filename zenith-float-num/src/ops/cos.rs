@@ -489,9 +489,19 @@ mod cost_overflow_tests {
     #[test]
     fn run_bounded_timeout_message_matches_the_real_wait() {
         // 0, 1 and 30: empty wait, a unit second, and the run_bounded call sites' limit.
+        // Expected seconds come from DEBUG_WATCHDOG_FACTOR, not from wait_row_budget,
+        // so a broken budget cannot hide a stale message (and vice versa).
         for secs in [0u64, 1, 30] {
-            let expected_secs =
-                crate::test_time::wait_row_budget(std::time::Duration::from_secs(secs)).as_secs();
+            let expected_secs = if crate::test_time::LIMITS_ENFORCED {
+                secs
+            } else {
+                secs.saturating_mul(u64::from(crate::test_time::DEBUG_WATCHDOG_FACTOR))
+            };
+            assert_eq!(
+                crate::test_time::wait_row_budget(std::time::Duration::from_secs(secs)).as_secs(),
+                expected_secs,
+                "wait_row_budget must match DEBUG_WATCHDOG_FACTOR for secs={secs}"
+            );
             let done: Result<(), crate::test_time::RowWait> =
                 Err(if crate::test_time::LIMITS_ENFORCED {
                     crate::test_time::RowWait::Limit
@@ -502,7 +512,7 @@ mod cost_overflow_tests {
             let want = format!("within {expected_secs}s");
             assert!(
                 msg.contains(&want),
-                "secs={secs}: message {msg:?} must name the real wait {want}, derived from wait_row_budget"
+                "secs={secs}: message {msg:?} must name the real wait {want}, derived from DEBUG_WATCHDOG_FACTOR"
             );
             if expected_secs != secs {
                 let stale = format!("within {secs}s");
