@@ -9,15 +9,23 @@
 #   when the baseline is also empty or missing. One row: --update-from refreshes the baseline; --check and compare
 #   pass against a matching baseline and exit 2 (no overlapping benchmarks) against an empty one. Argument errors
 #   exit 1. Each case has its own fresh baseline (--update and compare use a stub cargo, no real bench run).
-# usage: tools/test_fail_closed.sh   (no cargo build; scratch in a mktemp dir; compare mode uses a stub cargo)
+# usage: tools/test_fail_closed.sh   (no cargo build; scratch under ${TMPDIR:-$HOME}/fail_closed.XXXXXX, not a bare mktemp -d fallback to /tmp; compare mode uses a stub cargo)
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-t="$(mktemp -d)"
+t="$(mktemp -d "${TMPDIR:-$HOME}/fail_closed.XXXXXX")" || exit 2
 trap 'rm -rf "$t"' EXIT
+# The inner run (TEST_FAIL_CLOSED_INNER) prints its own scratch path; the outer run asserts that exact path is gone.
+if [[ -n "${TEST_FAIL_CLOSED_INNER:-}" ]]; then echo "scratch: $t"; fi
 bad=0
 fail() { echo "FAIL: $*" >&2; bad=1; }
 ok() { echo "ok   $*"; }
+
+# Pin N3: scratch is ${TMPDIR:-$HOME}/fail_closed.*, not a bare mktemp -d or a /tmp fallback.
+case "$t" in
+  "${TMPDIR:-$HOME}"/fail_closed.*) ok "scratch matches ${TMPDIR:-$HOME}/fail_closed.*" ;;
+  *) fail "scratch $t does not match ${TMPDIR:-$HOME}/fail_closed.*" ;;
+esac
 
 # The callers must still run the scans this test covers (a scan moved back inline would be untested).
 for pair in "scripts/zenith_prepublish.sh|scripts/ci_no_intrinsics.sh" "scripts/ci.sh|scripts/ci_no_intrinsics.sh" "scripts/ci.sh|scripts/ci_no_name.sh"; do
@@ -68,6 +76,7 @@ printf 'keep/1\n' > "$t/nameonly.log"
 printf 'keep/1                  time:   [4.0000 ns]\n' > "$t/badtriple.log"
 printf 'keep/1  change: [-1.0000%% +0.5000%% +2.0000%%] (p = 0.50 > 0.05)\n' > "$t/changeonly.log"
 printf '%s\n' "$crit" > "$t/keep.log"
+printf '%s\r\n' "$crit" > "$t/keep_crlf.log"
 printf 'add/64                  time:   [1.0000 ns 2.0000 ns 3.0000 ns]\n' > "$t/one.log"
 for kind in empty junk keep; do
   mkdir -p "$t/cargo$kind"
@@ -135,6 +144,7 @@ bc "--check empty log, missing baseline"      1 "$zero" missing absent none -- -
 # One row (the boundary above zero).
 bc "--update-from one-row log refreshes"      0 "Updated" keep changed none -- --update-from "$t/one.log"
 bc "--check one-row matching log"             0 "ok: 1 benchmarks" keep same none -- --check "$t/keep.log"
+bc "--check one-row CRLF log"                 0 "ok: 1 benchmarks" keep same none -- --check "$t/keep_crlf.log"
 bc "compare one-row matching bench run"       0 "ok: 1 benchmarks" keep same keep --
 bc "--check one row, header-only baseline"    2 "error: no overlapping benchmarks" header same none -- --check "$t/keep.log"
 bc "--check one row, 0-byte baseline"         2 "error: no overlapping benchmarks" zero same none -- --check "$t/keep.log"
@@ -143,6 +153,55 @@ bc "--check one row, missing baseline"        1 "error: missing baseline" missin
 bc "--update-from with no path"               1 "error: --update-from requires a bench log file path" keep same none -- --update-from
 bc "--check with no path"                     1 "error: --check requires a bench log file path" keep same none -- --check
 bc "--update-from missing log file"           1 "" keep same none -- --update-from "$t/no-such.log"
+
+# Pin N2: dropping the CRLF case, or writing that log without a CR, must go red.
+if [[ $n -eq 26 ]]; then ok "bench-compare.sh case count is 26"
+else fail "bench-compare.sh case count is $n, want 26"; fi
+cr=0; grep -a -F $'\r' -q "$t/keep_crlf.log" || cr=$?
+case $cr in
+  0) ok "keep_crlf.log contains a CR" ;;
+  1) fail "keep_crlf.log does not contain a CR" ;;
+  *) fail "grep for CR in keep_crlf.log exited $cr" ;;
+esac
+if grep -qE '^bc "--check one-row CRLF log".*keep_crlf\.log' "$root/tools/test_fail_closed.sh"; then
+  ok "CRLF case checks keep_crlf.log"
+else
+  fail "CRLF case does not check keep_crlf.log"
+fi
+
+# Self-invocation pins (skipped when we are the inner run).
+if [[ -z "${TEST_FAIL_CLOSED_INNER:-}" ]]; then
+  # B2: a row with TMPDIR unset, so a /tmp fallback or bare mktemp -d goes red even if this run has TMPDIR set.
+  got=0
+  env -u TMPDIR TEST_FAIL_CLOSED_INNER=1 bash "$root/tools/test_fail_closed.sh" >"$t/inner_notmpdir.out" 2>&1 || got=$?
+  if [[ $got -eq 0 && -n "$(grep -F 'test_fail_closed: ok' "$t/inner_notmpdir.out")" ]]; then
+    ok "self-test with TMPDIR unset passes"
+  else
+    fail "self-test with TMPDIR unset: rc=$got, want 0: $(tail -3 "$t/inner_notmpdir.out" | tr '\n' ' ')"
+  fi
+  # B3: a stub-failing mktemp must exit 2 exactly (not 1 via set -e, and not swallowed).
+  mkdir -p "$t/failmktemp"
+  printf '#!/bin/sh\nexit 1\n' > "$t/failmktemp/mktemp"
+  chmod +x "$t/failmktemp/mktemp"
+  got=0
+  TEST_FAIL_CLOSED_INNER=1 PATH="$t/failmktemp:$PATH" bash "$root/tools/test_fail_closed.sh" >"$t/inner_failmk.out" 2>&1 || got=$?
+  if [[ $got -eq 2 ]]; then
+    ok "mktemp failure exits 2"
+  else
+    fail "mktemp failure: rc=$got, want 2: $(tail -3 "$t/inner_failmk.out" | tr '\n' ' ')"
+  fi
+  # B1 (v2): the inner run's own scratch dir must be gone, by its exact path (not a scan of $HOME or /tmp, which
+  # other runs on a shared box also use). A run without its EXIT trap leaves that path behind and goes red.
+  inner_t="$(sed -n 's/^scratch: //p' "$t/inner_notmpdir.out")"
+  case "$inner_t" in
+    "$HOME"/fail_closed.??????) ;;
+    *) fail "inner run did not print its scratch path as $HOME/fail_closed.XXXXXX: '$inner_t'"; inner_t="" ;;
+  esac
+  if [[ -n "$inner_t" ]]; then
+    if [[ -e "$inner_t" ]]; then fail "inner run left its scratch dir $inner_t"
+    else ok "inner run removed its scratch dir"; fi
+  fi
+fi
 
 if [[ "$bad" -ne 0 ]]; then echo "test_fail_closed: FAIL" >&2; exit 1; fi
 echo "test_fail_closed: ok"
