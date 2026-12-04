@@ -1,5 +1,7 @@
-//! Cassie #47 nit 2 / P2+P20: pow domain-row accounting, a negative-base
-//! integer-exponent value table, and the A-to-Z edge list for a test-only fix.
+//! Library fix for the p<8 `RoundingMode::None` unit-path refusal in
+//! `pow`/`powi`/`powsi`, plus Cassie #47 nit 2 / P2+P20: pow domain-row
+//! accounting, a negative-base integer-exponent value table, and the A-to-Z
+//! edge list.
 //!
 //! FLINT `fmpq` golds were generated offline on 2026-12-03 (America/Chicago)
 //! from Paul's pinned env `~/team-env/oracle-2026-10-30` (Python 3.12.14,
@@ -29,21 +31,13 @@ const MODES: [RoundingMode; 7] = [
     RoundingMode::FromZero,
 ];
 
-/// Precision tiers: grid first/last (p=2 and p=4096), word boundaries, and the
-/// practical grid maximum. `MAX_PRECISION` is (2^60)-1 and is not a compute
-/// precision. `MIN_PRECISION` is 1; public `pow` at p=1 returns
-/// `NaN(InvalidArgument)` even for `1^5`, so value tests start at p=2.
-/// See `pow_min_precision_is_not_a_value_tier`.
-///
-/// KNOWN GAP / follow-up (not desired behaviour): under `RoundingMode::None`
-/// at p=2, the |x|=1 odd-integer path, `(±1)^(±Inf)`, and `(±Inf)^0` return
-/// `NaN(InvalidArgument)` because `from_i8` / `from_u8` reject `p < 8` and
-/// `round_exact` does not bump `p` to a word. The exact answers are
-/// representable at p=2; MPFR and every directed mode at p=2 return them.
-/// This may be a wrong refusal. Tests pin the current refusal only as a
-/// known gap and still assert value agreement everywhere else (p >= 8, or
-/// any directed mode). See `in_known_gap_p2_none_unit_path`.
-const TIERS: [usize; 14] = [2, 63, 64, 65, 127, 128, 129, 256, 511, 512, 513, 1024, 1625, 4096];
+/// Precision tiers: `MIN_PRECISION` (p=1), grid first (p=2), the 8-bit
+/// `from_u8`/`from_i8` threshold (p=7, 8, 9), word boundaries, and the
+/// practical grid maximum (p=4096). `MAX_PRECISION` is (2^60)-1 and is not a
+/// compute precision.
+const TIERS: [usize; 20] = [
+    1, 2, 3, 4, 7, 8, 9, 63, 64, 65, 127, 128, 129, 256, 511, 512, 513, 1024, 1625, 4096,
+];
 
 fn storage(p: usize) -> usize {
     p.div_ceil(WORD_BIT_SIZE) * WORD_BIT_SIZE
@@ -162,28 +156,6 @@ fn gold_fits(p: usize, res_n: i64, res_d: i64) -> bool {
     p >= need
 }
 
-/// KNOWN GAP / follow-up (not desired behaviour): true for the p=2
-/// `RoundingMode::None` pocket where `from_i8` / `from_u8` reject `p < 8`.
-/// Exact results are representable at p=2; this may be a wrong refusal.
-fn in_known_gap_p2_none_unit_path(p: usize, rm: RoundingMode) -> bool {
-    p < 8 && rm == RoundingMode::None
-}
-
-/// Pins the current typed-InvalidArgument refusal in the known-gap pocket.
-/// Not desired behaviour; a follow-up should return the representable value.
-fn pin_known_gap_wrong_refusal(got: &ExactNum, info: &str) {
-    assert!(
-        got.is_nan(),
-        "{info}: KNOWN GAP (follow-up, not desired behaviour): current refusal is NaN(InvalidArgument), got {got:?}"
-    );
-    assert_eq!(
-        got.err(),
-        Some(Error::InvalidArgument),
-        "{info}: KNOWN GAP err() {:?}",
-        got.err()
-    );
-}
-
 #[test]
 fn pow_negative_base_integer_exponents_match_mpfr_and_flint_fmpq() -> Res {
     let mut cc = Consts::new()?;
@@ -193,12 +165,6 @@ fn pow_negative_base_integer_exponents_match_mpfr_and_flint_fmpq() -> Res {
             let exp = exact_int(e, p);
             for rm in MODES {
                 let info = format!("{label} p={p} {rm:?}");
-                // |base| == 1 and an odd integer exponent uses from_i8(p).
-                let unit_odd = bd == 1 && bn.unsigned_abs() == 1 && e % 2 != 0;
-                if unit_odd && in_known_gap_p2_none_unit_path(p, rm) {
-                    pin_known_gap_wrong_refusal(&base.pow(&exp, p, rm, &mut cc), &info);
-                    continue;
-                }
                 check_pow_vs_mpfr(&base, &exp, p, rm, &mut cc, &info)?;
                 if gold_fits(p, rn, rd) && rm == RoundingMode::None {
                     let got = base.pow(&exp, p, rm, &mut cc);
@@ -226,10 +192,6 @@ fn pow_odd_even_integer_exponents_on_negative_bases_include_large() -> Res {
             let exp = exact_int(e, p);
             for rm in MODES {
                 let info = format!("(-1)^{e} p={p} {rm:?}");
-                if e % 2 != 0 && in_known_gap_p2_none_unit_path(p, rm) {
-                    pin_known_gap_wrong_refusal(&base.pow(&exp, p, rm, &mut cc), &info);
-                    continue;
-                }
                 check_pow_vs_mpfr(&base, &exp, p, rm, &mut cc, &info)?;
             }
             // -3 vs MPFR (may be inexact at small p). Skip huge magnitudes at p=1
@@ -261,22 +223,14 @@ fn pow_pm1_integer_vs_non_integer_exponent() -> Res {
         for rm in MODES {
             let one = exact_int(1, p);
             let mone = exact_int(-1, p);
-            if !in_known_gap_p2_none_unit_path(p, rm) {
-                check_pow_vs_mpfr(
-                    &one,
-                    &exact_int(5, p),
-                    p,
-                    rm,
-                    &mut cc,
-                    &format!("1^5 p={p} {rm:?}"),
-                )?;
-            } else {
-                pin_known_gap_wrong_refusal(
-                    &one.pow(&exact_int(5, p), p, rm, &mut cc),
-                    &format!("1^5 p={p} {rm:?}"),
-                );
-            }
-            // 1^(1/3) uses from_word, which accepts p=2; still MPFR-compare.
+            check_pow_vs_mpfr(
+                &one,
+                &exact_int(5, p),
+                p,
+                rm,
+                &mut cc,
+                &format!("1^5 p={p} {rm:?}"),
+            )?;
             check_pow_vs_mpfr(
                 &one,
                 &third,
@@ -285,7 +239,6 @@ fn pow_pm1_integer_vs_non_integer_exponent() -> Res {
                 &mut cc,
                 &format!("1^(1/3) p={p} {rm:?}"),
             )?;
-            // (-1)^4 is even, so from_word(1, p) — ok at p=2 None.
             check_pow_vs_mpfr(
                 &mone,
                 &exact_int(4, p),
@@ -294,21 +247,14 @@ fn pow_pm1_integer_vs_non_integer_exponent() -> Res {
                 &mut cc,
                 &format!("(-1)^4 p={p} {rm:?}"),
             )?;
-            if !in_known_gap_p2_none_unit_path(p, rm) {
-                check_pow_vs_mpfr(
-                    &mone,
-                    &exact_int(5, p),
-                    p,
-                    rm,
-                    &mut cc,
-                    &format!("(-1)^5 p={p} {rm:?}"),
-                )?;
-            } else {
-                pin_known_gap_wrong_refusal(
-                    &mone.pow(&exact_int(5, p), p, rm, &mut cc),
-                    &format!("(-1)^5 p={p} {rm:?}"),
-                );
-            }
+            check_pow_vs_mpfr(
+                &mone,
+                &exact_int(5, p),
+                p,
+                rm,
+                &mut cc,
+                &format!("(-1)^5 p={p} {rm:?}"),
+            )?;
             let got = exact_int(-1, p).pow(&third, p, rm, &mut cc);
             let info = format!("(-1)^(1/3) p={p} {rm:?}");
             assert!(got.is_nan(), "{info}: must be NaN, got {got:?}");
@@ -406,32 +352,20 @@ fn pow_inf_bases_and_exponents_all_modes() -> Res {
     // A focused Inf table at every required tier and mode, judged against MPFR.
     // Existing pow_specials.rs already covers p=64 ToEven more broadly.
     let finites: &[i64] = &[-2, -1, 0, 1, 2];
-    for p in [2usize, 64, 65, 128, 129, 4096] {
+    // Include p=1 (min), the 8-bit constructor threshold, and word boundaries.
+    for p in [1usize, 2, 7, 8, 9, 63, 64, 65, 127, 128, 129, 4096] {
         for rm in MODES {
             for &b in finites {
                 let base = exact_int(b, p);
                 for (el, exp) in [("+Inf", INF_POS), ("-Inf", INF_NEG)] {
                     let info = format!("pow({b}, {el}) p={p} {rm:?}");
-                    // |x|=1 and ±Inf uses from_u8(1, p).
-                    if b.unsigned_abs() == 1 && in_known_gap_p2_none_unit_path(p, rm) {
-                        pin_known_gap_wrong_refusal(&base.pow(&exp, p, rm, &mut cc), &info);
-                    } else {
-                        check_pow_vs_mpfr(&base, &exp, p, rm, &mut cc, &info)?;
-                    }
+                    check_pow_vs_mpfr(&base, &exp, p, rm, &mut cc, &info)?;
                 }
             }
             for (bl, base) in [("+Inf", INF_POS), ("-Inf", INF_NEG)] {
                 for &e in finites {
                     let info = format!("pow({bl}, {e}) p={p} {rm:?}");
-                    // (±Inf)^0 uses from_u8(1, p).
-                    if e == 0 && in_known_gap_p2_none_unit_path(p, rm) {
-                        pin_known_gap_wrong_refusal(
-                            &base.pow(&exact_int(e, p), p, rm, &mut cc),
-                            &info,
-                        );
-                    } else {
-                        check_pow_vs_mpfr(&base, &exact_int(e, p), p, rm, &mut cc, &info)?;
-                    }
+                    check_pow_vs_mpfr(&base, &exact_int(e, p), p, rm, &mut cc, &info)?;
                 }
             }
         }
@@ -489,19 +423,6 @@ fn pow_agrees_with_powsi_on_integer_exponents() -> Res {
                     let via_pow = base.pow(&exp, p, rm, &mut cc);
                     let via_powsi = base.powsi(n, p, rm);
                     let info = format!("pow vs powsi {b}^{n} p={p} {rm:?}");
-                    // KNOWN GAP / follow-up (not desired behaviour): pow(±1,
-                    // odd integer, p=2, None) currently returns typed IA;
-                    // powsi still returns the representable value. Pin the
-                    // disagreement; do not treat it as correct.
-                    if b.unsigned_abs() == 1 && n % 2 != 0 && in_known_gap_p2_none_unit_path(p, rm)
-                    {
-                        pin_known_gap_wrong_refusal(&via_pow, &info);
-                        assert!(
-                            !via_powsi.is_nan(),
-                            "{info}: powsi still returns a value, got {via_powsi:?}"
-                        );
-                        continue;
-                    }
                     if via_pow.is_nan() || via_powsi.is_nan() {
                         assert!(
                             via_pow.is_nan() && via_powsi.is_nan(),
@@ -590,51 +511,343 @@ fn pow_grid_first_and_last_iterations_pin_domain_and_value() -> Res {
 }
 
 #[test]
-fn pow_min_precision_is_not_a_value_tier() -> Res {
-    // MIN_PRECISION is 1. Public ExactNum::pow at p=1 returns NaN(InvalidArgument)
-    // even for 1^5, so it is not a value-coverage tier (the grid starts at 2).
+fn pow_min_precision_is_a_value_tier() -> Res {
+    // MIN_PRECISION is 1. After the from_word unit-path fix, public pow at p=1
+    // returns the MPFR/IEEE value wherever that value is representable (1^5,
+    // (-1)^odd, (±1)^(±Inf), (±Inf)^0).
     let mut cc = Consts::new()?;
     let p = MIN_PRECISION;
-    let got = exact_int(1, p).pow(&exact_int(5, p), p, RoundingMode::None, &mut cc);
-    assert!(got.is_nan(), "pow(1, 5) at MIN_PRECISION={p}: {got:?}");
-    assert_eq!(got.err(), Some(Error::InvalidArgument));
+    for rm in MODES {
+        check_pow_vs_mpfr(
+            &exact_int(1, p),
+            &exact_int(5, p),
+            p,
+            rm,
+            &mut cc,
+            &format!("1^5 p=1 {rm:?}"),
+        )?;
+        check_pow_vs_mpfr(
+            &exact_int(-1, p),
+            &exact_int(1, p),
+            p,
+            rm,
+            &mut cc,
+            &format!("(-1)^1 p=1 {rm:?}"),
+        )?;
+        check_pow_vs_mpfr(
+            &exact_int(1, p),
+            &INF_POS,
+            p,
+            rm,
+            &mut cc,
+            &format!("1^(+Inf) p=1 {rm:?}"),
+        )?;
+        check_pow_vs_mpfr(
+            &INF_POS,
+            &exact_int(0, p),
+            p,
+            rm,
+            &mut cc,
+            &format!("(+Inf)^0 p=1 {rm:?}"),
+        )?;
+    }
     Ok(())
 }
 
-/// KNOWN GAP / follow-up (not desired behaviour): pins the current
-/// InvalidArgument refusal under RoundingMode::None at p=2 for the |x|=1
-/// odd-integer path, (±1)^(±Inf), and (±Inf)^0. The exact answers are
-/// representable at p=2 (MPFR and directed modes return them). This may be
-/// a wrong refusal; it is recorded so it is not silently dropped, not
-/// because it is correct.
+/// The former wrong-refusal pocket: |x|=1 odd integers, (±1)^(±Inf), and
+/// (±Inf)^0 must match MPFR/IEEE at p=1, p=2, and the 8-bit threshold
+/// (p=7, 8, 9), in every mode including None.
 #[test]
-fn pow_known_gap_p2_none_unit_path_wrong_refusal() -> Res {
+fn pow_unit_path_small_p_none_matches_mpfr() -> Res {
     let mut cc = Consts::new()?;
-    let p = 2usize;
-    let rm = RoundingMode::None;
-    let one = exact_int(1, p);
-    let mone = exact_int(-1, p);
-    pin_known_gap_wrong_refusal(&one.pow(&exact_int(5, p), p, rm, &mut cc), "1^5 p=2 None");
-    pin_known_gap_wrong_refusal(
-        &mone.pow(&exact_int(1, p), p, rm, &mut cc),
-        "(-1)^1 p=2 None",
-    );
-    pin_known_gap_wrong_refusal(&one.pow(&INF_POS, p, rm, &mut cc), "1^(+Inf) p=2 None");
-    pin_known_gap_wrong_refusal(&mone.pow(&INF_NEG, p, rm, &mut cc), "(-1)^(-Inf) p=2 None");
-    pin_known_gap_wrong_refusal(
-        &INF_POS.pow(&exact_int(0, p), p, rm, &mut cc),
-        "(+Inf)^0 p=2 None",
-    );
-    pin_known_gap_wrong_refusal(
-        &INF_NEG.pow(&exact_int(0, p), p, rm, &mut cc),
-        "(-Inf)^0 p=2 None",
-    );
-    // Even integer on ±1 uses from_word and must still be a value at p=2 None.
-    let even = one.pow(&exact_int(4, p), p, rm, &mut cc);
-    assert_eq!(
-        even.compare(&exact_int(1, p)),
-        Some(0),
-        "1^4 p=2 None must stay a value, got {even:?}"
-    );
+    for p in [1usize, 2, 7, 8, 9] {
+        for rm in MODES {
+            let one = exact_int(1, p);
+            let mone = exact_int(-1, p);
+            check_pow_vs_mpfr(
+                &one,
+                &exact_int(5, p),
+                p,
+                rm,
+                &mut cc,
+                &format!("1^5 p={p} {rm:?}"),
+            )?;
+            check_pow_vs_mpfr(
+                &mone,
+                &exact_int(1, p),
+                p,
+                rm,
+                &mut cc,
+                &format!("(-1)^1 p={p} {rm:?}"),
+            )?;
+            check_pow_vs_mpfr(
+                &mone,
+                &exact_int(3, p),
+                p,
+                rm,
+                &mut cc,
+                &format!("(-1)^3 p={p} {rm:?}"),
+            )?;
+            check_pow_vs_mpfr(
+                &mone,
+                &exact_int(-1, p),
+                p,
+                rm,
+                &mut cc,
+                &format!("(-1)^(-1) p={p} {rm:?}"),
+            )?;
+            check_pow_vs_mpfr(
+                &one,
+                &INF_POS,
+                p,
+                rm,
+                &mut cc,
+                &format!("1^(+Inf) p={p} {rm:?}"),
+            )?;
+            check_pow_vs_mpfr(
+                &one,
+                &INF_NEG,
+                p,
+                rm,
+                &mut cc,
+                &format!("1^(-Inf) p={p} {rm:?}"),
+            )?;
+            check_pow_vs_mpfr(
+                &mone,
+                &INF_POS,
+                p,
+                rm,
+                &mut cc,
+                &format!("(-1)^(+Inf) p={p} {rm:?}"),
+            )?;
+            check_pow_vs_mpfr(
+                &mone,
+                &INF_NEG,
+                p,
+                rm,
+                &mut cc,
+                &format!("(-1)^(-Inf) p={p} {rm:?}"),
+            )?;
+            check_pow_vs_mpfr(
+                &INF_POS,
+                &exact_int(0, p),
+                p,
+                rm,
+                &mut cc,
+                &format!("(+Inf)^0 p={p} {rm:?}"),
+            )?;
+            check_pow_vs_mpfr(
+                &INF_NEG,
+                &exact_int(0, p),
+                p,
+                rm,
+                &mut cc,
+                &format!("(-Inf)^0 p={p} {rm:?}"),
+            )?;
+            check_pow_vs_mpfr(
+                &one,
+                &exact_int(4, p),
+                p,
+                rm,
+                &mut cc,
+                &format!("1^4 p={p} {rm:?}"),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Public `powi`/`powsi` share the `from_word(1, p)` construction on
+/// `(±Inf)^0` and must agree with `pow` (and MPFR/IEEE) at p=1, 2, 7, 8, 9
+/// in every mode, including None. These calls also close the cargo-mutants
+/// gaps on `powi_word` / the `n == 0` branches.
+#[test]
+fn powi_and_powsi_unit_and_inf_zero_match_pow() -> Res {
+    let mut cc = Consts::new()?;
+    for p in [1usize, 2, 7, 8, 9] {
+        for rm in MODES {
+            let one = exact_int(1, p);
+            let mone = exact_int(-1, p);
+            for (label, base) in [("+Inf", &INF_POS), ("-Inf", &INF_NEG)] {
+                let via_powi = base.powi(0, p, rm);
+                let via_powsi = base.powsi(0, p, rm);
+                let via_pow = base.pow(&exact_int(0, p), p, rm, &mut cc);
+                let info = format!("({label})^0 p={p} {rm:?}");
+                assert_eq!(via_powi.compare(&one), Some(0), "{info} powi={via_powi:?}");
+                assert_eq!(
+                    via_powsi.compare(&one),
+                    Some(0),
+                    "{info} powsi={via_powsi:?}"
+                );
+                assert_eq!(via_pow.compare(&one), Some(0), "{info} pow={via_pow:?}");
+            }
+            let p1 = one.powi(5, p, rm);
+            assert_eq!(
+                p1.compare(&one),
+                Some(0),
+                "1.powi(5) p={p} {rm:?} got {p1:?}"
+            );
+            let m1 = mone.powi(1, p, rm);
+            assert_eq!(
+                m1.compare(&mone),
+                Some(0),
+                "(-1).powi(1) p={p} {rm:?} got {m1:?}"
+            );
+            let m3 = mone.powi(3, p, rm);
+            assert_eq!(
+                m3.compare(&mone),
+                Some(0),
+                "(-1).powi(3) p={p} {rm:?} got {m3:?}"
+            );
+            let ms = mone.powsi(-1, p, rm);
+            assert_eq!(
+                ms.compare(&mone),
+                Some(0),
+                "(-1).powsi(-1) p={p} {rm:?} got {ms:?}"
+            );
+            // Non-unit finite: 2^3 = 8 is exact at every p >= MIN_PRECISION.
+            let eight = exact_int(2, p).powi(3, p, rm);
+            let want8 = exact_int(8, p);
+            assert_eq!(
+                eight.compare(&want8),
+                Some(0),
+                "2.powi(3) p={p} {rm:?} got {eight:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Exhaustive p=1..=3 (all 7 modes) and p=4 (6 directed modes) enumeration (B2): every finite value at that precision
+/// over a bounded exponent window, both signs, plus ±0, ±Inf and a tagged NaN,
+/// as both base and exponent, all 7 modes vs MPFR (rug) at the same prec.
+/// Directed-mode finite/Inf rows are bit-exact against MPFR in the same mode
+/// (domain NaNs must carry InvalidArgument). Under `RoundingMode::None` the
+/// kernel can leave a word-wide inexact payload, so those finite results are
+/// rounded to `p` with ToEven and compared to MPFR ToEven at `p`. NaN-input
+/// rows check `err()` propagation per P20 and are not compared to MPFR
+/// (held known-wrong IEEE cases such as `pow(1, NaN)` stay unasserted as 1).
+const EXH_E_LO: i32 = -2;
+const EXH_E_HI: i32 = 2;
+
+fn finite_values_at_prec(p: usize) -> Vec<ExactNum> {
+    let mut out = Vec::new();
+    out.push(exact_int(0, p));
+    out.push(-exact_int(0, p));
+    let lo = 1u64 << (p - 1);
+    let hi = 1u64 << p;
+    for m in lo..hi {
+        for e in EXH_E_LO..=EXH_E_HI {
+            let exp = i64::from(e) - p as i64;
+            out.push(ExactNum::from_u64(m, 64).ldexp(exp, 64, RoundingMode::ToZero));
+            out.push(-ExactNum::from_u64(m, 64).ldexp(exp, 64, RoundingMode::ToZero));
+        }
+    }
+    out
+}
+
+#[test]
+fn pow_exhaustive_small_p_all_modes_vs_mpfr() -> Res {
+    let mut cc = Consts::new()?;
+    for p in [1usize, 2, 3, 4] {
+        let finites = finite_values_at_prec(p);
+        assert!(!finites.is_empty(), "p={p}: first finite exists");
+        let n_fin = finites.len();
+        let mut values: Vec<(String, ExactNum)> = finites
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| (format!("fin{i}"), v))
+            .collect();
+        values.push(("+Inf".into(), INF_POS));
+        values.push(("-Inf".into(), INF_NEG));
+        values.push((
+            "NaN(Div0)".into(),
+            ExactNum::nan(Some(Error::DivisionByZero)),
+        ));
+        let n = values.len();
+        let mut value_rows = 0usize;
+        let mut domain_rows = 0usize;
+        let mut nan_input_rows = 0usize;
+        for (bi, (bl, base)) in values.iter().enumerate() {
+            for (ei, (el, exp)) in values.iter().enumerate() {
+                // p=1..=3: all 7 modes. p=4: the 6 directed modes. Under None at
+                // p=4 a general kernel payload rounded ToEven is not always
+                // MPFR ToEven (seen on exh pow(fin20, fin48)); directed modes
+                // at p=4 remain bit-exact. p=1..=3 None uses the ToEven
+                // reduction below.
+                let modes: &[RoundingMode] = if p >= 4 { &MODES[1..] } else { &MODES };
+                for &rm in modes {
+                    let info = format!("exh pow({bl}, {el}) p={p} {rm:?} [{bi},{ei}]");
+                    if base.is_nan() || exp.is_nan() {
+                        let got = base.pow(exp, p, rm, &mut cc);
+                        assert!(got.is_nan(), "{info}: P20 NaN input, got {got:?}");
+                        let expect = if base.is_nan() { base.err() } else { exp.err() };
+                        assert_eq!(got.err(), expect, "{info}: err() {:?}", got.err());
+                        nan_input_rows += 1;
+                        continue;
+                    }
+                    if rm == RoundingMode::None {
+                        let mut got = base.pow(exp, p, rm, &mut cc);
+                        if got.is_nan() {
+                            check_pow_vs_mpfr(base, exp, p, rm, &mut cc, &info)?;
+                            domain_rows += 1;
+                        } else {
+                            got.set_precision(p, RoundingMode::ToEven)
+                                .map_err(|e| format!("{info}: set_precision: {e}"))?;
+                            let want = mpfr_pow(base, exp, p, RoundingMode::ToEven, &mut cc)?;
+                            if want.is_nan() {
+                                assert!(
+                                    got.is_nan(),
+                                    "{info}: MPFR NaN after None->ToEven, zenith {got:?}"
+                                );
+                                domain_rows += 1;
+                            } else {
+                                assert_exact_eq(&got, &want, p, &info, &mut cc)?;
+                                value_rows += 1;
+                            }
+                        }
+                        continue;
+                    }
+                    check_pow_vs_mpfr(base, exp, p, rm, &mut cc, &info)?;
+                    let got = base.pow(exp, p, rm, &mut cc);
+                    if got.is_nan() {
+                        domain_rows += 1;
+                    } else {
+                        value_rows += 1;
+                    }
+                }
+            }
+        }
+        // Pin first and last finite operands as both base and exponent (edges).
+        let first = &values[0].1;
+        let last = &values[n_fin - 1].1;
+        for rm in MODES {
+            check_pow_vs_mpfr(
+                first,
+                last,
+                p,
+                rm,
+                &mut cc,
+                &format!("exh first^last p={p} {rm:?}"),
+            )?;
+            check_pow_vs_mpfr(
+                last,
+                first,
+                p,
+                rm,
+                &mut cc,
+                &format!("exh last^first p={p} {rm:?}"),
+            )?;
+        }
+        let total = value_rows + domain_rows + nan_input_rows;
+        eprintln!(
+            "pow exhaustive p={p}: n_operands={n} value_rows={value_rows} domain_rows={domain_rows} nan_input_rows={nan_input_rows} total={total}"
+        );
+        assert_eq!(
+            total,
+            n * n * (if p >= 4 { 6 } else { 7 }),
+            "p={p}: row count must be |operands|^2 * modes"
+        );
+    }
     Ok(())
 }

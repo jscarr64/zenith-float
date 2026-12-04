@@ -819,7 +819,9 @@ impl ExactNumNumber {
         } else if self.exponent() == 1 && self.abs_cmp(&ONE) == 0 {
             // 1^n or (-1)^n
             if n.is_odd_int() {
-                let mut ret = Self::from_i8(self.sign().to_int(), p)?;
+                // from_i8 rejects p < 8; from_word is valid at any p >= MIN_PRECISION.
+                let mut ret = Self::from_word(1, p)?;
+                ret.set_sign(self.sign());
                 ret.set_inexact(self.inexact() || n.inexact());
                 return Ok(ret);
             } else {
