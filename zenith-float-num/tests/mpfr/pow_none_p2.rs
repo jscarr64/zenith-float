@@ -774,7 +774,7 @@ fn powi_and_powsi_unit_and_inf_zero_match_pow() -> Res {
     Ok(())
 }
 
-/// Exhaustive p=1..=3 (all 7 modes) and p=4 (6 directed modes) enumeration (B2): every finite value at that precision
+/// Exhaustive p=1..=6, all 7 modes, enumeration (B2): every finite value at that precision
 /// over a bounded exponent window, both signs, plus ±0, ±Inf and a tagged NaN,
 /// as both base and exponent, all 7 modes vs MPFR (rug) at the same prec.
 /// Directed-mode finite/Inf rows are bit-exact against MPFR in the same mode
