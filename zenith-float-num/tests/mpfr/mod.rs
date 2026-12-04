@@ -33,3 +33,4 @@ pub mod subnormal_ops;
 pub mod transcendental_grid;
 pub mod trig_large_exponent;
 pub mod wide_primitives;
+pub mod zeta_pole_mpfr;
