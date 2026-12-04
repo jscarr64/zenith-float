@@ -10,7 +10,7 @@
 //! six exponent increments do not land on an integer, so the dyadic-root shortcut does not
 //! apply. The general path is `exp(y · ln x)`. A non-integer power of `e` is split into an
 //! integer part and a fractional part, and the fractional part is `expf`, which calls
-//! `sinh_series`. A negative base to this exponent is `InvalidArgument` (NaN), as in MPFR.
+//! `sinh_series`. A negative base to this exponent is a domain row: zenith-float returns NaN with err() = InvalidArgument (P20), matching MPFR NaN. Those rows are not value coverage (Cassie #47 nit 2). The stored 1/3 is not a real cube root.
 
 use crate::mpfr::common::assert_exact_eq;
 use crate::mpfr::common::conv_to_mpfr;
@@ -19,7 +19,7 @@ use crate::mpfr::retry_budget::{round_of, ternary};
 use gmp_mpfr_sys::mpfr::rnd_t;
 use rug::ops::AssignRound;
 use rug::Float;
-use zenith_float_num::{Consts, ExactNum, RoundingMode, WORD_BIT_SIZE};
+use zenith_float_num::{Consts, Error, ExactNum, RoundingMode, WORD_BIT_SIZE};
 
 const MODES: [RoundingMode; 7] = [
     RoundingMode::None,
@@ -189,13 +189,26 @@ fn mpfr_grid_ln() -> Result<(), Box<dyn std::error::Error>> {
 fn mpfr_grid_pow_sinh_path() -> Result<(), Box<dyn std::error::Error>> {
     let mut cc = Consts::new()?;
     let args = cases();
+    // Domain rows (negative base, non-integer exponent) are not value coverage
+    // (Cassie #47 nit 2; P20 typed NaN). Count them separately.
+    let mut value_rows = 0u64;
+    let mut domain_rows = 0u64;
+    let mut none_value = 0u64;
+    let mut none_domain = 0u64;
     each_precision(|p| {
         let exponent = build(&Spec::Ratio(1, 3), false, p);
+        // 1/3 is never a dyadic integer; pin that so a "domain" mis-classify cannot
+        // silently shrink value coverage if some p made 1/3 an integer.
+        assert!(
+            !exponent.is_int(),
+            "grid exponent 1/3 at p={p} must stay non-integer (not a real cube root)"
+        );
         let fy = conv_to_mpfr(storage(p), &exponent, &mut cc)?;
         for case in &args {
             for neg in [false, true] {
                 let x = build(&case.spec, neg, p);
                 let fx = conv_to_mpfr(storage(p), &x, &mut cc)?;
+                let domain = x.is_negative() && !exponent.is_int();
                 for rm in MODES {
                     let got = x.pow(&exponent, p, rm, &mut cc);
                     let p32 = match u32::try_from(p) {
@@ -207,10 +220,49 @@ fn mpfr_grid_pow_sinh_path() -> Result<(), Box<dyn std::error::Error>> {
                     })?;
                     let sign = if neg { "-" } else { "+" };
                     let info = format!("pow({sign}{}, 1/3) p={p} {rm:?}", case.label);
-                    assert_exact_eq(&got, &want, p, &info, &mut cc)?;
+                    if domain {
+                        domain_rows += 1;
+                        if rm == RoundingMode::None {
+                            none_domain += 1;
+                        }
+                        // Do not use assert_exact_eq here: it only checks is_nan(),
+                        // so a typeless or wrong-tag NaN would count as a pass.
+                        assert!(
+                            got.is_nan(),
+                            "{info}: domain row: zenith-float must be NaN, got {got:?}"
+                        );
+                        assert_eq!(
+                            got.err(),
+                            Some(Error::InvalidArgument),
+                            "{info}: domain row must carry err() = InvalidArgument (P20), got {:?}",
+                            got.err()
+                        );
+                        assert!(
+                            want.is_nan(),
+                            "{info}: domain row: MPFR must also be NaN (not a finite that a NaN==NaN compare would hide), got {want}"
+                        );
+                    } else {
+                        value_rows += 1;
+                        if rm == RoundingMode::None {
+                            none_value += 1;
+                        }
+                        assert_exact_eq(&got, &want, p, &info, &mut cc)?;
+                    }
                 }
             }
         }
         Ok(())
-    })
+    })?;
+    // 261 precisions x 5 bases x 7 modes, split evenly by sign.
+    assert_eq!(value_rows, 9135, "pow grid value coverage");
+    assert_eq!(
+        domain_rows, 9135,
+        "pow grid domain rows (not value coverage)"
+    );
+    assert_eq!(none_value, 1305, "pow None value coverage");
+    assert_eq!(none_domain, 1305, "pow None domain rows (Cassie #47 nit 2)");
+    eprintln!(
+        "pow grid coverage: value_rows={value_rows} domain_rows={domain_rows} (None: value={none_value} domain={none_domain}); domain rows are not value coverage"
+    );
+    Ok(())
 }

@@ -20,6 +20,7 @@ pub mod i64_edges;
 pub mod mag_parts;
 pub mod mp12_dim_mpfr;
 pub mod overflow_modes;
+pub mod pow_none_p2;
 pub mod pow_specials;
 pub mod precision_boundaries;
 pub mod rem_exact;
