@@ -872,12 +872,7 @@ impl ExactNumNumber {
         // A power `N / 2^j` (j <= POW_ROOT_STEPS) of a value whose 2^j-th root is exact is exact or one
         // rounding of an exact product: 9^0.5 = 3, 4^(-1.5) = 1/8, 16^0.75 = 8, 81^(-0.25) = 1/3.
         const POW_ROOT_STEPS: Exponent = 6;
-        // Also under None: skipping this path sent exact dyadics through ln/exp,
-        // which came back 1 ulp low at storage precision (e.g. (9/4)^(3/2) = 27/8).
-        // Under None the result is kept at storage precision (`round_p(p)`), matching
-        // the contract that exact results are exact and that None keeps extra bits.
-        if !n.inexact() && !self.inexact() && self.is_positive() && !n.is_int() && n.exponent() < 64
-        {
+        if !n.inexact() && !self.inexact() && !n.is_int() {
             let mut twice = n.clone()?;
             let mut j: Exponent = 0;
             while j < POW_ROOT_STEPS && !twice.is_int() {

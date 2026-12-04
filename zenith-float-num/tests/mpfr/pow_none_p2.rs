@@ -507,6 +507,8 @@ fn pow_exact_dyadic_none_is_exact_at_storage() -> Res {
         ("(1/4)^(-7/2)", 1, 4, -7, 2, 128, 1),
         ("(9/4)^(1/2)", 9, 4, 1, 2, 3, 2),
         ("(9/4)^(7/2)", 9, 4, 7, 2, 2187, 128),
+        ("(961/256)^(1/2)", 961, 256, 1, 2, 31, 16),
+        ("(961/256)^(3/2)", 961, 256, 3, 2, 29791, 4096),
     ];
     for p in [4usize, 5, 6, 7, 8, 64] {
         for &(lab, bn, bd, en, ed, rn, rd) in cases {
@@ -924,6 +926,61 @@ fn pow_exhaustive_small_p_all_modes_vs_mpfr() -> Res {
             n * n * 7,
             "p={p}: row count must be |operands|^2 * 7 modes"
         );
+    }
+    Ok(())
+}
+
+/// Integer exponents must never take the `N/2^j` root path: that path raises
+/// `sqrt(x)` to `N`, which is `x^(N/2)`. `9 * 2^(2^60 + 2)` is a perfect
+/// square whose 4th power overflows (`4 * (2^60 + 6) > EXPONENT_MAX`), so the
+/// exact-integer path declines it and the result must overflow; through the
+/// root path it would be the finite `(3 * 2^(2^59 + 1))^4 = x^2`.
+/// Gold: MPFR at the emulated exponent range (`mpfr_reference_with`).
+#[test]
+fn pow_integer_exponent_overflow_skips_the_root_path() -> Res {
+    let mut cc = Consts::new()?;
+    let p = 64;
+    let x = exact_int(9, p).ldexp((1i64 << 60) + 2, p, RoundingMode::ToZero);
+    assert!(!x.is_nan() && !x.inexact(), "base {x:?}");
+    let half = x.sqrt(2 * p, RoundingMode::ToZero);
+    assert!(!half.inexact(), "base must be a perfect square: {half:?}");
+    let x_sq = exact_int(81, p).ldexp((1i64 << 61) + 4, p, RoundingMode::ToZero);
+    assert!(
+        !x_sq.is_nan() && !x_sq.is_inf() && !x_sq.inexact(),
+        "x^2 is finite: {x_sq:?}"
+    );
+    for (lab, n) in [("4", exact_int(4, p)), ("5", exact_int(5, p))] {
+        for rm in MODES {
+            let got = x.pow(&n, p, rm, &mut cc);
+            let info = format!("pow(9*2^(2^60+2), {lab}) p={p} {rm:?}");
+            assert!(
+                got.compare(&x_sq) != Some(0),
+                "{info}: took the root path, got x^2 {got:?}"
+            );
+            match rm {
+                RoundingMode::None => {
+                    assert_eq!(
+                        got.compare(&INF_POS),
+                        Some(0),
+                        "{info}: want +Inf, got {got:?}"
+                    );
+                }
+                // README: on overflow the toward-zero directions saturate at the largest
+                // finite value instead of returning Inf.
+                RoundingMode::Down | RoundingMode::ToZero => {
+                    assert!(
+                        !got.is_inf() && !got.is_nan(),
+                        "{info}: want max finite, got {got:?}"
+                    );
+                    assert_eq!(
+                        got.compare(&x_sq),
+                        Some(1),
+                        "{info}: want max finite, got {got:?}"
+                    );
+                }
+                _ => check_pow_vs_mpfr(&x, &n, p, rm, &mut cc, &info)?,
+            }
+        }
     }
     Ok(())
 }
