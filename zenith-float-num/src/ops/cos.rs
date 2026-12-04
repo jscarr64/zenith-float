@@ -465,6 +465,14 @@ mod cost_overflow_tests {
     /// limits are enforced in the release step only). Release: the call fails
     /// at `secs`. Debug: `secs` is not a limit; the call fails only at the hang
     /// watchdog, `secs` x `DEBUG_WATCHDOG_FACTOR`.
+    fn bounded_missed_msg(secs: u64, done: &Result<(), crate::test_time::RowWait>) -> String {
+        let waited = crate::test_time::wait_row_budget(std::time::Duration::from_secs(secs));
+        format!(
+            "bounded call did not finish within {}s ({done:?})",
+            waited.as_secs()
+        )
+    }
+
     fn run_bounded(secs: u64, f: impl FnOnce() + Send + 'static) {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -472,10 +480,53 @@ mod cost_overflow_tests {
             let _ = tx.send(());
         });
         let done = crate::test_time::wait_row(&rx, std::time::Duration::from_secs(secs));
-        assert!(
-            done.is_ok(),
-            "bounded call did not finish within {secs}s ({done:?})"
-        );
+        assert!(done.is_ok(), "{}", bounded_missed_msg(secs, &done));
+    }
+
+    /// The failure text must name the duration `wait_row` actually waits.
+    /// Expected seconds are independent literals (Cassie #54 note 1), not
+    /// `saturating_mul` or `wait_row_budget`. Cassie's #47 nit: the message
+    /// said "within 30s" after a 300s debug wait.
+    #[test]
+    fn run_bounded_timeout_message_matches_the_real_wait() {
+        // 0, 1 and 30: empty wait, a unit second, and the run_bounded call sites' limit.
+        // (secs, debug expected seconds, release expected seconds)
+        let cases: &[(u64, u64, u64)] = &[(0, 0, 0), (1, 10, 1), (30, 300, 30)];
+        for &(secs, expected_debug, expected_release) in cases {
+            let expected_secs = if crate::test_time::LIMITS_ENFORCED {
+                expected_release
+            } else {
+                expected_debug
+            };
+            assert_eq!(
+                crate::test_time::wait_row_budget(std::time::Duration::from_secs(secs)).as_secs(),
+                expected_secs,
+                "wait_row_budget must match the literal expected wait for secs={secs}"
+            );
+            let done: Result<(), crate::test_time::RowWait> =
+                Err(if crate::test_time::LIMITS_ENFORCED {
+                    crate::test_time::RowWait::Limit
+                } else {
+                    crate::test_time::RowWait::Hang
+                });
+            let msg = bounded_missed_msg(secs, &done);
+            let want = format!("within {expected_secs}s");
+            assert!(
+                msg.contains(&want),
+                "secs={secs}: message {msg:?} must name the real wait {want}"
+            );
+            if expected_secs != secs {
+                let stale = format!("within {secs}s");
+                assert!(
+                    !msg.contains(&stale),
+                    "secs={secs}: message {msg:?} still names the raw limit {stale}, not the real wait {want}"
+                );
+            }
+            assert!(
+                msg.contains(&format!("({done:?})")),
+                "secs={secs}: message {msg:?} must include the wait error ({done:?})"
+            );
+        }
     }
 
     #[test]

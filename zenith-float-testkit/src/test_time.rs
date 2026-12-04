@@ -112,16 +112,25 @@ pub enum RowWait {
     Gone,
 }
 
+/// The duration [`wait_row`] actually waits for `limit` in this build.
+///
+/// Release: `limit`. Debug: `limit` x [`DEBUG_WATCHDOG_FACTOR`], saturating, so a
+/// printed wait can be derived from the same value the waiter uses and cannot drift.
+pub fn wait_row_budget(limit: Duration) -> Duration {
+    if LIMITS_ENFORCED {
+        limit
+    } else {
+        limit.saturating_mul(DEBUG_WATCHDOG_FACTOR)
+    }
+}
+
 /// Waits for one row's result. Release step: the row fails at `limit`, as before ([`RowWait::Limit`]). Debug
 /// build: the limit is not enforced (Jeff 2026-11-23 23:04 CT); the wait stops only at the hang watchdog
 /// `limit` x [`DEBUG_WATCHDOG_FACTOR`] ([`RowWait::Hang`]), so a slow row still has its result checked.
 pub fn wait_row<T>(rx: &std::sync::mpsc::Receiver<T>, limit: Duration) -> Result<T, RowWait> {
     use std::sync::mpsc::RecvTimeoutError;
-    let (wait, missed) = if LIMITS_ENFORCED {
-        (limit, RowWait::Limit)
-    } else {
-        (limit.saturating_mul(DEBUG_WATCHDOG_FACTOR), RowWait::Hang)
-    };
+    let wait = wait_row_budget(limit);
+    let missed = if LIMITS_ENFORCED { RowWait::Limit } else { RowWait::Hang };
     rx.recv_timeout(wait).map_err(|e| match e {
         RecvTimeoutError::Timeout => missed,
         RecvTimeoutError::Disconnected => RowWait::Gone,
@@ -178,6 +187,79 @@ mod tests {
         let (gone, rx) = std::sync::mpsc::channel::<u8>();
         drop(gone);
         assert_eq!(wait_row(&rx, limit), Err(RowWait::Gone));
+    }
+
+    /// The budget [`wait_row`] waits is the release limit, or that limit times
+    /// 10 in debug, including 0 and the exact `saturating_mul(10)` overflow
+    /// boundary (Cassie #54 B1). Debug expected values are independent
+    /// literals, not `limit.saturating_mul(DEBUG_WATCHDOG_FACTOR)`.
+    #[test]
+    fn wait_row_budget_matches_the_duration_wait_row_waits() {
+        if LIMITS_ENFORCED {
+            assert_eq!(wait_row_budget(Duration::ZERO), Duration::ZERO);
+            assert_eq!(
+                wait_row_budget(Duration::from_millis(5)),
+                Duration::from_millis(5)
+            );
+            assert_eq!(
+                wait_row_budget(Duration::from_secs(1)),
+                Duration::from_secs(1)
+            );
+            assert_eq!(
+                wait_row_budget(Duration::from_secs(30)),
+                Duration::from_secs(30)
+            );
+        } else {
+            assert_eq!(wait_row_budget(Duration::ZERO), Duration::ZERO);
+            assert_eq!(
+                wait_row_budget(Duration::from_millis(5)),
+                Duration::from_millis(50)
+            );
+            assert_eq!(
+                wait_row_budget(Duration::from_secs(1)),
+                Duration::from_secs(10)
+            );
+            assert_eq!(
+                wait_row_budget(Duration::from_secs(30)),
+                Duration::from_secs(300)
+            );
+        }
+        // Cassie's #47 numbers: 30s release, 300s debug watchdog.
+        assert_eq!(
+            wait_row_budget(Duration::from_secs(30)).as_secs(),
+            if LIMITS_ENFORCED { 30 } else { 300 }
+        );
+
+        // First overflow of Duration::saturating_mul(10) on a zero-nanos
+        // Duration is at 1_844_674_407_370_955_162 seconds (u64::MAX/10 + 1).
+        // Just below, the product is exact and must not saturate.
+        let below = Duration::from_secs(1_844_674_407_370_955_161);
+        let at = Duration::from_secs(1_844_674_407_370_955_162);
+        let above = Duration::from_secs(1_844_674_407_370_955_163);
+        let huge = Duration::from_secs(u64::MAX);
+        if LIMITS_ENFORCED {
+            assert_eq!(wait_row_budget(below), below);
+            assert_eq!(wait_row_budget(at), at);
+            assert_eq!(wait_row_budget(above), above);
+            assert_eq!(wait_row_budget(huge), huge);
+        } else {
+            assert_eq!(
+                wait_row_budget(below),
+                Duration::from_secs(18_446_744_073_709_551_610),
+                "debug: 1_844_674_407_370_955_161s x 10 is exact, no saturation"
+            );
+            assert_eq!(
+                wait_row_budget(at),
+                Duration::MAX,
+                "debug: first saturation is 1_844_674_407_370_955_162s"
+            );
+            assert_eq!(
+                wait_row_budget(above),
+                Duration::MAX,
+                "debug: 1_844_674_407_370_955_163s still saturates"
+            );
+            assert_eq!(wait_row_budget(huge), Duration::MAX);
+        }
     }
 
     #[test]
