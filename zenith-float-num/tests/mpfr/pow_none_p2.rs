@@ -78,12 +78,22 @@ fn mpfr_pow(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Result<rug::Float, Box<dyn std::error::Error>> {
+    let (want, _) = mpfr_pow_inexact(base, exp, p, rm, cc)?;
+    Ok(want)
+}
+
+fn mpfr_pow_inexact(
+    base: &ExactNum,
+    exp: &ExactNum,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Result<(rug::Float, bool), Box<dyn std::error::Error>> {
     let fx = to_mpfr(base, p, cc)?;
     let fy = to_mpfr(exp, p, cc)?;
-    let (want, _) = mpfr_reference_with(p32_inner(p)?, rm, |r, rnd| {
+    mpfr_reference_with(p32_inner(p)?, rm, |r, rnd| {
         ternary(r.assign_round(rug::ops::Pow::pow(&fx, &fy), round_of(rnd)))
-    })?;
-    Ok(want)
+    })
 }
 
 fn p32_inner(p: usize) -> Result<u32, Box<dyn std::error::Error>> {
@@ -481,6 +491,50 @@ fn pow_exact_dyadic_results() -> Res {
 }
 
 #[test]
+fn pow_exact_dyadic_none_is_exact_at_storage() -> Res {
+    let mut cc = Consts::new()?;
+    // Offline golds from FLINT fmpq (python-flint 0.9.0, ~/team-env/oracle-2026-10-30).
+    // The eight p=4 dyadic None payloads that were 1 ulp low at storage precision
+    // are the exact roots of 1/4 and 9/4 below, plus the p=7 and p=8 midpoints
+    // (9/4)^(5/2) and (49/16)^(3/2).
+    let cases: &[(&str, i64, i64, i64, i64, i64, i64)] = &[
+        ("(9/4)^(3/2)", 9, 4, 3, 2, 27, 8),
+        ("(9/4)^(5/2)", 9, 4, 5, 2, 243, 32),
+        ("(49/16)^(3/2)", 49, 16, 3, 2, 343, 64),
+        ("(1/4)^(-1/2)", 1, 4, -1, 2, 2, 1),
+        ("(1/4)^(-5/2)", 1, 4, -5, 2, 32, 1),
+        ("(1/4)^(-3/2)", 1, 4, -3, 2, 8, 1),
+        ("(1/4)^(-7/2)", 1, 4, -7, 2, 128, 1),
+        ("(9/4)^(1/2)", 9, 4, 1, 2, 3, 2),
+        ("(9/4)^(7/2)", 9, 4, 7, 2, 2187, 128),
+    ];
+    for p in [4usize, 5, 6, 7, 8, 64] {
+        for &(lab, bn, bd, en, ed, rn, rd) in cases {
+            let base = exact_ratio(bn, bd, p);
+            let expn = exact_ratio(en, ed, p);
+            let got = base.pow(&expn, p, RoundingMode::None, &mut cc);
+            let want = exact_ratio(rn, rd, p);
+            assert!(
+                !got.is_nan(),
+                "{lab} p={p} None: NaN {got:?} err={:?}",
+                got.err()
+            );
+            assert_eq!(
+                got.compare(&want),
+                Some(0),
+                "{lab} p={p} None: got {got:?} want {want:?} (storage {})",
+                storage(p)
+            );
+            assert!(
+                !got.inexact(),
+                "{lab} p={p} None: exact dyadic must not be inexact: {got:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn pow_grid_first_and_last_iterations_pin_domain_and_value() -> Res {
     let mut cc = Consts::new()?;
     // First (p=2) and last (p=4096) iterations of the transcendental grid.
@@ -749,7 +803,10 @@ fn finite_values_at_prec(p: usize) -> Vec<ExactNum> {
 #[test]
 fn pow_exhaustive_small_p_all_modes_vs_mpfr() -> Res {
     let mut cc = Consts::new()?;
-    for p in [1usize, 2, 3, 4] {
+    // p=1..=6, all 7 modes, including None. p=7..=8 None is a logged
+    // probe (too many rows for this test); p=4 None used to mismatch after
+    // ToEven reduction and is now in the committed set.
+    for p in [1usize, 2, 3, 4, 5, 6] {
         let finites = finite_values_at_prec(p);
         assert!(!finites.is_empty(), "p={p}: first finite exists");
         let n_fin = finites.len();
@@ -770,13 +827,11 @@ fn pow_exhaustive_small_p_all_modes_vs_mpfr() -> Res {
         let mut nan_input_rows = 0usize;
         for (bi, (bl, base)) in values.iter().enumerate() {
             for (ei, (el, exp)) in values.iter().enumerate() {
-                // p=1..=3: all 7 modes. p=4: the 6 directed modes. Under None at
-                // p=4 a general kernel payload rounded ToEven is not always
-                // MPFR ToEven (seen on exh pow(fin20, fin48)); directed modes
-                // at p=4 remain bit-exact. p=1..=3 None uses the ToEven
-                // reduction below.
-                let modes: &[RoundingMode] = if p >= 4 { &MODES[1..] } else { &MODES };
-                for &rm in modes {
+                // All 7 modes at every p in 1..=6, including None. Under None
+                // a general payload is reduced with ToEven at p and compared
+                // to MPFR ToEven; an exact binary result must also match MPFR
+                // ToEven at storage precision (see the inexact64 check).
+                for &rm in &MODES {
                     let info = format!("exh pow({bl}, {el}) p={p} {rm:?} [{bi},{ei}]");
                     if base.is_nan() || exp.is_nan() {
                         let got = base.pow(exp, p, rm, &mut cc);
@@ -792,6 +847,27 @@ fn pow_exhaustive_small_p_all_modes_vs_mpfr() -> Res {
                             check_pow_vs_mpfr(base, exp, p, rm, &mut cc, &info)?;
                             domain_rows += 1;
                         } else {
+                            // Exact binary results must come back exact at storage precision.
+                            let (want64, inexact64) = mpfr_pow_inexact(
+                                base,
+                                exp,
+                                storage(p),
+                                RoundingMode::ToEven,
+                                &mut cc,
+                            )?;
+                            if !inexact64 && !want64.is_nan() {
+                                assert_exact_eq(
+                                    &got,
+                                    &want64,
+                                    storage(p),
+                                    &format!("{info}: exact at storage"),
+                                    &mut cc,
+                                )?;
+                                assert!(
+                                    !got.inexact(),
+                                    "{info}: exact dyadic at storage must not be inexact: {got:?}"
+                                );
+                            }
                             got.set_precision(p, RoundingMode::ToEven)
                                 .map_err(|e| format!("{info}: set_precision: {e}"))?;
                             let want = mpfr_pow(base, exp, p, RoundingMode::ToEven, &mut cc)?;
@@ -845,8 +921,8 @@ fn pow_exhaustive_small_p_all_modes_vs_mpfr() -> Res {
         );
         assert_eq!(
             total,
-            n * n * (if p >= 4 { 6 } else { 7 }),
-            "p={p}: row count must be |operands|^2 * modes"
+            n * n * 7,
+            "p={p}: row count must be |operands|^2 * 7 modes"
         );
     }
     Ok(())
