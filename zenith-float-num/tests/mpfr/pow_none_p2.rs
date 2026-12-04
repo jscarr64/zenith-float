@@ -35,13 +35,14 @@ const MODES: [RoundingMode; 7] = [
 /// `NaN(InvalidArgument)` even for `1^5`, so value tests start at p=2.
 /// See `pow_min_precision_is_not_a_value_tier`.
 ///
-/// A second library constraint: `from_i8` / `from_u8` require `p >= 8`. Under
-/// `RoundingMode::None`, `round_exact` uses the caller's `p` directly, so the
-/// |x|=1 odd-integer path, `(±1)^(±Inf)`, and `(±Inf)^0` currently return
-/// `NaN(InvalidArgument)` at p=2 with None. Directed modes compute at a
-/// word-wider working precision first and still agree with MPFR at p=2.
-/// Tests pin that quirk and assert value agreement where the constructor can
-/// succeed (p >= 8, or any directed mode). See `from_u8_construct_ok`.
+/// KNOWN GAP / follow-up (not desired behaviour): under `RoundingMode::None`
+/// at p=2, the |x|=1 odd-integer path, `(±1)^(±Inf)`, and `(±Inf)^0` return
+/// `NaN(InvalidArgument)` because `from_i8` / `from_u8` reject `p < 8` and
+/// `round_exact` does not bump `p` to a word. The exact answers are
+/// representable at p=2; MPFR and every directed mode at p=2 return them.
+/// This may be a wrong refusal. Tests pin the current refusal only as a
+/// known gap and still assert value agreement everywhere else (p >= 8, or
+/// any directed mode). See `in_known_gap_p2_none_unit_path`.
 const TIERS: [usize; 14] = [2, 63, 64, 65, 127, 128, 129, 256, 511, 512, 513, 1024, 1625, 4096];
 
 fn storage(p: usize) -> usize {
@@ -161,23 +162,24 @@ fn gold_fits(p: usize, res_n: i64, res_d: i64) -> bool {
     p >= need
 }
 
-/// `ExactNumNumber::from_i8` / `from_u8` reject `p < 8`. Under
-/// `RoundingMode::None`, `round_exact` does not bump `p` to a word, so the
-/// |x|=1 odd-integer path, `(±1)^(±Inf)`, and `(±Inf)^0` return a typed
-/// `InvalidArgument` NaN at p=2. Directed modes still succeed.
-fn from_u8_construct_ok(p: usize, rm: RoundingMode) -> bool {
-    p >= 8 || rm != RoundingMode::None
+/// KNOWN GAP / follow-up (not desired behaviour): true for the p=2
+/// `RoundingMode::None` pocket where `from_i8` / `from_u8` reject `p < 8`.
+/// Exact results are representable at p=2; this may be a wrong refusal.
+fn in_known_gap_p2_none_unit_path(p: usize, rm: RoundingMode) -> bool {
+    p < 8 && rm == RoundingMode::None
 }
 
-fn pin_from_u8_failure(got: &ExactNum, info: &str) {
+/// Pins the current typed-InvalidArgument refusal in the known-gap pocket.
+/// Not desired behaviour; a follow-up should return the representable value.
+fn pin_known_gap_wrong_refusal(got: &ExactNum, info: &str) {
     assert!(
         got.is_nan(),
-        "{info}: |x|=1 / Inf^0 None at p<8 is NaN(InvalidArgument), got {got:?}"
+        "{info}: KNOWN GAP (follow-up, not desired behaviour): current refusal is NaN(InvalidArgument), got {got:?}"
     );
     assert_eq!(
         got.err(),
         Some(Error::InvalidArgument),
-        "{info}: err() {:?}",
+        "{info}: KNOWN GAP err() {:?}",
         got.err()
     );
 }
@@ -193,8 +195,8 @@ fn pow_negative_base_integer_exponents_match_mpfr_and_flint_fmpq() -> Res {
                 let info = format!("{label} p={p} {rm:?}");
                 // |base| == 1 and an odd integer exponent uses from_i8(p).
                 let unit_odd = bd == 1 && bn.unsigned_abs() == 1 && e % 2 != 0;
-                if unit_odd && !from_u8_construct_ok(p, rm) {
-                    pin_from_u8_failure(&base.pow(&exp, p, rm, &mut cc), &info);
+                if unit_odd && in_known_gap_p2_none_unit_path(p, rm) {
+                    pin_known_gap_wrong_refusal(&base.pow(&exp, p, rm, &mut cc), &info);
                     continue;
                 }
                 check_pow_vs_mpfr(&base, &exp, p, rm, &mut cc, &info)?;
@@ -224,8 +226,8 @@ fn pow_odd_even_integer_exponents_on_negative_bases_include_large() -> Res {
             let exp = exact_int(e, p);
             for rm in MODES {
                 let info = format!("(-1)^{e} p={p} {rm:?}");
-                if e % 2 != 0 && !from_u8_construct_ok(p, rm) {
-                    pin_from_u8_failure(&base.pow(&exp, p, rm, &mut cc), &info);
+                if e % 2 != 0 && in_known_gap_p2_none_unit_path(p, rm) {
+                    pin_known_gap_wrong_refusal(&base.pow(&exp, p, rm, &mut cc), &info);
                     continue;
                 }
                 check_pow_vs_mpfr(&base, &exp, p, rm, &mut cc, &info)?;
@@ -259,7 +261,7 @@ fn pow_pm1_integer_vs_non_integer_exponent() -> Res {
         for rm in MODES {
             let one = exact_int(1, p);
             let mone = exact_int(-1, p);
-            if from_u8_construct_ok(p, rm) {
+            if !in_known_gap_p2_none_unit_path(p, rm) {
                 check_pow_vs_mpfr(
                     &one,
                     &exact_int(5, p),
@@ -269,7 +271,7 @@ fn pow_pm1_integer_vs_non_integer_exponent() -> Res {
                     &format!("1^5 p={p} {rm:?}"),
                 )?;
             } else {
-                pin_from_u8_failure(
+                pin_known_gap_wrong_refusal(
                     &one.pow(&exact_int(5, p), p, rm, &mut cc),
                     &format!("1^5 p={p} {rm:?}"),
                 );
@@ -292,7 +294,7 @@ fn pow_pm1_integer_vs_non_integer_exponent() -> Res {
                 &mut cc,
                 &format!("(-1)^4 p={p} {rm:?}"),
             )?;
-            if from_u8_construct_ok(p, rm) {
+            if !in_known_gap_p2_none_unit_path(p, rm) {
                 check_pow_vs_mpfr(
                     &mone,
                     &exact_int(5, p),
@@ -302,7 +304,7 @@ fn pow_pm1_integer_vs_non_integer_exponent() -> Res {
                     &format!("(-1)^5 p={p} {rm:?}"),
                 )?;
             } else {
-                pin_from_u8_failure(
+                pin_known_gap_wrong_refusal(
                     &mone.pow(&exact_int(5, p), p, rm, &mut cc),
                     &format!("(-1)^5 p={p} {rm:?}"),
                 );
@@ -411,8 +413,8 @@ fn pow_inf_bases_and_exponents_all_modes() -> Res {
                 for (el, exp) in [("+Inf", INF_POS), ("-Inf", INF_NEG)] {
                     let info = format!("pow({b}, {el}) p={p} {rm:?}");
                     // |x|=1 and ±Inf uses from_u8(1, p).
-                    if b.unsigned_abs() == 1 && !from_u8_construct_ok(p, rm) {
-                        pin_from_u8_failure(&base.pow(&exp, p, rm, &mut cc), &info);
+                    if b.unsigned_abs() == 1 && in_known_gap_p2_none_unit_path(p, rm) {
+                        pin_known_gap_wrong_refusal(&base.pow(&exp, p, rm, &mut cc), &info);
                     } else {
                         check_pow_vs_mpfr(&base, &exp, p, rm, &mut cc, &info)?;
                     }
@@ -422,8 +424,11 @@ fn pow_inf_bases_and_exponents_all_modes() -> Res {
                 for &e in finites {
                     let info = format!("pow({bl}, {e}) p={p} {rm:?}");
                     // (±Inf)^0 uses from_u8(1, p).
-                    if e == 0 && !from_u8_construct_ok(p, rm) {
-                        pin_from_u8_failure(&base.pow(&exact_int(e, p), p, rm, &mut cc), &info);
+                    if e == 0 && in_known_gap_p2_none_unit_path(p, rm) {
+                        pin_known_gap_wrong_refusal(
+                            &base.pow(&exact_int(e, p), p, rm, &mut cc),
+                            &info,
+                        );
                     } else {
                         check_pow_vs_mpfr(&base, &exact_int(e, p), p, rm, &mut cc, &info)?;
                     }
@@ -484,10 +489,13 @@ fn pow_agrees_with_powsi_on_integer_exponents() -> Res {
                     let via_pow = base.pow(&exp, p, rm, &mut cc);
                     let via_powsi = base.powsi(n, p, rm);
                     let info = format!("pow vs powsi {b}^{n} p={p} {rm:?}");
-                    // pow(±1, odd integer, p<8, None) hits from_i8 and returns
-                    // typed IA; powsi still returns the value. Pin, don't equate.
-                    if b.unsigned_abs() == 1 && n % 2 != 0 && !from_u8_construct_ok(p, rm) {
-                        pin_from_u8_failure(&via_pow, &info);
+                    // KNOWN GAP / follow-up (not desired behaviour): pow(±1,
+                    // odd integer, p=2, None) currently returns typed IA;
+                    // powsi still returns the representable value. Pin the
+                    // disagreement; do not treat it as correct.
+                    if b.unsigned_abs() == 1 && n % 2 != 0 && in_known_gap_p2_none_unit_path(p, rm)
+                    {
+                        pin_known_gap_wrong_refusal(&via_pow, &info);
                         assert!(
                             !via_powsi.is_nan(),
                             "{info}: powsi still returns a value, got {via_powsi:?}"
@@ -593,28 +601,31 @@ fn pow_min_precision_is_not_a_value_tier() -> Res {
     Ok(())
 }
 
-/// Pins the from_i8 / from_u8 p>=8 constraint under RoundingMode::None at p=2,
-/// so the |x|=1 odd-integer path, (±1)^(±Inf), and (±Inf)^0 stay documented
-/// as current library behavior (not silently dropped from the edge list).
+/// KNOWN GAP / follow-up (not desired behaviour): pins the current
+/// InvalidArgument refusal under RoundingMode::None at p=2 for the |x|=1
+/// odd-integer path, (±1)^(±Inf), and (±Inf)^0. The exact answers are
+/// representable at p=2 (MPFR and directed modes return them). This may be
+/// a wrong refusal; it is recorded so it is not silently dropped, not
+/// because it is correct.
 #[test]
-fn pow_unit_path_none_below_from_u8_min_pins_typed_ia() -> Res {
+fn pow_known_gap_p2_none_unit_path_wrong_refusal() -> Res {
     let mut cc = Consts::new()?;
     let p = 2usize;
     let rm = RoundingMode::None;
     let one = exact_int(1, p);
     let mone = exact_int(-1, p);
-    pin_from_u8_failure(&one.pow(&exact_int(5, p), p, rm, &mut cc), "1^5 p=2 None");
-    pin_from_u8_failure(
+    pin_known_gap_wrong_refusal(&one.pow(&exact_int(5, p), p, rm, &mut cc), "1^5 p=2 None");
+    pin_known_gap_wrong_refusal(
         &mone.pow(&exact_int(1, p), p, rm, &mut cc),
         "(-1)^1 p=2 None",
     );
-    pin_from_u8_failure(&one.pow(&INF_POS, p, rm, &mut cc), "1^(+Inf) p=2 None");
-    pin_from_u8_failure(&mone.pow(&INF_NEG, p, rm, &mut cc), "(-1)^(-Inf) p=2 None");
-    pin_from_u8_failure(
+    pin_known_gap_wrong_refusal(&one.pow(&INF_POS, p, rm, &mut cc), "1^(+Inf) p=2 None");
+    pin_known_gap_wrong_refusal(&mone.pow(&INF_NEG, p, rm, &mut cc), "(-1)^(-Inf) p=2 None");
+    pin_known_gap_wrong_refusal(
         &INF_POS.pow(&exact_int(0, p), p, rm, &mut cc),
         "(+Inf)^0 p=2 None",
     );
-    pin_from_u8_failure(
+    pin_known_gap_wrong_refusal(
         &INF_NEG.pow(&exact_int(0, p), p, rm, &mut cc),
         "(-Inf)^0 p=2 None",
     );
