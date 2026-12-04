@@ -819,7 +819,9 @@ impl ExactNumNumber {
         } else if self.exponent() == 1 && self.abs_cmp(&ONE) == 0 {
             // 1^n or (-1)^n
             if n.is_odd_int() {
-                let mut ret = Self::from_i8(self.sign().to_int(), p)?;
+                // from_i8 rejects p < 8; from_word is valid at any p >= MIN_PRECISION.
+                let mut ret = Self::from_word(1, p)?;
+                ret.set_sign(self.sign());
                 ret.set_inexact(self.inexact() || n.inexact());
                 return Ok(ret);
             } else {
@@ -870,13 +872,7 @@ impl ExactNumNumber {
         // A power `N / 2^j` (j <= POW_ROOT_STEPS) of a value whose 2^j-th root is exact is exact or one
         // rounding of an exact product: 9^0.5 = 3, 4^(-1.5) = 1/8, 16^0.75 = 8, 81^(-0.25) = 1/3.
         const POW_ROOT_STEPS: Exponent = 6;
-        if rm != RoundingMode::None
-            && !n.inexact()
-            && !self.inexact()
-            && self.is_positive()
-            && !n.is_int()
-            && n.exponent() < 64
-        {
+        if !n.inexact() && !self.inexact() && !n.is_int() {
             let mut twice = n.clone()?;
             let mut j: Exponent = 0;
             while j < POW_ROOT_STEPS && !twice.is_int() {
@@ -893,19 +889,20 @@ impl ExactNumNumber {
                     step += 1;
                 }
                 if !root.inexact() {
+                    let p_out = if rm == RoundingMode::None { round_p(p) } else { p };
                     if let Ok(mag) = twice.int_as_usize() {
                         if mag == 1 {
                             return if n.is_negative() {
-                                ONE.div(&root, p, rm)
+                                ONE.div(&root, p_out, rm)
                             } else {
                                 let mut ret = root;
-                                ret.set_precision(p, rm)?;
+                                ret.set_precision(p_out, rm)?;
                                 Ok(ret)
                             };
                         }
                         let width = root.mantissa_max_bit_len().max(1);
                         if width.saturating_mul(mag) <= 1_048_576 {
-                            return root.pow_exact_integer(mag, n.is_negative(), p, rm);
+                            return root.pow_exact_integer(mag, n.is_negative(), p_out, rm);
                         }
                     }
                 }

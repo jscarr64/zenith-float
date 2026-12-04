@@ -976,7 +976,8 @@ impl ExactNum {
                         // v1^(+-inf) as in IEEE 754 / MPFR: decided by |v1| against 1, whatever the sign of v1.
                         let val = v1.abs_cmp(&crate::common::consts::ONE);
                         if val == 0 {
-                            Self::from_u8(1, p)
+                            // from_u8 rejects p < 8; from_word is valid at any p >= MIN_PRECISION.
+                            Self::from_word(1, p)
                         } else if (val > 0) == s2.is_positive() {
                             INF_POS
                         } else {
@@ -991,7 +992,8 @@ impl ExactNum {
                     Flavor::Value(v2) => {
                         // inf ^ v2
                         if v2.is_zero() {
-                            Self::from_u8(1, p)
+                            // from_u8 rejects p < 8; from_word is valid at any p >= MIN_PRECISION.
+                            Self::from_word(1, p)
                         } else if v2.is_positive() {
                             if s1.is_negative() && v2.is_odd_int() {
                                 // v2 is odd and has no fractional part.
@@ -1042,7 +1044,8 @@ impl ExactNum {
             Flavor::Inf(s1) => {
                 // inf ^ v2
                 if n == 0 {
-                    Self::from_u8(1, p)
+                    // from_u8 rejects p < 8; from_word is valid at any p >= MIN_PRECISION.
+                    Self::from_word(1, p)
                 } else if s1.is_negative() && (n & 1 == 1) {
                     INF_NEG
                 } else {
@@ -1079,7 +1082,8 @@ impl ExactNum {
             ),
             Flavor::Inf(s1) => {
                 if n == 0 {
-                    Self::from_u8(1, p)
+                    // from_u8 rejects p < 8; from_word is valid at any p >= MIN_PRECISION.
+                    Self::from_word(1, p)
                 } else if n < 0 {
                     Self::new(p)
                 } else if s1.is_negative() && (n & 1 == 1) {
