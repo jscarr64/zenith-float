@@ -5,6 +5,8 @@
 //! must be equal in value. Operands carry `p` significant bits for every precision tier
 //! (`1..=8192`, including the 32-bit word boundary), both signs, both orders, and exponent gaps around each
 //! word boundary and `p`. Exactly cancelling and one-ulp-apart pairs are included.
+//! Exact cancellation must be `+0` (asserted in `check`). A span of `2^26` bits (allocatable, 8 MiB) is
+//! compared against MPFR in `full_prec_allocatable_large_span_matches_mpfr`.
 //! The refusal side (spans over `2^61` bits are `NaN(MemoryAllocation)`) is in
 //! `tests/untestable588_contract.rs`; a span that large cannot be built in MPFR.
 
@@ -97,8 +99,14 @@ fn check(
         fails.push(format!("{tag}: exact result flagged inexact"));
     }
     if want.is_zero() {
-        if !got.is_zero() {
-            fails.push(format!("{tag}: MPFR zero, zenith {got:?}"));
+        // Every pair here has two non-zero operands, so a zero is an exact cancellation: +0 (MPFR's
+        // round-to-nearest sign), never -0.
+        if !got.is_zero() || got.is_negative() || want.is_sign_negative() {
+            fails.push(format!(
+                "{tag}: MPFR zero (negative={}), zenith {got:?} negative={}",
+                want.is_sign_negative(),
+                got.is_negative()
+            ));
         }
         return Ok(());
     }
@@ -166,6 +174,60 @@ fn full_prec_cancellation_and_one_ulp_match_mpfr() -> Res {
         }
     }
     assert!(n > 40, "vacuous: {n} cases");
+    assert!(
+        fails.is_empty(),
+        "{} failures:\n{}",
+        fails.len(),
+        fails.join("\n")
+    );
+    Ok(())
+}
+
+/// Value of a finite zenith number built straight from its raw words (no string conversion, so a
+/// `2^26`-bit mantissa stays cheap): `M * 2^(exponent - width)`.
+fn from_raw(x: &ExactNum, prec: u32) -> Result<Float, Box<dyn std::error::Error>> {
+    let rp = x.as_raw_parts();
+    let bits = rp.words.len() * 64;
+    let int = rug::Integer::from_digits(rp.words, rug::integer::Order::Lsf);
+    let mut f = Float::with_val(prec, &int);
+    f <<= isize::try_from(rp.exponent - i64::try_from(bits)?)?;
+    if rp.negative {
+        f = -f;
+    }
+    Ok(f)
+}
+
+/// Allocatable large span: `+-1 +- 2^-2^26` is finite, exact and equal to MPFR at `2^26 + 3` bits.
+#[test]
+fn full_prec_allocatable_large_span_matches_mpfr() -> Res {
+    let k: i64 = 1 << 26;
+    let prec = u32::try_from(k)? + 3;
+    let mut rng = Lcg(0x0b16_5eed);
+    let mut fails = Vec::new();
+    let mut n = 0usize;
+    for (na, nb) in [(false, false), (false, true), (true, false), (true, true)] {
+        let a = operand(&mut rng, 1, 0, na)?;
+        let b = operand(&mut rng, 1, -k, nb)?;
+        let (fa, fb) = (from_raw(&a, 64)?, from_raw(&b, 64)?);
+        for add in [true, false] {
+            n += 1;
+            let want = if add {
+                Float::with_val(prec, &fa + &fb)
+            } else {
+                Float::with_val(prec, &fa - &fb)
+            };
+            let got = if add { a.add_full_prec(&b) } else { a.sub_full_prec(&b) };
+            let tag = format!("span=2^26 neg=({na},{nb}) add={add}");
+            if got.is_nan() || got.is_inf() || got.inexact() {
+                fails.push(format!("{tag}: got {got:?}"));
+                continue;
+            }
+            if from_raw(&got, prec)? != want {
+                fails.push(format!("{tag}: value differs from MPFR"));
+            }
+        }
+    }
+    assert_eq!(n, 8, "case count");
     assert!(
         fails.is_empty(),
         "{} failures:\n{}",

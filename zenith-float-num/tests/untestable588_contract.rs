@@ -9,15 +9,27 @@
 //! * `add_full_prec` / `sub_full_prec` (ZF-11): the exact sum or difference has a span from the top
 //!   set bit to the lowest set bit. When that span cannot be stored, the result is `NaN` carrying
 //!   `MemoryAllocation`; no rounded value is substituted. The span is computed here from the raw
-//!   parts of the operands (independent of the library) and must exceed `2^61` bits (`2^58` bytes,
-//!   above every x86-64 user address space) for each of the 524 rows.
+//!   parts of the operands (independent of the library) and must exceed `2^61` bits for each of
+//!   the 524 rows. `2^61` bits (`2^58` bytes, above every x86-64 user address space) is a
+//!   TEST-SIDE bound that proves the refusal is required for these rows; the library's real limit
+//!   is whether the allocation succeeds, which can be reached earlier. The just-under side is
+//!   pinned by `full_prec_allocatable_large_span_is_exact` (span `2^26` bits: finite, exact).
+//! * These two functions take NO rounding mode (`ext.rs` `add_full_prec` / `sub_full_prec` call
+//!   `add_op` / `sub_op` with `RoundingMode::None` and `full_prec = true`). The `mode` column of the
+//!   524 table rows is an audit-table artifact, not an input: `eval` ignores it for them, and the
+//!   7-mode matrix below covers only the 13 huge-p functions.
 //! * Destination precision `p` in `MIN_PRECISION..=MAX_PRECISION` that cannot be allocated: `NaN`
 //!   carrying `MemoryAllocation`, in every rounding mode, also at `x = +-0` where the true value
-//!   would be representable (Jeff ruling 2026-11-18: fail fast with `MemoryAllocation`).
+//!   would be representable (Jeff ruling 2026-11-18 3:21 PM CT, `CHANGELOG.md:128`: fail fast with
+//!   `MemoryAllocation`). Not every huge-p row has `x = +-0`; `hypergeom_1f1` uses `-5p1,-3p0,5p1`
+//!   and several functions use `(0, -1p-1)`.
 //! * `p == 0` or `p > MAX_PRECISION`: `NaN` carrying `InvalidArgument`.
 //!
-//! Small-span cases are checked by an exact identity oracle (`(a + b) - b == a`, flags, order) and
-//! by MPFR in `tests/mpfr/full_prec_exact_mpfr.rs`.
+//! Small-span cases are checked by an exact identity oracle (`(a + b) - b == a`, flags, order, `+0`
+//! on every cancellation, explicit `0` / `-0` identities) and by MPFR in
+//! `tests/mpfr/full_prec_exact_mpfr.rs`. The exhaustive enumeration (`p = 1..=8` against an `i128`
+//! oracle) is the separate target `tests/full_prec_exhaustive_small_p.rs`; the fixed-operand tests
+//! here are NOT exhaustive.
 
 use zenith_float_num::{
     Consts, Error, ExactNum, RawKind, RawParts, RoundingMode, Sign, INF_NEG, INF_POS, MAX_PRECISION,
@@ -143,6 +155,7 @@ fn eval(
         parse_real(raw.get(i).ok_or_else(|| format!("{f}: missing arg {i}"))?)
     };
     let x = r(0)?;
+    // `add_full_prec` / `sub_full_prec` take no rounding mode: `rm` is unused for them.
     Ok(match f {
         "add_full_prec" => x.add_full_prec(&r(1)?),
         "sub_full_prec" => x.sub_full_prec(&r(1)?),
@@ -374,18 +387,25 @@ fn huge_representatives() -> Result<Vec<(String, Vec<String>)>, String> {
     Ok(out)
 }
 
-/// Boundary precisions for each huge-p function in all 7 rounding modes:
-/// `MAX_PRECISION` and `2^59` -> `MemoryAllocation`; `0`, `MAX_PRECISION + 1`, `2^60`, `usize::MAX`
-/// -> `InvalidArgument`.
+/// Boundary precisions for each of the 13 huge-p functions (not `add_full_prec`/`sub_full_prec`,
+/// which take no rounding mode), in all 7 rounding modes. The 11 cases, exactly as in `cases`
+/// (`MAX = MAX_PRECISION = 2^60 - 1`, so `2^60 == MAX + 1` is the `MAX + 1` case, not a separate one):
+///
+/// * `MemoryAllocation`: `MAX`, `MAX - 1`, `MAX - 63`, `MAX - 64`, `MAX - 127`, `MAX - 128`, `2^59`.
+/// * `InvalidArgument`: `0`, `MAX + 1`, `usize::MAX / 2`, `usize::MAX`.
+///
+/// Row p values `2^60 - k` are `MAX - (k - 1)`: the rows' `2^60-2`, `2^60-64`, `2^60-65`, `2^60-128`
+/// and `2^60-129` are the matrix's `MAX - 1`, `MAX - 63`, `MAX - 64`, `MAX - 127` and `MAX - 128`.
 #[test]
 fn huge_p_boundary_matrix_all_modes() -> Result<(), String> {
     let mut cc = Consts::new().map_err(|e| format!("{e:?}"))?;
     let mut bad = Vec::new();
-    let cases: [(usize, Option<Error>); 10] = [
+    let cases: [(usize, Option<Error>); 11] = [
         (MAX_PRECISION, Some(Error::MemoryAllocation)),
         (MAX_PRECISION - 1, Some(Error::MemoryAllocation)),
         (MAX_PRECISION - 63, Some(Error::MemoryAllocation)),
         (MAX_PRECISION - 64, Some(Error::MemoryAllocation)),
+        (MAX_PRECISION - 127, Some(Error::MemoryAllocation)),
         (MAX_PRECISION - 128, Some(Error::MemoryAllocation)),
         (1 << 59, Some(Error::MemoryAllocation)),
         (0, Some(Error::InvalidArgument)),
@@ -444,12 +464,13 @@ fn operand_set(p: usize) -> Result<Vec<(String, ExactNum)>, String> {
     Ok(v)
 }
 
-/// For every pair and both operations: if the independent span is unstorable the result is
+/// Fixed-operand sweep (9 tiers x 24 operands squared x add/sub; NOT exhaustive, see
+/// `full_prec_exhaustive_small_p.rs`). For every pair and both operations: if the independent span is unstorable the result is
 /// `NaN(MemoryAllocation)`; if it is small the result is exact: `(a op b) inverse b == a`.
 #[test]
 fn full_prec_pairs_are_exact_or_refused_every_tier() -> Result<(), String> {
     let mut bad = Vec::new();
-    let (mut refused, mut exact) = (0usize, 0usize);
+    let (mut refused, mut exact, mut zero_ids, mut cancel) = (0usize, 0usize, 0usize, 0usize);
     for p in FULL_PRECS {
         let set = operand_set(p)?;
         for (an, a) in &set {
@@ -472,8 +493,45 @@ fn full_prec_pairs_are_exact_or_refused_every_tier() -> Result<(), String> {
                         ));
                         continue;
                     }
-                    if r.is_inf() || r.is_zero() || a.is_zero() || b.is_zero() {
-                        continue; // overflow and zero identities are pinned separately
+                    if r.is_inf() {
+                        continue; // exponent overflow is pinned in full_prec_exponent_overflow_points
+                    }
+                    if a.is_zero() && b.is_zero() {
+                        // Zero sign rule: equal effective signs keep it, otherwise +0.
+                        let b_neg = if add { b.is_negative() } else { !b.is_negative() };
+                        let want_neg = a.is_negative() && b_neg;
+                        if !r.is_zero() || r.is_negative() != want_neg {
+                            bad.push(format!(
+                                "{tag}: zero result sign: got {} want negative={want_neg}",
+                                describe(&r)
+                            ));
+                        }
+                        zero_ids += 1;
+                        continue;
+                    }
+                    if a.is_zero() || b.is_zero() {
+                        // 0 + b = b, 0 - b = -b, a +- 0 = a, exactly.
+                        let ok = if b.is_zero() {
+                            r.compare(a) == Some(0)
+                        } else if add {
+                            r.compare(b) == Some(0)
+                        } else {
+                            let z = r.add_full_prec(b);
+                            z.is_zero() && !z.is_negative()
+                        };
+                        if !ok || r.inexact() {
+                            bad.push(format!("{tag}: zero identity failed, got {}", describe(&r)));
+                        }
+                        zero_ids += 1;
+                        continue;
+                    }
+                    if r.is_zero() {
+                        // Exact cancellation of nonzero operands is +0, never -0.
+                        if r.is_negative() {
+                            bad.push(format!("{tag}: cancellation is -0, contract wants +0"));
+                        }
+                        cancel += 1;
+                        continue;
                     }
                     exact += 1;
                     // Undo the operation: exact arithmetic must return the other operand.
@@ -488,8 +546,10 @@ fn full_prec_pairs_are_exact_or_refused_every_tier() -> Result<(), String> {
             }
         }
     }
-    if refused == 0 || exact == 0 {
-        bad.push(format!("vacuous: refused={refused} exact={exact}"));
+    if refused == 0 || exact == 0 || zero_ids == 0 || cancel == 0 {
+        bad.push(format!(
+            "vacuous: refused={refused} exact={exact} zero_ids={zero_ids} cancel={cancel}"
+        ));
     }
     if bad.is_empty() {
         Ok(())
@@ -522,8 +582,12 @@ fn full_prec_exponent_overflow_points() -> Result<(), String> {
         for (name, got) in
             [("max-max", mx.sub_full_prec(&mx)), ("max+(-max)", mx.add_full_prec(&nmx))]
         {
-            if !(got.is_zero() && !got.is_nan()) {
-                bad.push(format!("p={p} {name}: got {}", describe(&got)));
+            if !(got.is_zero() && !got.is_nan() && !got.is_negative()) {
+                bad.push(format!(
+                    "p={p} {name}: want +0, got {} negative={}",
+                    describe(&got),
+                    got.is_negative()
+                ));
             }
         }
         let same = mx.add_full_prec(&zero);
@@ -557,6 +621,69 @@ fn full_prec_word_boundary_spans_are_exact() -> Result<(), String> {
             let back = if name == "1+t" { r.sub_full_prec(&tiny) } else { r.add_full_prec(&tiny) };
             if back.compare(&one) != Some(0) {
                 bad.push(format!("k={k} {name}: round trip failed"));
+            }
+        }
+    }
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} failures:\n{}", bad.len(), bad.join("\n")))
+    }
+}
+
+/// Just under the refusal threshold: spans of `2^26` bits (8 MiB result) are allocatable, so the
+/// exact sum must be finite, exact, and bit-for-bit what the operands imply, not `MemoryAllocation`.
+/// Reference (library-independent): top and lowest set bit and the population count from the raw
+/// parts, plus the round trip `(a op b) inverse b == a`. Both signs, add and sub.
+#[test]
+fn full_prec_allocatable_large_span_is_exact() -> Result<(), String> {
+    const K: i128 = 1 << 26;
+    let mut bad = Vec::new();
+    let tiny_name = format!("1p-{K}");
+    for (an, bn) in [("1p0", "1p0"), ("1p0", "-1p0"), ("-1p0", "1p0"), ("-1p0", "-1p0")] {
+        let (a_neg, b_neg) = (an.starts_with('-'), bn.starts_with('-'));
+        for add in [true, false] {
+            let a = parse_real(an)?;
+            let b = parse_real(&format!("{}{tiny_name}", if b_neg { "-" } else { "" }))?;
+            let r = if add { a.add_full_prec(&b) } else { a.sub_full_prec(&b) };
+            let tag = format!("a_neg={a_neg} b_neg={b_neg} add={add} span=2^26");
+            if r.is_nan() || r.is_inf() || r.inexact() {
+                bad.push(format!(
+                    "{tag}: got {} inexact={}",
+                    describe(&r),
+                    r.inexact()
+                ));
+                continue;
+            }
+            let rp = r.as_raw_parts();
+            let ones: u32 = rp.words.iter().map(|w| w.count_ones()).sum();
+            let width = i128::try_from(rp.words.len() * 64).map_err(|e| e.to_string())?;
+            // Effective sign of b in the sum: b for add, -b for sub.
+            let b_eff_neg = if add { b_neg } else { !b_neg };
+            let (want_ones, want_top, want_neg) = if a_neg == b_eff_neg {
+                (2, 0i128, a_neg) // 1 + 2^-K: two set bits
+            } else {
+                (u32::try_from(K).map_err(|e| e.to_string())?, -1, a_neg) // 1 - 2^-K: K ones
+            };
+            let Some((top, low)) = bit_extent(&r) else {
+                bad.push(format!("{tag}: no extent"));
+                continue;
+            };
+            if ones != want_ones || top != want_top || low != -K || width < K {
+                bad.push(format!(
+                    "{tag}: ones={ones} want {want_ones}, top={top} want {want_top}, low={low} want {}, width={width}",
+                    -K
+                ));
+            }
+            if r.is_negative() != want_neg {
+                bad.push(format!(
+                    "{tag}: sign negative={} want {want_neg}",
+                    r.is_negative()
+                ));
+            }
+            let back = if add { r.sub_full_prec(&b) } else { r.add_full_prec(&b) };
+            if back.is_nan() || back.compare(&a) != Some(0) {
+                bad.push(format!("{tag}: round trip != a ({})", describe(&back)));
             }
         }
     }

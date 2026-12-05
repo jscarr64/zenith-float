@@ -1,6 +1,8 @@
 # 588 audit rows classed untestable at main 6ce6c1ea (524 mem524 add/sub_full_prec T2 + 64 huge64 T4).
 # Source: audit/full-6ce6c1ea/holdout-identity.tsv (class mem524|huge64, UNCHANGED) joined with cases-union.tsv.
 # Columns: id<TAB>class<TAB>fn<TAB>p<TAB>mode<TAB>args(comma-joined; arg0 = x)<TAB>required (prior and current body: N:Some(MemoryAllocation))
+# `p` and `mode` are inputs only for the 64 huge64 rows (13 functions; mode is toeven in the rows, the other six modes are added by the matrix test).
+# For the 524 mem524 rows (add_full_prec / sub_full_prec) `p` and `mode` are audit-table artifacts, NOT inputs: those two functions take no precision and no rounding mode (ext.rs add_full_prec / sub_full_prec).
 t10000375	huge64	clausen_cl2	1152921504606846847	toeven	-0	MemoryAllocation
 t10000376	huge64	clausen_cl2	576460752303423488	toeven	-0	MemoryAllocation
 t10000384	huge64	clausen_cl3	1152921504606846847	toeven	-0	MemoryAllocation
