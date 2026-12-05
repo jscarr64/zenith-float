@@ -15,6 +15,7 @@ pub mod exact_bit_functions;
 pub mod exact_p_consts;
 pub mod exp_bb_tie;
 pub mod extra_modes_seeded;
+pub mod full_prec_exact_mpfr;
 pub mod fuzz_round_modes;
 pub mod i64_edges;
 pub mod mag_parts;

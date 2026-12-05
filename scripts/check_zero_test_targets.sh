@@ -16,8 +16,8 @@
 # chatter) fails, so an error cannot be swallowed between header and count.
 #
 # Expected counts on this branch (default features, no mpfr-tests): the
-# workspace list has 73 targets. The mpfr-tests pass below is only for
-# zenith-float-num, which has 56 targets with mpfr-tests on x86_64-linux,
+# workspace list has 75 targets. The mpfr-tests pass below is only for
+# zenith-float-num, which has 58 targets with mpfr-tests on x86_64-linux,
 # including integration_tests.
 #
 # The counts moved 52 -> 53 (46 -> 47 for mpfr-tests) when main brought in
@@ -36,7 +36,9 @@
 # 70 -> 71 (mpfr-tests unchanged at 54) with the zenith-float-testkit lib (test_time's 5 unit tests, which the 6
 # binaries that #[path]-included test_time.rs each ran a copy of; doctest = false), then 71 -> 72 (54 -> 55)
 # with zenith-float-num/tests/mp12_dim.rs (PR #21, ZF-MP12 dim, which missed this bump), then 72 -> 73 (55 -> 56)
-# with zenith-float-num/tests/zeta_pole.rs (POLE-08); the count moves in the
+# with zenith-float-num/tests/zeta_pole.rs (POLE-08), then 73 -> 74 (56 -> 57) with
+# zenith-float-num/tests/untestable588_contract.rs (588 untestable audit rows), then 74 -> 75 (57 -> 58) with
+# zenith-float-num/tests/full_prec_exhaustive_small_p.rs (PR #57 review finding 5); the count moves in the
 # same PR that adds or removes a target; a count change without a target
 # change is a failure, not a pass).
 # integration_tests minor (Spence review of PR #18): that target's tests live
@@ -52,8 +54,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
-EXPECTED_TARGETS=73
-EXPECTED_MPFR_TARGETS=56
+EXPECTED_TARGETS=75
+EXPECTED_MPFR_TARGETS=58
 
 tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
