@@ -683,20 +683,6 @@ fn push_range(out: &mut String, start: usize, end: usize) {
     }
 }
 
-/// M27-POLE08 (held): `riemann_zeta(1)` rows in `specials/zeta.jsonl` (p in {53, 64, 113, 128, 256}, both tiers).
-/// The golden expects NaN(InvalidArgument); POLE-08 rules zeta(1) = +Inf, divideByZero, exact. The library still
-/// returns NaN, so the rows are left out by id (no golden regen in #39); `zeta` asserts all 7 were found. ZF-M27
-/// fixes them red-first.
-const POLE08_ZETA_HELD: &[&str] = &[
-    "riemann_zeta-53-ToEven-29",
-    "riemann_zeta-53-Up-30",
-    "riemann_zeta-113-ToEven-31",
-    "riemann_zeta-113-Up-32",
-    "riemann_zeta-64-ToEven-33",
-    "riemann_zeta-128-ToEven-34",
-    "riemann_zeta-256-ToEven-35",
-];
-
 fn run_file(name: &str) -> Result<(), String> {
     run_file_holding(name, &[]).map(|_| ())
 }
@@ -854,10 +840,8 @@ fn clausen() -> Result<(), String> {
 
 #[test]
 fn zeta() -> Result<(), String> {
-    let held = run_file_holding("zeta", POLE08_ZETA_HELD)?;
-    // M27-POLE08: the 7 riemann_zeta(1) NaN rows are held, not asserted
-    assert_eq!(held, 7);
-    Ok(())
+    // POLE-08: the 7 riemann_zeta(1) rows expect +Inf and run every time.
+    run_file("zeta")
 }
 
 #[test]

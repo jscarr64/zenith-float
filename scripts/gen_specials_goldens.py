@@ -244,7 +244,8 @@ def call_mp(op: str, args: list, extra: dict):
         return mp.clcos(3, a[0])
     if op == "riemann_zeta":
         if a[0] == 1:
-            return "nan"
+            # POLE-08: zeta(1) = +Inf, divideByZero, exact (mpmath raises at the pole).
+            return mp.inf
         return mp.zeta(a[0])
     if op == "hurwitz_zeta":
         return mp.hurwitz(a[0], a[1])
@@ -646,9 +647,9 @@ def base_cases() -> list[dict]:
     add("clausen_cl3", ["0.5"], exact=False, note="timeout plus two digits")
     add("clausen_cl3", ["0"], exact=False, note="Cl3(0)=zeta(3)")
     add("clausen_cl3", ["1"], exact=False, note="nonzero angle")
-    # zeta(1) stays an error; non-integer s is a value (ruling 3).
+    # POLE-08: zeta(1) = +Inf, divideByZero, exact; non-integer s is a value (ruling 3).
     add("riemann_zeta", ["0.5"], exact=True, note="non-integer s is a value")
-    add("riemann_zeta", ["1"], note="pole stays InvalidArgument")
+    add("riemann_zeta", ["1"], note="pole: +Inf, divideByZero, exact (POLE-08)")
     add("riemann_zeta", ["4"], exact=True, note="even integer formula")
     add("hurwitz_zeta", ["3", "0.25"], exact=True)
     # Meijer / Fox exp(-1/2). Limb check: 12 stored ulps is still a miss at full word.
