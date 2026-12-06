@@ -169,7 +169,7 @@ impl ExactNumNumber {
     /// exactly when `x > x_T = (3T/2)^{2/3} ≈ 2^42`, where `x^{1/4} < 2^16`; past `x_T` the bound only falls.
     /// `x_T` is rounded up at every step, so `x > x_T` is a certificate and nothing overflows for any `x`.
     fn airy_ai_underflow_certain(&self, p: usize) -> Result<bool, Error> {
-        let w = 2 * WORD_BIT_SIZE;
+        let w = WORD_BIT_SIZE;
         let up = RoundingMode::Up;
         // ln 2 = 0.b17217f7d1cf79abc9e3..., rounded up to 64 bits.
         let mut ln2_up = Self::from_word(0xb172_17f7_d1cf_79ac, w)?;
