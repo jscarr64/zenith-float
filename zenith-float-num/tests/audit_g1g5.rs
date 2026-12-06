@@ -660,6 +660,50 @@ fn g2_specials_unchanged() -> Result<(), String> {
     Ok(())
 }
 
+/// Below the certain-underflow point `x_T` (about 2^41), `Ai` and `Ai'` are not the underflow value, and `Bi` / `Bi'`
+/// (which keep their own overflow test) are finite for moderate `x` and overflow only past `zeta > 2^63`.
+#[test]
+fn g2_below_the_underflow_point_and_bi_unchanged() -> Result<(), String> {
+    let mut cc = cc()?;
+    let x = num(1, 30);
+    for rm in [RoundingMode::ToEven, RoundingMode::Up, RoundingMode::Down] {
+        let u = underflow(true, 64, rm);
+        let got = x.ai_prime(64, rm, &mut cc);
+        if got.is_zero() || same(&got, &u) {
+            return Err(format!(
+                "ai_prime(2^30) {rm:?} came out as underflow: {}",
+                show(&got)
+            ));
+        }
+        let got = x.ai(64, rm, &mut cc);
+        if got.is_zero() || same(&got, &underflow(false, 64, rm)) {
+            return Err(format!(
+                "ai(2^30) {rm:?} came out as underflow: {}",
+                show(&got)
+            ));
+        }
+    }
+    let one = ExactNum::from_word(1, 64);
+    for (name, v) in [
+        ("bi", one.bi(64, RoundingMode::ToEven, &mut cc)),
+        ("bi_prime", one.bi_prime(64, RoundingMode::ToEven, &mut cc)),
+    ] {
+        if !(!v.is_nan() && !v.is_inf() && !v.is_zero() && !v.is_negative()) {
+            return Err(format!("{name}(1): {}", show(&v)));
+        }
+    }
+    let far = num(1, 100);
+    for (name, v) in [
+        ("bi", far.bi(64, RoundingMode::ToEven, &mut cc)),
+        ("bi_prime", far.bi_prime(64, RoundingMode::ToEven, &mut cc)),
+    ] {
+        if !(v.is_inf() && !v.is_negative()) {
+            return Err(format!("{name}(2^100): {}", show(&v)));
+        }
+    }
+    Ok(())
+}
+
 // ---- G3 / EXTRA-1 -------------------------------------------------------------------------------------------------
 
 /// Past certain overflow, every mode follows the C99 pattern for the sign the nearest mode gives.

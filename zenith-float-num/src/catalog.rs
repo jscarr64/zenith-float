@@ -1673,14 +1673,10 @@ fn kelvin_ber_tiny(p: usize, rm: RoundingMode) -> ExactNum {
 /// With `xs = x·2^-e ∈ [1/2, 1)` of `w` stored bits, `us = xs²` and every rounding boundary of `us·2^(2e−2)`
 /// (normal or subnormal, at `p` bits) are multiples of `2^-g`, `g = max(2w, p + 2)`, so the distance from `us`
 /// to a boundary is 0 or at least `2^-g`. When `ε < 2^(4e−9) ≤ 2^-g` ([`kelvin_bei_proxy_ok`]), any offset in
-/// `(0, 2^-g)` rounds the same: `us − 2^-(g+8)` is scaled back and rounded once. Below half the smallest
-/// subnormal the answer is the signed underflow of `rm`. A wider `x` returns `None` (the Ziv path decides).
+/// `(0, 2^-g)` rounds the same: `us − 2^-(g+8)` is scaled back and rounded once. `ldexp` rounds into the subnormal
+/// band and past it (underflow by `rm`). A wider `x` returns `None` (the Ziv path decides).
 fn kelvin_bei_tiny(x: &ExactNum, e: i64, p: usize, rm: RoundingMode) -> Option<ExactNum> {
-    // `bei(x) < 2^top`; below `2^(EXPONENT_MIN − p)` that is under half the smallest subnormal.
     let top = e.checked_mul(2)?.checked_sub(2)?;
-    if i128::from(top) < i128::from(crate::defs::EXPONENT_MIN) - i128::try_from(p).ok()? {
-        return Some(kelvin_underflow(false, p, rm));
-    }
     let w = x.mantissa_max_bit_len()?;
     let g = w.checked_mul(2)?.max(p.checked_add(2)?);
     if !kelvin_bei_proxy_ok(e, g) {
