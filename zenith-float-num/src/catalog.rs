@@ -1604,9 +1604,11 @@ fn kelvin_large_x_eval(
     let mut bh = ExactNum::new(w);
     let four_nu2 = ExactNum::mul_ref(nu, nu, w, none).ldexp(2, w, none);
     let mut u = ExactNum::from_u8(1, w);
-    let mut k: u64 = 0;
     let stop = kelvin_large_x_stop(wi);
-    loop {
+    // Each term is below 2^-3 of the one before (|nu| < 2^28, x >= 2^61), so the series ends within `wi` terms;
+    // a run that does not is refused (`None`: the caller retries wider, then gives NaN) rather than looped on.
+    let mut converged = false;
+    for k in 0..u64::try_from(wi).ok()? {
         match k % 8 {
             0 => a1 = a1.add(&u, w, none),
             1 => {
@@ -1629,16 +1631,20 @@ fn kelvin_large_x_eval(
                 bh = bh.sub(&u, w, none);
             }
         }
-        k += 1;
-        let odd = ExactNum::from_word(2 * k - 1, WORD_BIT_SIZE);
+        let n = k + 1;
+        let odd = ExactNum::from_word(2 * n - 1, WORD_BIT_SIZE);
         let num = ExactNum::sub_ref(&four_nu2, &ExactNum::mul_ref(&odd, &odd, w, none), w, none);
-        let den = ExactNum::mul_ref(&ExactNum::from_word(8 * k, WORD_BIT_SIZE), x, w, none);
+        let den = ExactNum::mul_ref(&ExactNum::from_word(8 * n, WORD_BIT_SIZE), x, w, none);
         u = ExactNum::mul_ref(&u, &num, w, none)
             .div(&den, w, none)
             .neg();
         if kelvin_term_small(&u, stop) {
+            converged = true;
             break;
         }
+    }
+    if !converged {
+        return None;
     }
     let h = sqrt2.ldexp_ref(-1, w, none);
     let a = a1.add(&ExactNum::mul_ref(&ah, &h, w, none), w, none);
