@@ -958,6 +958,13 @@ impl ExactNum {
 
     /// Word-precision implementation of [`Self::pow`].
     fn pow_word(&self, n: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        // pow(x, +-0) = 1 and pow(+1, y) = 1 for every x and y, NaN included (C99 F.9.4.4, MPFR).
+        let base_is_one = matches!(&self.inner, Flavor::Value(v)
+            if v.is_positive() && v.abs_cmp(&crate::common::consts::ONE) == 0);
+        if n.is_zero() || base_is_one {
+            // from_u8 rejects p < 8; from_word is valid at any p >= MIN_PRECISION.
+            return Self::from_word(1, p);
+        }
         match &self.inner {
             Flavor::Value(v1) => {
                 match &n.inner {
