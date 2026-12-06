@@ -8338,7 +8338,7 @@ mod grid_digest_tests {
                     for e in exps() {
                         let r = operand(i).pow(&e, p, rm, &mut cc);
                         // F-12 (ZF-M27): pow(x, +-0) = 1 for any x, including NaN (P20, POW-01,
-                        // answers-group1.md:390). Today pow(NaN, +0) is NaN, known-wrong, so it is held.
+                        // answers-group1.md:390). G5 makes this hold, so f12 is now false for pow.
                         let f12 = operand(i).is_nan() && e.is_zero() && r.is_nan();
                         dd_held(
                             &mut *hh,
@@ -8383,16 +8383,16 @@ mod grid_digest_tests {
         // F-12 (POW-01, ZF-M27): pow(NaN, +0) and powi(NaN, 0) for both NaN operands, p in {53, 128, 200}, all
         // seven modes, are NaN where the ruled value is 1; they are not hashed (72 six-mode cells in h, 12 ToOdd
         // cells in h_odd)
-        assert_eq!(held_f12, 72);
-        assert_eq!(held_f12_odd, 12);
+        // G5: pow(NaN, +-0) is now 1, so those cells are hashed. powi(NaN, 0) is still NaN (not fixed
+        // in this PR) and stays held: 2 NaN operands x 3 p x (6 modes in h, ToOdd in h_odd) = 36 and 6.
+        assert_eq!(held_f12, 36);
+        assert_eq!(held_f12_odd, 6);
         println!("exp pow grid digest = {}", h.finish());
         println!("exp_pow_grid_digest ToOdd digest = {}", h_odd.finish());
-        // New ToOdd digest (F9a-5), every cell checked against the oracle (fold-pr1-168); that oracle passed
-        // NaN in -> NaN out, so the 12 ToOdd F-12 cells were in it.
-        // Re-pinned (F9d-19): was 5_249_983_578_669_938_622, with the 12 ToOdd F-12 pow/powi(NaN, 0) NaN cells in.
-        assert_eq!(h_odd.finish(), 5_999_117_382_857_039_356);
-        // Re-pinned (F9d-19): was 2_398_075_299_501_098_093, with the 72 F-12 pow/powi(NaN, 0) NaN cells in.
-        assert_eq!(h.finish(), 6_643_330_963_557_222_099);
+        // Re-pinned after G5: was 5_999_117_382_857_039_356, with the 6 ToOdd pow(NaN, +-0)=1 cells still held.
+        assert_eq!(h_odd.finish(), 7_296_177_400_984_833_165);
+        // Re-pinned after G5: was 6_643_330_963_557_222_099, with the 36 pow(NaN, +-0)=1 cells still held.
+        assert_eq!(h.finish(), 14_818_554_710_316_693_782);
         Ok(())
     }
 
