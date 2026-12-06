@@ -5967,7 +5967,13 @@ mod tests {
         // F-26 (ZF-M27, held): log base 1 of 1/2 is ruled -Inf; the library gives +Inf today, so it is not asserted.
         assert!(ONE.log(&ONE, rand_p(), rm, &mut cc).is_nan());
 
-        // M27-F12 (held): pow(1, NaN) is ruled 1 (IEEE 754, POW-01); the library gives NaN today, not asserted.
+        // G5 (C99 F.9.4.4, MPFR): pow(+1, NaN) and pow(NaN, +-0) are 1; NaN^1 is still NaN.
+        assert!(ONE.pow(&NAN, rand_p(), rm, &mut cc).compare(&ONE) == Some(0));
+        assert!(
+            NAN.pow(&ExactNum::new(DEFAULT_P), rand_p(), rm, &mut cc)
+                .compare(&ONE)
+                == Some(0)
+        );
         assert!(NAN.pow(&ONE, rand_p(), rm, &mut cc).is_nan());
         assert!(INF_POS.pow(&NAN, rand_p(), rm, &mut cc).is_nan());
         assert!(NAN.pow(&INF_POS, rand_p(), rm, &mut cc).is_nan());
@@ -8381,10 +8387,10 @@ mod grid_digest_tests {
         }
         assert_eq!(count, 13 * 3 * RMS.len() * 13);
         // F-12 (POW-01, ZF-M27): pow(NaN, +0) and powi(NaN, 0) for both NaN operands, p in {53, 128, 200}, all
-        // seven modes, are NaN where the ruled value is 1; they are not hashed (72 six-mode cells in h, 12 ToOdd
-        // cells in h_odd)
+        // seven modes, were NaN where the ruled value is 1, and were not hashed.
         // G5: pow(NaN, +-0) is now 1, so those cells are hashed. powi(NaN, 0) is still NaN (not fixed
-        // in this PR) and stays held: 2 NaN operands x 3 p x (6 modes in h, ToOdd in h_odd) = 36 and 6.
+        // in this PR) and stays held: 2 NaN operands x 3 p x (every mode but ToOdd in h, ToOdd in h_odd) = 36
+        // in h and 6 in h_odd.
         assert_eq!(held_f12, 36);
         assert_eq!(held_f12_odd, 6);
         println!("exp pow grid digest = {}", h.finish());

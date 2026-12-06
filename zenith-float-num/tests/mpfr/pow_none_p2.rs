@@ -14,7 +14,7 @@
 use crate::mpfr::common::{assert_exact_eq, conv_to_mpfr, mpfr_reference_with};
 use crate::mpfr::retry_budget::{round_of, ternary};
 use rug::float::Special;
-use rug::ops::AssignRound;
+use rug::ops::{AssignRound, Pow};
 use zenith_float_num::{
     Consts, Error, ExactNum, RoundingMode, INF_NEG, INF_POS, MIN_PRECISION, WORD_BIT_SIZE,
 };
@@ -781,8 +781,9 @@ fn powi_and_powsi_unit_and_inf_zero_match_pow() -> Res {
 /// (domain NaNs must carry InvalidArgument). Under `RoundingMode::None` the
 /// kernel can leave a word-wide inexact payload, so those finite results are
 /// rounded to `p` with ToEven and compared to MPFR ToEven at `p`. NaN-input
-/// rows check `err()` propagation per P20 and are not compared to MPFR
-/// (held known-wrong IEEE cases such as `pow(1, NaN)` stay unasserted as 1).
+/// rows check `err()` propagation per P20, except the two constant cases
+/// `pow(+1, NaN)` and `pow(NaN, +-0)`: those are exactly 1 (C99 F.9.4.4, MPFR
+/// `mpfr_pow`), which the row also checks against MPFR itself.
 const EXH_E_LO: i32 = -2;
 const EXH_E_HI: i32 = 2;
 
@@ -837,6 +838,35 @@ fn pow_exhaustive_small_p_all_modes_vs_mpfr() -> Res {
                     let info = format!("exh pow({bl}, {el}) p={p} {rm:?} [{bi},{ei}]");
                     if base.is_nan() || exp.is_nan() {
                         let got = base.pow(exp, p, rm, &mut cc);
+                        let one = exact_int(1, p);
+                        let constant_one = (exp.is_nan() && base.compare(&one) == Some(0))
+                            || (base.is_nan() && exp.is_zero());
+                        if constant_one {
+                            // C99 F.9.4.4 / MPFR: pow(+1, NaN) = pow(NaN, +-0) = 1, exact, in every mode.
+                            let fb = if base.is_nan() {
+                                rug::Float::with_val(64, Special::Nan)
+                            } else {
+                                to_mpfr(base, p, &mut cc)?
+                            };
+                            let fe = if exp.is_nan() {
+                                rug::Float::with_val(64, Special::Nan)
+                            } else {
+                                to_mpfr(exp, p, &mut cc)?
+                            };
+                            let want = rug::Float::with_val(64, Pow::pow(&fb, &fe));
+                            assert!(want == 1, "{info}: MPFR pow constant case is 1, got {want}");
+                            assert_eq!(
+                                got.compare(&one),
+                                Some(0),
+                                "{info}: want exactly 1, got {got:?}"
+                            );
+                            assert!(
+                                !got.inexact(),
+                                "{info}: the constant 1 is exact, got {got:?}"
+                            );
+                            nan_input_rows += 1;
+                            continue;
+                        }
                         assert!(got.is_nan(), "{info}: P20 NaN input, got {got:?}");
                         let expect = if base.is_nan() { base.err() } else { exp.err() };
                         assert_eq!(got.err(), expect, "{info}: err() {:?}", got.err());

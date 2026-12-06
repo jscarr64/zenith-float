@@ -143,11 +143,11 @@ fn pow_inf_and_signed_zero_powers_match_mpfr() -> Res {
 }
 
 /// A NaN operand gives NaN where no constant case applies: `pow(2, NaN)`, `pow(NaN, 1)`, `powi(NaN, 2)`,
-/// `powsi(NaN, 2)`. The constant cases are 1, not NaN: `pow(1, y) = 1` for any y including NaN (IEEE 754), and
-/// `pow(x, +-0) = 1` for any x including NaN (P20 POW-01, F-12, widened to `powi(NaN, 0)` and `powsi(NaN, 0)`).
-/// zenith-float still returns NaN for `pow(1, NaN)`, `pow(NaN, +0)`, `pow(NaN, -0)`, `powi(NaN, 0)` and
-/// `powsi(NaN, 0)`; that is known-wrong (this test used to pin it as "not a bug"), so those five are held, not
-/// asserted either way, until ZF-M27 (M27-F12) fixes them red-first.
+/// `powsi(NaN, 2)`. The constant cases are 1, not NaN: `pow(1, y) = 1` for any y including NaN (C99 F.9.4.4,
+/// MPFR `mpfr_pow`), and `pow(x, +-0) = 1` for any x including NaN. `pow` returns 1 for those three (G5, checked
+/// here against MPFR itself). `powi(NaN, 0)` and `powsi(NaN, 0)` are the same constant case (P20 POW-01, F-12) but
+/// still return NaN: known-wrong, not part of G5, so they are held, not asserted either way, until ZF-M27
+/// (M27-F12) fixes them red-first.
 #[test]
 fn pow_with_a_nan_operand_is_nan() -> Res {
     let mut cc = Consts::new()?;
@@ -157,6 +157,42 @@ fn pow_with_a_nan_operand_is_nan() -> Res {
     assert!(NAN.pow(&one, P, RM, &mut cc).is_nan(), "pow(NaN, 1)");
     assert!(NAN.powi(2, P, RM).is_nan(), "powi(NaN, 2)");
     assert!(NAN.powsi(2, P, RM).is_nan(), "powsi(NaN, 2)");
-    // M27-F12 (held): pow(1, NaN), pow(NaN, +-0), powi(NaN, 0) and powsi(NaN, 0) are ruled 1; NaN today.
+    let (f_nan, f_one) = (
+        Float::with_val(P as u32, Special::Nan),
+        Float::with_val(P as u32, 1),
+    );
+    let zeros = [
+        (
+            "+0",
+            ExactNum::from_word(0, P),
+            Float::with_val(P as u32, Special::Zero),
+        ),
+        (
+            "-0",
+            ExactNum::from_word(0, P).neg(),
+            Float::with_val(P as u32, Special::NegZero),
+        ),
+    ];
+    let mut cases = vec![(
+        "pow(1, NaN)",
+        one.pow(&NAN, P, RM, &mut cc),
+        Float::with_val(P as u32, Pow::pow(&f_one, &f_nan)),
+    )];
+    for (label, z, f) in &zeros {
+        cases.push((
+            if *label == "+0" { "pow(NaN, +0)" } else { "pow(NaN, -0)" },
+            NAN.pow(z, P, RM, &mut cc),
+            Float::with_val(P as u32, Pow::pow(&f_nan, f)),
+        ));
+    }
+    for (label, got, want) in cases {
+        assert!(want == 1, "{label}: MPFR gives 1, got {want}");
+        assert_eq!(
+            got.compare(&one),
+            Some(0),
+            "{label}: want exactly 1, got {got:?}"
+        );
+        assert!(!got.inexact(), "{label}: the constant 1 is exact");
+    }
     Ok(())
 }
