@@ -30,13 +30,14 @@ type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
 const GOLDEN: &str = include_str!("../contract/g1g5_golden.tsv");
 
-const MODES: [RoundingMode; 6] = [
+const MODES: [RoundingMode; 7] = [
     RoundingMode::ToEven,
     RoundingMode::ToOdd,
     RoundingMode::Up,
     RoundingMode::Down,
     RoundingMode::ToZero,
     RoundingMode::FromZero,
+    RoundingMode::None,
 ];
 
 fn hex_to_words(h: &str) -> Result<Vec<u64>, String> {
@@ -183,6 +184,10 @@ fn g1_g2_g3_against_mpfr_rounded_references() -> Res<()> {
             *g += 1;
         }
         for rm in MODES {
+            if rm == RoundingMode::None {
+                // MODE-SUBSET mode-specific: no MPFR rnd_t for None
+                continue;
+            }
             let got = eval(f, &args, p, rm, &mut cc)?;
             let want = if *kind == "far" {
                 // certainly past the range: Kelvin rows overflow, Airy rows underflow
@@ -260,6 +265,10 @@ fn g4_bei_ber_tiny_exhaustive_small_p() -> Res<()> {
             let xn = x.neg_ref();
             for (neg, xv) in [(false, &x), (true, &xn)] {
                 for rm in MODES {
+                    if rm == RoundingMode::None {
+                        // MODE-SUBSET mode-specific: no MPFR rnd_t for None
+                        continue;
+                    }
                     let info = format!(
                         "p={p} x={}{m}*2^{} {rm:?}",
                         if neg { "-" } else { "" },
@@ -282,7 +291,7 @@ fn g4_bei_ber_tiny_exhaustive_small_p() -> Res<()> {
             }
         }
     }
-    // sum over p of 2^(p-1) mantissas x (4 + subnormal-band tops) x 2 signs x 6 modes x 2 functions
+    // sum over p of 2^(p-1) mantissas x (4 + subnormal-band tops) x 2 signs x the 6 MPFR-directed modes x 2 functions
     let want: usize = (1..=8usize)
         .map(|p| {
             let band = (-3..=p as i64 + 3)
@@ -332,6 +341,10 @@ fn g4_bei_ber_tiny_tiers() -> Res<()> {
                     },
                 ];
                 for rm in MODES {
+                    if rm == RoundingMode::None {
+                        // MODE-SUBSET mode-specific: no MPFR rnd_t for None
+                        continue;
+                    }
                     let info = format!("p={p} x={m}*2^{e} {rm:?}");
                     sh::check(
                         &x.kelvin_bei(p, rm, &mut cc),
@@ -431,6 +444,10 @@ fn g5_pow_exhaustive_small_p() -> Res<()> {
                     continue;
                 }
                 for rm in MODES {
+                    if rm == RoundingMode::None {
+                        // MODE-SUBSET mode-specific: no MPFR rnd_t for None
+                        continue;
+                    }
                     let got = x.pow(y, p, rm, &mut cc);
                     let (v, inexact) = mpfr_reference_with(q, rm, |r, rnd| {
                         ternary(r.assign_round(fx.pow(fy), round_of(rnd)))

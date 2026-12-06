@@ -666,6 +666,7 @@ fn g2_specials_unchanged() -> Result<(), String> {
 fn g2_below_the_underflow_point_and_bi_unchanged() -> Result<(), String> {
     let mut cc = cc()?;
     let x = num(1, 30);
+    // MODE-SUBSET mode-specific: a nearest and both directed signs; enough to show the value is not the underflow of rm
     for rm in [RoundingMode::ToEven, RoundingMode::Up, RoundingMode::Down] {
         let u = underflow(true, 64, rm);
         let got = x.ai_prime(64, rm, &mut cc);
@@ -798,6 +799,7 @@ fn g3_window_refuses_past_its_precision_cap() -> Result<(), String> {
         v.is_nan() && v.err() == Some(zenith_float_num::Error::PrecisionRetryExhausted)
     };
     let big_nu = num(1, 28); // exponent field 29: past the served |nu| < 2^28
+                             // MODE-SUBSET mode-specific: refusal is independent of rm; nearest and a directed mode suffice
     for rm in [RoundingMode::ToEven, RoundingMode::Down] {
         let v = x.kelvin_ber((1 << 16) + 1, rm, &mut cc);
         if !refused(&v) {
@@ -906,6 +908,7 @@ fn g4_bei_tiny_at_the_underflow_cut() -> Result<(), String> {
     for p in [1usize, 31, 33, 53, 63, 65, 113, 127, 129, 4097] {
         let e = (zenith_float_num::EXPONENT_MIN - p as i64 + 2) / 2;
         let x = num(u64::MAX, e - 64);
+        // MODE-SUBSET mode-specific: the cut is a p-bit value; None (storage-width toward zero) is not in this check
         for rm in [
             RoundingMode::ToEven,
             RoundingMode::Up,
@@ -1135,6 +1138,7 @@ fn constant_results_at_the_former_32bit_limit() -> Result<(), String> {
         )?;
         // G3: overflow in a toward-zero mode is +-max_value(p)
         let near = num(1, 100).kelvin_ber(64, RoundingMode::ToEven, &mut cc);
+        // MODE-SUBSET mode-specific: ToZero (toward zero) vs FromZero (away); the other five are covered in g3_certain_overflow
         for rm in [RoundingMode::ToZero, RoundingMode::FromZero] {
             let v = num(1, 100).kelvin_ber(p, rm, &mut cc);
             want_same(
