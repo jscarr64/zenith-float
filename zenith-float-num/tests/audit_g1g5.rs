@@ -836,6 +836,66 @@ fn g2_just_below_the_underflow_point_all_modes() -> Result<(), String> {
     }
 }
 
+/// Review finding 5, the literal boundary: the library's certain-underflow point at `p = 64` is the 64-bit
+/// `x_T = 0xa5833b1a02ee91bf 2^-22` (`airy_ai_underflow_certain`: `(3T/2)^(2/3)` rounded up at every step). One ulp
+/// below it and at it the series answers, one ulp above the certificate does; `x_T` carries 17 bits of margin, so all
+/// three are the underflow result of the right sign (`Ai' < 0`, `Ai > 0`), in every mode.
+///
+/// NONE-GAP F-C (pre-existing, 34e05aa3 gives the same): under `None` the series path (`x_T - 1ulp`, `x_T`) returns
+/// the right value, `-0` / `+0` inexact (strict `None`: toward zero at the storage width, the true value being below
+/// `min_positive`), but as a zero whose raw exponent field is `EXPONENT_MIN`; the certificate (`x_T + 1ulp`) and every
+/// other mode give the canonical zero (raw exponent 0). Pinned as it is, not filtered, for the follow-up "None
+/// underflow gap" in the PR #58 notes (with `min_positive(64) * 2^-10` at p = 65, mul/div).
+#[test]
+fn g2_literal_underflow_point_pins() -> Result<(), String> {
+    let mut cc = cc()?;
+    let mut bad = Vec::new();
+    let p = 64;
+    for (name, m) in [
+        ("x_T-1ulp", 0xa583_3b1a_02ee_91be_u64),
+        ("x_T", 0xa583_3b1a_02ee_91bf),
+        ("x_T+1ulp", 0xa583_3b1a_02ee_91c0),
+    ] {
+        let x = num(m, -22);
+        let series = name != "x_T+1ulp";
+        for rm in MODES {
+            if series && rm == RoundingMode::None {
+                for (f, neg, got) in [
+                    ("ai_prime", true, x.ai_prime(p, rm, &mut cc)),
+                    ("ai", false, x.ai(p, rm, &mut cc)),
+                ] {
+                    let rp = got.as_raw_parts();
+                    // NONE-GAP F-C: the value is the strict None one; the raw exponent is EXPONENT_MIN, not 0.
+                    let ok = got.is_zero()
+                        && got.is_negative() == neg
+                        && got.inexact()
+                        && rp.exponent == zenith_float_num::EXPONENT_MIN;
+                    if !ok {
+                        bad.push(format!(
+                            "{f} {name} None (NONE-GAP F-C pin): {}",
+                            show(&got)
+                        ));
+                    }
+                }
+                continue;
+            }
+            let got = x.ai_prime(p, rm, &mut cc);
+            if !same(&got, &underflow(true, p, rm)) {
+                bad.push(format!("ai_prime {name} {rm:?}: {}", show(&got)));
+            }
+            let got = x.ai(p, rm, &mut cc);
+            if !same(&got, &underflow(false, p, rm)) {
+                bad.push(format!("ai {name} {rm:?}: {}", show(&got)));
+            }
+        }
+    }
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} wrong: {:?}", bad.len(), bad))
+    }
+}
+
 // ---- G3 / EXTRA-1 -------------------------------------------------------------------------------------------------
 
 /// Past certain overflow, every mode follows the C99 pattern for the sign the nearest mode gives.
@@ -920,44 +980,88 @@ fn g3_just_past_the_old_threshold_is_finite() -> Result<(), String> {
     }
 }
 
+/// The refusal of the large-x window: `NaN(PrecisionRetryExhausted)`.
+fn refused(v: &ExactNum) -> bool {
+    v.is_nan() && v.err() == Some(zenith_float_num::Error::PrecisionRetryExhausted)
+}
+
+/// `ber_nu` / `bei_nu` at `p = 64` for the refused `|nu| >= 2^29` cases, each quick.
+fn nu_refusals() -> Result<(), String> {
+    let mut cc = cc()?;
+    let cases = [
+        (
+            "T_old+4ulp",
+            num(0xfaf2329bd5c8356d + 4, -2),
+            vec![num(1, 29).neg(), num(1, 29), num(1, 40)],
+        ),
+        // 2^31 served, 3 2^31 refused at 2^61; 2^32 served, 3 2^32 refused one ulp below T_old (measured).
+        (
+            "2^61",
+            num(1, 61),
+            vec![num(3, 31).neg(), num(3, 31), num(1, 32), num(1, 40)],
+        ),
+        (
+            "T_old-ulp",
+            num(0xfaf2329bd5c8356c, -2),
+            vec![num(3, 32).neg(), num(3, 32), num(1, 33), num(1, 40)],
+        ),
+    ];
+    // MODE-SUBSET mode-specific: refusal is independent of rm; nearest and a directed mode suffice
+    for rm in [RoundingMode::ToEven, RoundingMode::Down] {
+        for (xn, xv, nus) in &cases {
+            for nu in nus {
+                for ber in [true, false] {
+                    let t0 = Instant::now();
+                    let v = if ber {
+                        xv.kelvin_ber_nu(nu, 64, rm, &mut cc)
+                    } else {
+                        xv.kelvin_bei_nu(nu, 64, rm, &mut cc)
+                    };
+                    let dt = t0.elapsed();
+                    let what = format!(
+                        "{}_nu({}) x={xn} {rm:?}",
+                        if ber { "ber" } else { "bei" },
+                        show(nu)
+                    );
+                    if !refused(&v) {
+                        return Err(format!("{what}: {}", show(&v)));
+                    }
+                    if !test_time::within(dt, Duration::from_millis(200)) {
+                        return Err(format!("{what}: refusal took {dt:?}"));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// EXTRA-1 refusals. In the window past the 10.61 range the expansion serves `p <= 2^16` and `|nu| < 2^29`; above
-/// `p = 2^16` the window answers `NaN(PrecisionRetryExhausted)`, never a guess. `|nu| >= 2^29` is refused for every
-/// `x` in `[2^61, 2^62)`, quickly (Spence decision, PR #58 fix pass: the 10.61 path there needs about `x^2/(4|nu|)`
-/// power-series terms; `nu = 2^40`, `x = 2^61` ran past a minute before this bound).
+/// `p = 2^16` the window answers `NaN(PrecisionRetryExhausted)`, never a guess. `|nu| >= 2^29` is refused quickly in
+/// `[T_old, thr)` and, below `T_old`, where the 10.61 path's Hankel expansion gives up and that path would fall back to
+/// an `I_nu` power series of about `x/2` terms (review finding 1, fix-check at fc4b7dc7).
 #[test]
 fn g3_window_refuses_past_its_precision_cap() -> Result<(), String> {
     let mut cc = cc()?;
     let x = num(0xfaf2329bd5c8356d + 4, -2);
-    let refused = |v: &ExactNum| {
-        v.is_nan() && v.err() == Some(zenith_float_num::Error::PrecisionRetryExhausted)
-    };
-    let cap_nu = num(1, 29); // exponent field 30: the first refused |nu|
-                             // MODE-SUBSET mode-specific: refusal is independent of rm; nearest and a directed mode suffice
+    // MODE-SUBSET mode-specific: refusal is independent of rm; nearest and a directed mode suffice
     for rm in [RoundingMode::ToEven, RoundingMode::Down] {
         let v = x.kelvin_ber((1 << 16) + 1, rm, &mut cc);
         if !refused(&v) {
             return Err(format!("ber(T+4ulp) p=2^16+1 {rm:?}: {}", show(&v)));
         }
-        for (xn, xv) in [
-            ("T+4ulp", &x),
-            ("2^61", &num(1, 61)),
-            ("T_old-ulp", &num(0xfaf2329bd5c8356c, -2)),
-        ] {
-            for nu in [cap_nu.neg_ref(), num(1, 29), num(1, 40)] {
-                let t0 = Instant::now();
-                let v = xv.kelvin_bei_nu(&nu, 64, rm, &mut cc);
-                let dt = t0.elapsed();
-                if !refused(&v) {
-                    return Err(format!("bei_nu({}) x={xn} {rm:?}: {}", show(&nu), show(&v)));
-                }
-                if !test_time::within(dt, Duration::from_millis(200)) {
-                    return Err(format!(
-                        "bei_nu({}) x={xn} {rm:?}: refusal took {dt:?}",
-                        show(&nu)
-                    ));
-                }
-            }
-        }
+    }
+    // Review finding 1 (fix-check at fc4b7dc7): |nu| >= 2^29 is refused in [T_old, thr) and, below T_old, where the
+    // 10.61 path's Hankel expansion gives up (the cells next to it are served: g3_nu_band_values_against_golden).
+    // 34e05aa3 did not finish these in 60 s (fixpass sweep); the watchdog reports a case that runs into the I_nu
+    // series instead of failing on it.
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(nu_refusals());
+    });
+    match test_time::wait_row(&rx, Duration::from_secs(10)) {
+        Ok(r) => r?,
+        Err(w) => return Err(format!("|nu| refusals did not return: {w:?}")),
     }
     // Certain overflow (just below 2^62) is answered at any precision, also past the cap.
     let top = num(0xffff_ffff_ffff_fff0, -2);
@@ -1123,6 +1227,26 @@ fn g3_nu_cap_values_against_golden() -> Result<(), String> {
     let rows = golden(|id, _, _| id == "g3nucap")?;
     if rows.len() != 72 {
         return Err(format!("g3nucap rows {}", rows.len()));
+    }
+    let mut bad = Vec::new();
+    let n = check_gold(&rows, &MODES, &mut cc, &mut bad)?;
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} of {n} wrong:\n{}", bad.len(), bad.join("\n")))
+    }
+}
+
+/// Review finding 1 (fix-check at fc4b7dc7, red there: `NaN(PrecisionRetryExhausted)`): `|nu| >= 2^29` below `T_old`
+/// is served as at 34e05aa3 wherever the 10.61 path's Hankel expansion finishes. `nu` in {2^29, -2^29, 2^30, 2^31,
+/// 3 2^30} at 2^61 and one ulp below `T_old`, 3 2^30 + 1 at 2^61, and 2^32 one ulp below `T_old` (2^31 and 2^32 are
+/// the served side of the measured give-up point), `p = 64`, against mpmath, every mode.
+#[test]
+fn g3_nu_band_values_against_golden() -> Result<(), String> {
+    let mut cc = cc()?;
+    let rows = golden(|id, _, _| id == "g3nuband")?;
+    if rows.len() != 24 {
+        return Err(format!("g3nuband rows {}", rows.len()));
     }
     let mut bad = Vec::new();
     let n = check_gold(&rows, &MODES, &mut cc, &mut bad)?;

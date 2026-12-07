@@ -1518,9 +1518,12 @@ const KELVIN_LARGE_X_MAX_P: usize = 1 << 16;
 /// (C99 7.12.1) when the true value does.
 ///
 /// Refusals, all `NaN(PrecisionRetryExhausted)` and all quick:
-/// * `|ν| ≥ 2^29` (exponent field above 29), any `x` here and any `p`: this expansion's bound no longer holds, and
-///   the 10.61 path would fall back from the Hankel expansion (which diverges once `ν² ≳ x`) to the `I_ν` power
-///   series, about `x²/(4|ν|) ≥ 2^60` terms, i.e. no practical iteration bound (Spence decision, PR #58 fix pass).
+/// * `|ν| ≥ 2^29` (exponent field above 29), where this expansion's bound no longer holds: `[T_old, certain
+///   overflow)` at any `p`. Below `T_old` the 10.61 path serves it as before this branch existed, but only on its
+///   Hankel expansion ([`ExactComplex::bessel_j_nu_hankel`]): where that expansion gives up (its terms grow after
+///   the second one; `ν = 2^32` at `x = 2^61`), the 10.61 path's fallback, the `I_ν` power series, needs about
+///   `x/2 ≥ 2^60` terms (34e05aa3 did not finish it), and the answer is the refusal (PR #58 fix pass, review
+///   finding 1).
 /// * `p > 2^16`: `x ≤ T_old = √2 ln2 (2^62 − 1)` (the old shortcut point) goes back to the 10.61 path (`None`),
 ///   which served it before this branch existed (`|ν| < 2^29`, where its Hankel expansion converges);
 ///   `[T_old, certain overflow)` is refused.
@@ -1536,7 +1539,10 @@ fn kelvin_ber_bei_large_x(
         return None;
     }
     if nu.exponent().is_some_and(|e| e > 29) {
-        return Some(ExactNum::nan(Some(Error::PrecisionRetryExhausted)));
+        if kelvin_xi_past_exp_range(x, cc) {
+            return Some(ExactNum::nan(Some(Error::PrecisionRetryExhausted)));
+        }
+        return Some(kelvin_1061(x, nu, which, p, rm, cc, false));
     }
     if p > KELVIN_LARGE_X_MAX_P {
         // Below `T_old` the DLMF 10.61 path serves these, as before this branch existed.
@@ -1735,6 +1741,7 @@ fn kelvin_eval_1061(
     which: KelvinWhich,
     wp: usize,
     cc: &mut Consts,
+    i_series: bool,
 ) -> ExactNum {
     let xc = x.rounded_to(wp, RoundingMode::None);
     let nc = nu.rounded_to(wp, RoundingMode::None);
@@ -1742,7 +1749,11 @@ fn kelvin_eval_1061(
         KelvinWhich::Ber | KelvinWhich::Bei => {
             let z = kelvin_j_arg(&xc, wp, cc);
             let n = ExactComplex::from_real(nc, wp);
-            let j = z.bessel_j_nu(&n, wp, RoundingMode::None, cc);
+            let j = if i_series {
+                z.bessel_j_nu(&n, wp, RoundingMode::None, cc)
+            } else {
+                z.bessel_j_nu_hankel(&n, wp, RoundingMode::None, cc)
+            };
             let (j_re, j_im) = j.into_parts();
             if matches!(which, KelvinWhich::Ber) {
                 j_re
@@ -1794,6 +1805,20 @@ fn kelvin_positive(
     if let Some(v) = kelvin_small_x(x, nu, which, p, rm, cc) {
         return v;
     }
+    kelvin_1061(x, nu, which, p, rm, cc, true)
+}
+
+/// The 10.61 value in a Ziv loop; `i_series = false` keeps complex `J_ν` on its Hankel expansion (see
+/// [`ExactComplex::bessel_j_nu_hankel`]; `Ber` / `Bei` only).
+fn kelvin_1061(
+    x: &ExactNum,
+    nu: &ExactNum,
+    which: KelvinWhich,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+    i_series: bool,
+) -> ExactNum {
     let mut p_inc = WORD_BIT_SIZE;
     let Some(mut p_wrk) = p.checked_add(WORD_BIT_SIZE) else {
         return cat_nan();
@@ -1803,7 +1828,7 @@ fn kelvin_positive(
         let Some(p_x) = p_wrk.checked_add(WORD_BIT_SIZE.saturating_mul(2)) else {
             return ExactNum::nan(Some(Error::InvalidArgument));
         };
-        let mut v = kelvin_eval_1061(x, nu, which, p_x, cc);
+        let mut v = kelvin_eval_1061(x, nu, which, p_x, cc, i_series);
         if v.is_nan() {
             return v;
         }

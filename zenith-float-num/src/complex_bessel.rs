@@ -499,19 +499,52 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn bessel_j_nu(&self, nu: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        self.bessel_j_nu_k(nu, p, rm, cc, true)
+    }
+
+    /// [`Self::bessel_j_nu`] that never leaves the Hankel expansion (DLMF 10.17.3) for the `I_ν` power series: where
+    /// the expansion gives up ([`Self::hankel_pq`] is `None`) the answer is `NaN(PrecisionRetryExhausted)`, and
+    /// everywhere else it is [`Self::bessel_j_nu`] exactly. For callers whose `|z|` puts that series' peak term near
+    /// `k ≈ |z|/2` beyond any budget.
+    pub(crate) fn bessel_j_nu_hankel(
+        &self,
+        nu: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.bessel_j_nu_k(nu, p, rm, cc, false)
+    }
+
+    fn bessel_j_nu_k(
+        &self,
+        nu: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+        i_series: bool,
+    ) -> Self {
         let this = self.exact_copy();
         let nu_c = nu.exact_copy();
         let inputs = self.inexact_accumulated() || nu.inexact_accumulated();
-        Self::per_op(inputs, this.bessel_j_nu_word(&nu_c, p, rm, cc))
+        Self::per_op(inputs, this.bessel_j_nu_word(&nu_c, p, rm, cc, i_series))
     }
 
-    /// Implementation of [`Self::bessel_j_nu`] on operands without inexact history.
-    fn bessel_j_nu_word(&self, nu: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+    /// Implementation of [`Self::bessel_j_nu`] on operands without inexact history; `i_series = false` is
+    /// [`Self::bessel_j_nu_hankel`].
+    fn bessel_j_nu_word(
+        &self,
+        nu: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+        i_series: bool,
+    ) -> Self {
         if self.is_nan() || nu.is_nan() {
             return nan_pair(Error::InvalidArgument);
         }
         if let Some(z) = principal_neg_real_cut(self) {
-            return z.bessel_j_nu_word(nu, p, rm, cc);
+            return z.bessel_j_nu_word(nu, p, rm, cc, i_series);
         }
         // Exact z=0 values before any dest-sized allocation (incl. the dest-width
         // oddness test in the negative-integer reflection).
@@ -534,13 +567,15 @@ impl ExactComplex {
             let w = nu.re().precision().unwrap_or(dest).max(dest) + 64;
             let odd = !nu.re().ldexp_ref(-1, w, RoundingMode::None).is_int();
             let r = if odd { neg_rounding(rm) } else { rm };
-            let v = self.bessel_j_nu_word(&pos, dest, r, cc);
+            let v = self.bessel_j_nu_word(&pos, dest, r, cc, i_series);
             return if odd { neg_c(v) } else { v };
         }
         if real_negative_axis(self, nu) {
             return ziv_complex(dest, rm, |pw| self.bessel_neg_real_j(nu, pw, cc));
         }
-        ziv_complex(dest, rm, |pw| self.bessel_j_at(nu, pw, dest, cc))
+        ziv_complex(dest, rm, |pw| {
+            self.bessel_j_at_k(nu, pw, dest, cc, i_series)
+        })
     }
 
     /// \(Y_\nu(z)\). Cut on \((-\infty,0]\). At \(z=0\), integer \(Y_n(0)=-\infty\) (DLMF 10.4.1),
@@ -804,6 +839,19 @@ impl ExactComplex {
     }
 
     fn bessel_j_at(&self, nu: &Self, work_p: usize, dest_p: usize, cc: &mut Consts) -> Self {
+        self.bessel_j_at_k(nu, work_p, dest_p, cc, true)
+    }
+
+    /// [`Self::bessel_j_at`]; with `i_series = false`, `NaN(PrecisionRetryExhausted)` where the Hankel expansion gives
+    /// up instead of the `I_ν` series.
+    fn bessel_j_at_k(
+        &self,
+        nu: &Self,
+        work_p: usize,
+        dest_p: usize,
+        cc: &mut Consts,
+        i_series: bool,
+    ) -> Self {
         if self.re().is_zero() && self.im().is_zero() {
             return match integer_nu(nu, work_p) {
                 Some(0) => ExactComplex::one(work_p),
@@ -834,7 +882,8 @@ impl ExactComplex {
         };
         match hankel {
             Some(j) => j,
-            None => self.bessel_j_via_i(nu, work_p, dest_p, cc),
+            None if i_series => self.bessel_j_via_i(nu, work_p, dest_p, cc),
+            None => nan_pair(Error::PrecisionRetryExhausted),
         }
     }
 
