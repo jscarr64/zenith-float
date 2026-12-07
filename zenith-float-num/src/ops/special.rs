@@ -3112,7 +3112,8 @@ impl ExactNumNumber {
     }
 
     /// Complete elliptic \(K(m)\). Parameter \(m=k^2\). \(m=1\) is \(+\infty\);
-    /// \(m>1\) uses \(K(m)=m^{-1/2}K(1/m)\).
+    /// \(m>1\) is refused (`InvalidArgument`): the real function is not defined there, \(K(m)\) is complex
+    /// (audit c-ruling R5; use the complex `elliptic_k`).
     pub fn elliptic_k(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Result<Self, Error> {
         let p = round_p(p);
         Self::p_assertion(p)?;
@@ -3121,26 +3122,7 @@ impl ExactNumNumber {
             return Err(Error::ExponentOverflow(Sign::Pos));
         }
         if self.cmp(&one) > 0 {
-            if self.is_negative() {
-                return Err(Error::InvalidArgument);
-            }
-            let mut p_inc = WORD_BIT_SIZE;
-            let mut p_wrk = p.max(self.mantissa_max_bit_len()) + p_inc;
-            loop {
-                let p_x = p_wrk + WORD_BIT_SIZE * 2;
-                let inv = one.div(self, p_x, RoundingMode::None)?;
-                let k = inv.elliptic_k_at(p_x, cc)?;
-                let mut ret = k.div(
-                    &self.sqrt(p_x, RoundingMode::None)?,
-                    p_x,
-                    RoundingMode::None,
-                )?;
-                if ret.try_set_precision(p, rm, p_wrk)? {
-                    ret.set_inexact(ret.inexact() | self.inexact());
-                    return Ok(ret);
-                }
-                bump_prec_retry(&mut p_wrk, &mut p_inc, p)?;
-            }
+            return Err(Error::InvalidArgument);
         }
         if self.is_zero() {
             let mut hp = cc.pi_num(p, rm)?;
@@ -3232,7 +3214,8 @@ impl ExactNumNumber {
             return Err(Error::InvalidArgument);
         }
         if self.is_zero() {
-            return Self::new2(p, Sign::Pos, self.inexact() | m.inexact());
+            // F is odd in x: F(+-0|m) = +-0 (keeps arcsn = F odd, audit c-ruling R1).
+            return Self::new2(p, self.sign(), self.inexact() | m.inexact());
         }
         // F(x|0) = arcsin(x). One call rounds to (p, rm). asin at a wider
         // width with RoundingMode::None, then a second rounding, moves a
@@ -4143,8 +4126,20 @@ impl ExactNumNumber {
         if am > n {
             return Err(Error::InvalidArgument);
         }
-        if m != 0 && self.abs()?.cmp(&Self::from_word(1, p)?) > 0 {
+        let unit = if m == 0 { 0 } else { self.abs()?.cmp(&Self::from_word(1, p)?) };
+        if unit > 0 {
             return Err(Error::InvalidArgument);
+        }
+        if unit == 0 && m != 0 {
+            // (1 - x^2)^(|m|/2) = 0: an exact zero with the formula's sign (DLMF 14.6.1 / 14.9.3, audit c-ruling R6):
+            // P_n^m(1) ~ (-1)^m and P_n^m(-1) ~ (-1)^n for m > 0; m < 0 multiplies by (-1)^m (14.9.3 at x = +-1).
+            let base_odd = if self.is_negative() { n % 2 == 1 } else { am % 2 == 1 };
+            let negative = base_odd ^ (m < 0 && am % 2 == 1);
+            return Self::new2(
+                p,
+                if negative { Sign::Neg } else { Sign::Pos },
+                self.inexact(),
+            );
         }
         let extra = extra_bits_for_degree(n);
         let mut p_inc = WORD_BIT_SIZE;
@@ -9075,10 +9070,12 @@ mod tests {
 
         let k_half = half.elliptic_k(p, rm, &mut cc)?;
         let q = ExactNumNumber::from_word(1, p)?.div(&four, p, RoundingMode::None)?;
-        let k4 = four.elliptic_k(p, rm, &mut cc)?;
-        let kq = q.elliptic_k(p, rm, &mut cc)?;
-        let want4 = kq.div(&two, p, RoundingMode::None)?;
-        bits_agree(&k4, &want4, p, 40, "K(4)=K(1/4)/2")?;
+        // Audit c-ruling R5: the real K(m) is refused for m > 1 (it was K(4) = K(1/4)/2, the real part of the
+        // complex value).
+        assert!(matches!(
+            four.elliptic_k(p, rm, &mut cc),
+            Err(Error::InvalidArgument)
+        ));
         let g14 = q.gamma(p, rm, &mut cc)?;
         let want_k = g14.mul(&g14, p, RoundingMode::None)?.div(
             &four.mul(&pi.sqrt(p, RoundingMode::None)?, p, RoundingMode::None)?,

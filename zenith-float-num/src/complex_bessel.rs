@@ -9,6 +9,7 @@ use crate::complex_special::term_negligible;
 use crate::complex_special::two_c;
 use crate::complex_special::ziv_complex;
 use crate::defs::Exponent;
+use crate::defs::WORD_BIT_SIZE;
 use crate::Consts;
 use crate::Error;
 use crate::ExactComplex;
@@ -371,12 +372,19 @@ fn floor_parity_and_frac_vs_half(x: &ExactNum) -> Option<(bool, core::cmp::Order
 /// - Real \(\nu\): \(K_\nu(0)=+\infty\) (DLMF 10.30.2 / 10.30.3). For non-real
 ///   \(\nu\), \((z/2)^{-\nu}\) has no unique direction at exact \(z=0\), so NaN.
 /// - Real \(\operatorname{Re}\nu>0\): \(Y_\nu(0)=-\infty\) (DLMF 10.7.4).
-/// - Real half-odd-integer \(\nu=-1/2,-3/2,\ldots\): the connection
+/// - Real half-odd-integer \(\nu=-(k+1/2)\): the connection
 ///   \(Y_\nu=(J_\nu\cos\nu\pi-J_{-\nu})/\sin\nu\pi\) has \(\cos\nu\pi=0\),
-///   so \(Y_\nu(0)=0\) (e.g. \(Y_{-1/2}(z)=J_{1/2}(z)\sim\sqrt{2/(\pi z)}\sin z\)).
+///   so \(Y_\nu=(-1)^k J_{k+1/2}\to(-1)^k\,0\) (\(J_{k+1/2}(x)>0\) for small \(x>0\)).
+///
+/// Audit c-ruling R3 (Jeff 2026-12-06): the signed real limit \(x\to0^+\) on both zeros of `Re z`.
+/// - Negative integer \(\nu=-n\): \(Y_{-n}=(-1)^nY_n\) (DLMF 10.4.1), so \(+\infty\) for odd \(n\).
+/// - Other negative real \(\nu=-(k+f)\), \(0<f<1\), \(f\ne1/2\): \(Y_\nu\sim\cot(\nu\pi)(x/2)^\nu/\Gamma(1+\nu)\)
+///   (DLMF 10.4.7 with 10.7.3), sign \((f<1/2\,?-1:+1)(-1)^k\).
 fn bessel_yk_at_zero(nu: &ExactComplex, y: bool, z: &ExactComplex) -> ExactComplex {
     if nu.im().is_zero() && nu.re().is_int() {
-        return crate::complex::compact_inf(y, z.im().is_negative());
+        let odd_negative =
+            nu.re().is_negative() && !nu.re().rem(&ExactNum::from_u8(2, WORD_BIT_SIZE)).is_zero();
+        return crate::complex::compact_inf(y && !odd_negative, z.im().is_negative());
     }
     if !y && nu.im().is_zero() {
         return crate::complex::compact_inf(false, z.im().is_negative());
@@ -385,9 +393,27 @@ fn bessel_yk_at_zero(nu: &ExactComplex, y: bool, z: &ExactComplex) -> ExactCompl
         return crate::complex::compact_inf(true, z.im().is_negative());
     }
     if y && nu.im().is_zero() && is_half_odd_integer(nu.re()) {
-        return crate::complex::compact_complex_zero(false, z.im().is_negative());
+        // 2nu = -(2k+1): rem(2nu, 4) is -1 for even k and -3 for odd k.
+        let r = twice_rem_four(nu.re(), false);
+        return crate::complex::compact_complex_zero(matches!(r, Ok(-3)), z.im().is_negative());
+    }
+    if y && nu.im().is_zero() && nu.re().is_negative() && !nu.re().is_inf() {
+        // q = rem(floor(2nu), 4) in {-3, ..., 0}; floor(2nu) = -(2k + [f >= 1/2]) - 1, so q is 0 or -1 exactly
+        // when (f < 1/2) == (k even), the negative-limit orders.
+        if let Ok(q) = twice_rem_four(nu.re(), true) {
+            return crate::complex::compact_inf(q >= -1, z.im().is_negative());
+        }
     }
     nan_pair(Error::InvalidArgument)
+}
+
+/// `rem(2x, 4)` (of `floor(2x)` when `floor`) as an `i32`; exact at any size of `x`.
+fn twice_rem_four(x: &ExactNum, floor: bool) -> Result<i32, Error> {
+    let p = x.precision().unwrap_or(crate::DEFAULT_P);
+    let twice = x.ldexp_ref(1, p, RoundingMode::None);
+    let four = ExactNum::from_u8(4, WORD_BIT_SIZE);
+    let r = if floor { twice.floor_ref().rem(&four) } else { twice.rem(&four) };
+    r.to_i32(RoundingMode::ToZero)
 }
 
 /// Compact 0 at \(z=+\infty\pm 0i\) for finite \(\nu\): \(J_\nu,Y_\nu\to 0\)
