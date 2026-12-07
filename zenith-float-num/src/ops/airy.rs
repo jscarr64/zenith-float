@@ -6,6 +6,7 @@ use crate::common::util::reduction_width;
 use crate::common::util::round_p;
 use crate::defs::Error;
 use crate::defs::RoundingMode;
+use crate::defs::EXPONENT_MAX;
 use crate::defs::EXPONENT_MIN;
 use crate::num::ExactNumNumber;
 use crate::ops::consts::Consts;
@@ -141,13 +142,49 @@ impl ExactNumNumber {
         p: usize,
         rm: RoundingMode,
     ) -> Result<Option<Self>, Error> {
-        if !self.airy_zeta_past_exp_range()? {
-            return Ok(None);
-        }
         match which {
-            AiryWhich::Ai | AiryWhich::AiPrime => Ok(Some(airy_underflow_pos(p, rm)?)),
-            AiryWhich::Bi | AiryWhich::BiPrime => Err(Error::ExponentOverflow(Sign::Pos)),
+            // Ai(x) > 0 and Ai'(x) < 0 for x > 0 (DLMF 9.7.5, 9.7.6).
+            AiryWhich::Ai | AiryWhich::AiPrime => {
+                if !self.airy_ai_underflow_certain(p)? {
+                    return Ok(None);
+                }
+                Ok(Some(airy_underflow(
+                    matches!(which, AiryWhich::AiPrime),
+                    p,
+                    rm,
+                )?))
+            }
+            AiryWhich::Bi | AiryWhich::BiPrime => {
+                if !self.airy_zeta_past_exp_range()? {
+                    return Ok(None);
+                }
+                Err(Error::ExponentOverflow(Sign::Pos))
+            }
         }
+    }
+
+    /// True when `|Ai(x)|` and `|Ai'(x)|` are certainly below `min_positive(p)/2 = 2^(EXPONENT_MIN − p − 1)`
+    /// for `x > 0`. DLMF 9.7.5 / 9.7.6 with the remainder bound of 9.7(iv) give `|Ai(x)| ≤ e^{-ζ}` and
+    /// `|Ai'(x)| ≤ x^{1/4} e^{-ζ}`, `ζ = (2/3) x^{3/2}`. With `T = (EXPONENT_MAX + p + 17) ln 2`, `ζ > T` holds
+    /// exactly when `x > x_T = (3T/2)^{2/3} ≈ 2^42`, where `x^{1/4} < 2^16`; past `x_T` the bound only falls.
+    /// `x_T` is rounded up at every step, so `x > x_T` is a certificate and nothing overflows for any `x`.
+    fn airy_ai_underflow_certain(&self, p: usize) -> Result<bool, Error> {
+        let w = WORD_BIT_SIZE;
+        let up = RoundingMode::Up;
+        // ln 2 = 0.b17217f7d1cf79abc9e3..., rounded up to 64 bits.
+        let mut ln2_up = Self::from_word(0xb172_17f7_d1cf_79ac, w)?;
+        ln2_up.set_exponent(0);
+        let k = Word::try_from(p)
+            .ok()
+            .and_then(|q| q.checked_add(17))
+            .and_then(|q| q.checked_add(EXPONENT_MAX.unsigned_abs()))
+            .ok_or(Error::InvalidArgument)?;
+        let y = Self::from_word(k, w)?
+            .mul(&ln2_up, w, up)?
+            .mul(&Self::from_word(3, w)?, w, up)?
+            .div(&Self::from_word(2, w)?, w, up)?;
+        let x_t = y.mul(&y, w, up)?.cbrt(w, up)?;
+        Ok(signed_above(self.cmp(&x_t)))
     }
 
     /// True when ζ = (2/3) x^{3/2} exceeds 2^{63}, so e^{-ζ} is far below the
@@ -438,11 +475,15 @@ fn one_half_airy(p: usize) -> Result<ExactNumNumber, Error> {
     Ok(h)
 }
 
-/// IEEE underflow of a positive value far below half of `min_positive(p)`:
-/// +0 in every mode that rounds toward zero, `min_positive` in Up / FromZero.
-fn airy_underflow_pos(p: usize, rm: RoundingMode) -> Result<ExactNumNumber, Error> {
+/// `true` when a comparison result says "strictly greater".
+fn signed_above(c: crate::defs::SignedWord) -> bool {
+    c > 0
+}
+
+/// Certain underflow of the sign `neg`: the smallest positive value rounded on the subnormal grid in `rm`.
+fn airy_underflow(neg: bool, p: usize, rm: RoundingMode) -> Result<ExactNumNumber, Error> {
     let mut ret = ExactNumNumber::from_word(1, p)?;
-    ret.set_sign(Sign::Pos);
+    ret.set_sign(if neg { Sign::Neg } else { Sign::Pos });
     ret.set_exponent(EXPONENT_MIN);
     ret.subnormalize(2 * EXPONENT_MIN, rm);
     Ok(ret)
@@ -651,6 +692,13 @@ fn airy_pq_sums(
 mod tests {
     use super::*;
     use crate::defs::RoundingMode;
+
+    #[test]
+    fn signed_above_is_strict() {
+        assert!(signed_above(1));
+        assert!(!signed_above(0));
+        assert!(!signed_above(-1));
+    }
 
     fn bits_agree(
         a: &ExactNumNumber,

@@ -5402,11 +5402,17 @@ fn zf_kelvin_domain_inventory() -> Result<(), String> {
                 ber_pos.compare(&ber_neg) == Some(0),
                 "ber(-1)=ber(1) p={p} {rm:?}: {ber_neg} vs {ber_pos}"
             );
-            let ber1_pos = xpos.kelvin_ber_nu(&nu1, p, rm, &mut cc);
+            // Odd order: ber_1(-x, rm) = -ber_1(x, invert(rm)); Up and Down swap.
+            let rm2 = match rm {
+                RoundingMode::Up => RoundingMode::Down,
+                RoundingMode::Down => RoundingMode::Up,
+                other => other,
+            };
+            let ber1_pos = xpos.kelvin_ber_nu(&nu1, p, rm2, &mut cc);
             let ber1_neg = xneg.kelvin_ber_nu(&nu1, p, rm, &mut cc);
             assert!(
                 ber1_pos.neg_ref().compare(&ber1_neg) == Some(0),
-                "ber_1(-1)=-ber_1(1) p={p} {rm:?}: {ber1_neg} vs -{ber1_pos}"
+                "ber_1(-1, {rm:?})=-ber_1(1, {rm2:?}) p={p}: {ber1_neg} vs -{ber1_pos}"
             );
 
             let inf = INF_POS;
@@ -5439,10 +5445,39 @@ fn zf_kelvin_domain_inventory() -> Result<(), String> {
     Ok(())
 }
 
+/// Certain overflow of a signed value (C99 7.12.1): ±max_value(p) toward zero,
+/// otherwise ±Inf. Matches catalog_aws::overflow_signed (None and ToOdd give Inf).
+fn overflow_follows_mode(got: &ExactNum, neg: bool, p: usize, rm: RoundingMode, what: &str) {
+    let toward_zero = matches!(
+        (!neg, rm),
+        (_, RoundingMode::ToZero) | (true, RoundingMode::Down) | (false, RoundingMode::Up)
+    );
+    if toward_zero {
+        let mut want = ExactNum::max_value(p);
+        if neg {
+            want.set_sign(Sign::Neg);
+        }
+        assert!(
+            got.compare(&want) == Some(0),
+            "{what} p={p} {rm:?}: {got} want signed max_value"
+        );
+    } else if neg {
+        assert!(
+            got.is_inf() && got.is_negative(),
+            "{what} p={p} {rm:?}: {got} want -Inf"
+        );
+    } else {
+        assert!(
+            got.is_inf() && !got.is_negative(),
+            "{what} p={p} {rm:?}: {got} want +Inf"
+        );
+    }
+}
+
 /// In-domain Kelvin at x = 2^100 is past the exponent range (DLMF 10.67 leading
-/// term). ber/bei overflow with the sign of the leading trigonometric factor;
-/// ker/kei underflow with that sign. Today's single 10.61 evaluation returns
-/// NaN(InvalidArgument) for ber/bei and +0 for ker/kei.
+/// term). ber/bei overflow with the sign of the leading trigonometric factor
+/// (negative for ber and ber_{1/2}, positive for bei and bei_{1/2}) and follow
+/// C99 7.12.1 by mode; ker/kei underflow with that sign.
 #[test]
 fn zf_kelvin_in_domain_large_x_exp_range() -> Result<(), String> {
     let mut cc = Consts::new().must("Consts")?;
@@ -5466,27 +5501,15 @@ fn zf_kelvin_in_domain_large_x_exp_range() -> Result<(), String> {
     for p in [64usize, 128, 4096, 8192] {
         for rm in MODES {
             let ber = x.kelvin_ber(p, rm, &mut cc);
-            assert!(
-                ber.is_inf() && ber.is_negative(),
-                "ber(2^100) p={p} {rm:?}: {ber}"
-            );
+            overflow_follows_mode(&ber, true, p, rm, "ber(2^100)");
             let bei = x.kelvin_bei(p, rm, &mut cc);
-            assert!(
-                bei.is_inf() && bei.is_positive(),
-                "bei(2^100) p={p} {rm:?}: {bei}"
-            );
+            overflow_follows_mode(&bei, false, p, rm, "bei(2^100)");
             underflow_neg(&x.kelvin_ker(p, rm, &mut cc), p, rm, "ker(2^100)");
             underflow_neg(&x.kelvin_kei(p, rm, &mut cc), p, rm, "kei(2^100)");
             let ber_h = x.kelvin_ber_nu(&half, p, rm, &mut cc);
-            assert!(
-                ber_h.is_inf() && ber_h.is_negative(),
-                "ber_{{1/2}}(2^100) p={p} {rm:?}: {ber_h}"
-            );
+            overflow_follows_mode(&ber_h, true, p, rm, "ber_{1/2}(2^100)");
             let bei_h = x.kelvin_bei_nu(&half, p, rm, &mut cc);
-            assert!(
-                bei_h.is_inf() && bei_h.is_positive(),
-                "bei_{{1/2}}(2^100) p={p} {rm:?}: {bei_h}"
-            );
+            overflow_follows_mode(&bei_h, false, p, rm, "bei_{1/2}(2^100)");
             underflow_neg(
                 &x.kelvin_ker_nu(&half, p, rm, &mut cc),
                 p,

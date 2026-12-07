@@ -4,7 +4,7 @@
 //!
 //! Meijer \(G\), Fox \(H\), and Heun live in `heun_fox`.
 
-use crate::common::util::bump_prec_retry;
+use crate::common::util::{bump_prec_retry, invert_rm_for_sign};
 use crate::defs::{MAX_PRECISION, WORD_BIT_SIZE};
 use crate::heun_fox::MeijerParams;
 use crate::Consts;
@@ -1326,33 +1326,48 @@ fn kelvin_xi_past_exp_range(x: &ExactNum, cc: &mut Consts) -> bool {
     }
 }
 
+/// True when `|ber_nu(x)|` and `|bei_nu(x)|` certainly exceed `2^EXPONENT_MAX` once the DLMF 10.67 trig
+/// factor is certified above `2^-16` (`kelvin_asymp_trig_neg`): `e^{ξ}/√(2πx) · 2^-16 · (1 − O(1/x))` with
+/// `ξ = x/√2`, and `½ log₂(2πx) ≤ 32.83` for `x < 2^63`, so `ξ > (EXPONENT_MAX + 50) ln 2` suffices (larger `x`
+/// only grow `ξ` faster than the log). `x` is compared with an upper bound of `√2 · ln 2 · (2^62 + 49)`.
+fn kelvin_ber_bei_overflow_certain(x: &ExactNum, cc: &mut Consts) -> bool {
+    let wrk = 128;
+    let ln2 = cc.ln_2(wrk, RoundingMode::Up);
+    let sqrt2 = ExactNum::from_u8(2, wrk).sqrt(wrk, RoundingMode::Up);
+    let two62 = ExactNum::from_u8(1, wrk).ldexp(62, wrk, RoundingMode::None);
+    let emax50 = two62.add(&ExactNum::from_u8(49, wrk), wrk, RoundingMode::None);
+    let thresh = sqrt2
+        .mul(&ln2, wrk, RoundingMode::Up)
+        .mul(&emax50, wrk, RoundingMode::Up);
+    cmp_above(x.compare(&thresh))
+}
+
+/// `true` when a comparison result says "strictly greater".
+fn cmp_above(c: Option<crate::defs::SignedWord>) -> bool {
+    c.is_some_and(|o| o > 0)
+}
+
 /// Far-underflow of a signed value: signed `min_positive` when `rm` rounds
-/// away from zero, otherwise a signed zero.
+/// away from zero, otherwise a signed zero; inexact.
 fn kelvin_underflow(neg: bool, p: usize, rm: RoundingMode) -> ExactNum {
     let away = if neg {
         matches!(rm, RoundingMode::Down | RoundingMode::FromZero)
     } else {
         matches!(rm, RoundingMode::Up | RoundingMode::FromZero)
     };
-    if away {
-        let m = ExactNum::min_positive(p);
-        if neg {
-            m.neg()
-        } else {
-            m
-        }
+    let mut v = if away { ExactNum::min_positive(p) } else { ExactNum::new(p) };
+    v.set_inexact(true);
+    if neg {
+        v.neg()
     } else {
-        let z = ExactNum::new(p);
-        if neg {
-            z.neg()
-        } else {
-            z
-        }
+        v
     }
 }
 
-fn kelvin_overflow(neg: bool) -> ExactNum {
-    let mut v = signed_inf(neg);
+/// Certain overflow of a signed value (C99 7.12.1): `±max_value(p)`, inexact, when `rm` rounds toward zero;
+/// otherwise `±∞` (an infinity carries no inexact flag: `set_inexact` is a no-op on it).
+fn kelvin_overflow(neg: bool, p: usize, rm: RoundingMode) -> ExactNum {
+    let mut v = catalog_aws::overflow_signed(neg, p, rm);
     v.set_inexact(true);
     v
 }
@@ -1419,12 +1434,16 @@ fn kelvin_past_exp_range(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Option<ExactNum> {
-    if !kelvin_xi_past_exp_range(x, cc) {
+    let past = match which {
+        KelvinWhich::Ber | KelvinWhich::Bei => kelvin_ber_bei_overflow_certain(x, cc),
+        KelvinWhich::Ker | KelvinWhich::Kei => kelvin_xi_past_exp_range(x, cc),
+    };
+    if !past {
         return None;
     }
     match kelvin_asymp_trig_neg(x, nu, which, cc) {
         Some(neg) => Some(match which {
-            KelvinWhich::Ber | KelvinWhich::Bei => kelvin_overflow(neg),
+            KelvinWhich::Ber | KelvinWhich::Bei => kelvin_overflow(neg, p, rm),
             KelvinWhich::Ker | KelvinWhich::Kei => kelvin_underflow(neg, p, rm),
         }),
         None => match which {
@@ -1474,8 +1493,8 @@ fn kelvin_small_x(
                 .ldexp(-2, wp, RoundingMode::None);
             -q
         }
-        KelvinWhich::Ber => ExactNum::from_u8(1, wp),
-        KelvinWhich::Bei => ExactNum::new(wp),
+        KelvinWhich::Ber => return Some(kelvin_ber_tiny(p, rm)),
+        KelvinWhich::Bei => return kelvin_bei_tiny(x, e, p, rm),
     };
     if v.is_nan() {
         return None;
@@ -1484,12 +1503,245 @@ fn kelvin_small_x(
     Some(v)
 }
 
+/// Largest destination precision [`kelvin_ber_bei_large_x`] serves: past it the expansion needs about `p/60`
+/// terms at `p` bits each, and the answer is `NaN(PrecisionRetryExhausted)` rather than a guess.
+const KELVIN_LARGE_X_MAX_P: usize = 1 << 16;
+
+/// `ber_ν(x)` / `bei_ν(x)` for `2^61 ≤ x < 2^62` short of certain overflow, where `e^{x/√2}` leaves the
+/// exponent range and the 10.61 evaluation cannot be used. DLMF 10.67.1 / 10.17.1:
+/// `ber_ν x + i bei_ν x = e^{ξ}/√(2πx) Σ_k (−1)^k a_k(ν) x^{-k} e^{i(θ₀ − kπ/4)} + R`, `ξ = x/√2`,
+/// `θ₀ = ξ + (ν/2 − 1/8)π`, `a_k = a_{k−1} (4ν² − (2k−1)²)/(8k)`. The other Hankel part is `e^{-2ξ}` relative,
+/// below `2^-(2^61)`. For `|ν| < 2^29` (`4ν² < 2^60 ≤ 2^-4 · 8x`) each term is at most `2^-4` of the one before,
+/// and the remainder after `K` terms is at most `2χ(K) e^{|ν²−1/4|/x}` (`e^{1/8}` at most) times the first omitted
+/// term (DLMF 10.17(iii), `ph z = 3π/4`), below `2^11` times it for `K < 2^15`. The value is `M · 2^n` with
+/// `n = ⌊ξ/ln 2⌋` and `M = e^{ξ − n ln 2}/√(2πx) · S`; `M` is rounded by Ziv, then scaled, which overflows by `rm`
+/// (C99 7.12.1) when the true value does.
+///
+/// Refusals, all `NaN(PrecisionRetryExhausted)` and all quick:
+/// * `|ν| ≥ 2^29` (exponent field above 29), where this expansion's bound no longer holds: `[T_old, certain
+///   overflow)` at any `p`. Below `T_old` the 10.61 path serves it as before this branch existed, but only on its
+///   Hankel expansion ([`ExactComplex::bessel_j_nu_hankel`]): where that expansion gives up (its terms grow after
+///   the second one; `ν = 2^32` at `x = 2^61`), the 10.61 path's fallback, the `I_ν` power series, needs about
+///   `x/2 ≥ 2^60` terms (34e05aa3 did not finish it), and the answer is the refusal (PR #58 fix pass, review
+///   finding 1).
+/// * `p > 2^16`: `x ≤ T_old = √2 ln2 (2^62 − 1)` (the old shortcut point) goes back to the 10.61 path (`None`),
+///   which served it before this branch existed (`|ν| < 2^29`, where its Hankel expansion converges);
+///   `[T_old, certain overflow)` is refused.
+fn kelvin_ber_bei_large_x(
+    x: &ExactNum,
+    nu: &ExactNum,
+    which: KelvinWhich,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNum> {
+    if !matches!(which, KelvinWhich::Ber | KelvinWhich::Bei) || x.exponent() != Some(62) {
+        return None;
+    }
+    if nu.exponent().is_some_and(|e| e > 29) {
+        if kelvin_xi_past_exp_range(x, cc) {
+            return Some(ExactNum::nan(Some(Error::PrecisionRetryExhausted)));
+        }
+        return Some(kelvin_1061(x, nu, which, p, rm, cc, false));
+    }
+    if p > KELVIN_LARGE_X_MAX_P {
+        // Below `T_old` the DLMF 10.61 path serves these, as before this branch existed.
+        if !kelvin_xi_past_exp_range(x, cc) {
+            return None;
+        }
+        return Some(ExactNum::nan(Some(Error::PrecisionRetryExhausted)));
+    }
+    let w0 = 192;
+    let sqrt2 = ExactNum::from_u8(2, w0).sqrt(w0, RoundingMode::None);
+    let ln2 = cc.ln_2(w0, RoundingMode::None);
+    let n = ExactNum::div_ref(x, &sqrt2, w0, RoundingMode::None)
+        .div(&ln2, w0, RoundingMode::None)
+        .to_i64(RoundingMode::Down)
+        .ok()?;
+    let n_num = ExactNum::from_word(u64::try_from(n).ok()?, WORD_BIT_SIZE);
+    let m = ziv_round(p, rm, |wp| {
+        kelvin_large_x_eval(x, nu, which, &n_num, wp, cc)
+    });
+    if !finite(&m) {
+        return Some(m);
+    }
+    let mut v = m.ldexp(n, p, rm);
+    v.set_inexact(true);
+    Some(v)
+}
+
+/// The series stops once a term is below `2^(54−w)`: with the `2^11` remainder factor the tail is below
+/// `2^(65−w)`, the size of the trig error.
+fn kelvin_large_x_stop(w: i64) -> i64 {
+    54 - w
+}
+
+/// `u` is zero (a half-integer `ν` ends the series) or its exponent is below `stop`.
+fn kelvin_term_small(u: &ExactNum, stop: i64) -> bool {
+    u.is_zero() || u.exponent().is_some_and(|e| e < stop)
+}
+
+/// Correct bits of `M` at working width `w` when `S` has exponent `es`. The absolute error of `S` is below
+/// `2^(67−w)`: `θ₀` carries at most `2^(64−w)` (`x < 2^62`), so `cos θ₀` and `sin θ₀` are off by `2^(65−w)`
+/// each (with `|A| + |B| < 2`), the term products and sums add `4(K+8)² 2^-w ≤ 2^(65−w)`, and the tail is below
+/// `2^(65−w)`. `e^{ξ − n ln 2}` is off by `2^(66−w)` relative and the last three operations by `2^(4−w)`; so
+/// the relative error of `M` is below `2^(69−w−es)` (`es ≤ 1`), i.e. `w + es − 70` correct bits, less 2 for margin.
+fn kelvin_large_x_good(w: i64, es: i64) -> i64 {
+    w + es - 72
+}
+
+/// `M = e^{ξ − n ln 2}/√(2πx) · S` at `wp` bits and its correct bits (see [`kelvin_ber_bei_large_x`]).
+fn kelvin_large_x_eval(
+    x: &ExactNum,
+    nu: &ExactNum,
+    which: KelvinWhich,
+    n_num: &ExactNum,
+    wp: usize,
+    cc: &mut Consts,
+) -> Option<(ExactNum, i64)> {
+    let w = word_p(wp.checked_add(WORD_BIT_SIZE)?);
+    let wi = i64::try_from(w).ok()?;
+    let none = RoundingMode::None;
+    let sqrt2 = ExactNum::from_u8(2, w).sqrt(w, none);
+    let xi = ExactNum::div_ref(x, &sqrt2, w, none);
+    let ln2 = cc.ln_2(w, none);
+    let r = ExactNum::sub_ref(&xi, &ExactNum::mul_ref(n_num, &ln2, w, none), w, none);
+    let er = r.exp(w, none, cc);
+    let pi = cc.pi(w, none);
+    let theta0 = xi
+        .add(
+            &ExactNum::mul_ref(nu, &pi, w, none).ldexp(-1, w, none),
+            w,
+            none,
+        )
+        .sub(&pi.ldexp_ref(-3, w, none), w, none);
+    let c = theta0.cos(w, none, cc);
+    let s = theta0.sin(w, none, cc);
+    // A = A1 + h·Ah, B = B1 + h·Bh with h = 1/√2: the cos(kπ/4) and sin(kπ/4) weights of u_k = (−1)^k a_k x^-k.
+    let mut a1 = ExactNum::new(w);
+    let mut ah = ExactNum::new(w);
+    let mut b1 = ExactNum::new(w);
+    let mut bh = ExactNum::new(w);
+    let four_nu2 = ExactNum::mul_ref(nu, nu, w, none).ldexp(2, w, none);
+    let mut u = ExactNum::from_u8(1, w);
+    let stop = kelvin_large_x_stop(wi);
+    // Each term is below 2^-4 of the one before (|nu| < 2^29, x >= 2^61), so the series ends within `wi` terms;
+    // a run that does not is refused (`None`: the caller retries wider, then gives NaN) rather than looped on.
+    let mut converged = false;
+    for k in 0..u64::try_from(wi).ok()? {
+        match k % 8 {
+            0 => a1 = a1.add(&u, w, none),
+            1 => {
+                ah = ah.add(&u, w, none);
+                bh = bh.add(&u, w, none);
+            }
+            2 => b1 = b1.add(&u, w, none),
+            3 => {
+                ah = ah.sub(&u, w, none);
+                bh = bh.add(&u, w, none);
+            }
+            4 => a1 = a1.sub(&u, w, none),
+            5 => {
+                ah = ah.sub(&u, w, none);
+                bh = bh.sub(&u, w, none);
+            }
+            6 => b1 = b1.sub(&u, w, none),
+            _ => {
+                ah = ah.add(&u, w, none);
+                bh = bh.sub(&u, w, none);
+            }
+        }
+        let n = k + 1;
+        let odd = ExactNum::from_word(2 * n - 1, WORD_BIT_SIZE);
+        let num = ExactNum::sub_ref(&four_nu2, &ExactNum::mul_ref(&odd, &odd, w, none), w, none);
+        let den = ExactNum::mul_ref(&ExactNum::from_word(8 * n, WORD_BIT_SIZE), x, w, none);
+        u = ExactNum::mul_ref(&u, &num, w, none)
+            .div(&den, w, none)
+            .neg();
+        if kelvin_term_small(&u, stop) {
+            converged = true;
+            break;
+        }
+    }
+    if !converged {
+        return None;
+    }
+    let h = sqrt2.ldexp_ref(-1, w, none);
+    let a = a1.add(&ExactNum::mul_ref(&ah, &h, w, none), w, none);
+    let b = b1.add(&ExactNum::mul_ref(&bh, &h, w, none), w, none);
+    let sum = match which {
+        KelvinWhich::Ber => {
+            ExactNum::mul_ref(&a, &c, w, none).add(&ExactNum::mul_ref(&b, &s, w, none), w, none)
+        }
+        _ => ExactNum::mul_ref(&a, &s, w, none).sub(&ExactNum::mul_ref(&b, &c, w, none), w, none),
+    };
+    if sum.is_zero() {
+        return Some((sum, 0));
+    }
+    let good = kelvin_large_x_good(wi, sum.exponent()?);
+    let two_pi_x = ExactNum::mul_ref(&pi, x, w, none).ldexp(1, w, none);
+    let m = ExactNum::mul_ref(&sum, &er, w, none).div(&two_pi_x.sqrt(w, none), w, none);
+    Some((m, good))
+}
+
+/// `ber(x) = 1 − d` with `0 < d < x⁴/64 < 2^(-2p-128)` here (DLMF 10.65.1): `1 − tiny` rounded once.
+fn kelvin_ber_tiny(p: usize, rm: RoundingMode) -> ExactNum {
+    match crate::num::ExactNumNumber::from_i8(1, WORD_BIT_SIZE)
+        .and_then(|b| crate::num::ExactNumNumber::round_offset(&b, crate::Sign::Neg, p, rm))
+    {
+        Ok(v) => ExactNum::from(v),
+        Err(err) => ExactNum::nan(Some(err)),
+    }
+}
+
+/// `bei(x) = x²/4 · (1 − ε)` with `0 < ε ≤ x⁴/576` (DLMF 10.65.1) for `0 < x < 2^e`.
+///
+/// With `xs = x·2^-e ∈ [1/2, 1)` of `w` stored bits, `us = xs²` and every rounding boundary of `us·2^(2e−2)`
+/// (normal or subnormal, at `p` bits) are multiples of `2^-g`, `g = max(2w, p + 2)`, so the distance from `us`
+/// to a boundary is 0 or at least `2^-g`. When `ε < 2^(4e−9) ≤ 2^-g` ([`kelvin_bei_proxy_ok`]), any offset in
+/// `(0, 2^-g)` rounds the same: `us − 2^-(g+8)` is scaled back and rounded once. `ldexp` rounds into the subnormal
+/// band and past it (underflow by `rm`). A wider `x` returns `None` (the Ziv path decides). `None` is answered
+/// toward zero at the storage width `word_p(p)`. The result is never exact (`ε > 0`), so it is always inexact.
+fn kelvin_bei_tiny(x: &ExactNum, e: i64, p: usize, rm: RoundingMode) -> Option<ExactNum> {
+    let (p, rm) = if rm == RoundingMode::None {
+        (word_p(p), RoundingMode::ToZero)
+    } else {
+        (p, rm)
+    };
+    let top = e.checked_mul(2)?.checked_sub(2)?;
+    let w = x.mantissa_max_bit_len()?;
+    let g = w.checked_mul(2)?.max(p.checked_add(2)?);
+    if !kelvin_bei_proxy_ok(e, g) {
+        return None;
+    }
+    let xs = x.ldexp_ref(-e, w, RoundingMode::None);
+    let us = ExactNum::mul_ref(&xs, &xs, word_p(w.checked_mul(2)?), RoundingMode::None);
+    let off = ExactNum::from_u8(1, WORD_BIT_SIZE).ldexp(
+        -i64::try_from(g.checked_add(8)?).ok()?,
+        WORD_BIT_SIZE,
+        RoundingMode::None,
+    );
+    let zs = us.sub(&off, word_p(g.checked_add(72)?), RoundingMode::None);
+    let mut v = zs.ldexp(top, p, rm);
+    if v.is_nan() {
+        return None;
+    }
+    v.set_inexact(true);
+    Some(v)
+}
+
+/// The proxy argument of [`kelvin_bei_tiny`] holds: `2^(4e−9) ≤ 2^-g`.
+fn kelvin_bei_proxy_ok(e: i64, g: usize) -> bool {
+    i128::try_from(g).is_ok_and(|gi| 4 * i128::from(e) + gi <= 9)
+}
+
 fn kelvin_eval_1061(
     x: &ExactNum,
     nu: &ExactNum,
     which: KelvinWhich,
     wp: usize,
     cc: &mut Consts,
+    i_series: bool,
 ) -> ExactNum {
     let xc = x.rounded_to(wp, RoundingMode::None);
     let nc = nu.rounded_to(wp, RoundingMode::None);
@@ -1497,7 +1749,11 @@ fn kelvin_eval_1061(
         KelvinWhich::Ber | KelvinWhich::Bei => {
             let z = kelvin_j_arg(&xc, wp, cc);
             let n = ExactComplex::from_real(nc, wp);
-            let j = z.bessel_j_nu(&n, wp, RoundingMode::None, cc);
+            let j = if i_series {
+                z.bessel_j_nu(&n, wp, RoundingMode::None, cc)
+            } else {
+                z.bessel_j_nu_hankel(&n, wp, RoundingMode::None, cc)
+            };
             let (j_re, j_im) = j.into_parts();
             if matches!(which, KelvinWhich::Ber) {
                 j_re
@@ -1543,9 +1799,26 @@ fn kelvin_positive(
     if let Some(v) = kelvin_past_exp_range(x, nu, which, p, rm, cc) {
         return v;
     }
+    if let Some(v) = kelvin_ber_bei_large_x(x, nu, which, p, rm, cc) {
+        return v;
+    }
     if let Some(v) = kelvin_small_x(x, nu, which, p, rm, cc) {
         return v;
     }
+    kelvin_1061(x, nu, which, p, rm, cc, true)
+}
+
+/// The 10.61 value in a Ziv loop; `i_series = false` keeps complex `J_ν` on its Hankel expansion (see
+/// [`ExactComplex::bessel_j_nu_hankel`]; `Ber` / `Bei` only).
+fn kelvin_1061(
+    x: &ExactNum,
+    nu: &ExactNum,
+    which: KelvinWhich,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+    i_series: bool,
+) -> ExactNum {
     let mut p_inc = WORD_BIT_SIZE;
     let Some(mut p_wrk) = p.checked_add(WORD_BIT_SIZE) else {
         return cat_nan();
@@ -1555,7 +1828,7 @@ fn kelvin_positive(
         let Some(p_x) = p_wrk.checked_add(WORD_BIT_SIZE.saturating_mul(2)) else {
             return ExactNum::nan(Some(Error::InvalidArgument));
         };
-        let mut v = kelvin_eval_1061(x, nu, which, p_x, cc);
+        let mut v = kelvin_eval_1061(x, nu, which, p_x, cc, i_series);
         if v.is_nan() {
             return v;
         }
@@ -1729,11 +2002,11 @@ impl ExactNum {
         } else {
             (self, false)
         };
-        let y = kelvin_positive(arg, nu, KelvinWhich::Ber, p, rm, cc);
+        // f(-x) = -f(x) for odd nu: round f(x) in the mirrored mode (Up <-> Down), then negate.
         if flip {
-            y.neg()
+            kelvin_positive(arg, nu, KelvinWhich::Ber, p, invert_rm_for_sign(rm), cc).neg()
         } else {
-            y
+            kelvin_positive(arg, nu, KelvinWhich::Ber, p, rm, cc)
         }
     }
 
@@ -1773,11 +2046,11 @@ impl ExactNum {
         } else {
             (self, false)
         };
-        let y = kelvin_positive(arg, nu, KelvinWhich::Bei, p, rm, cc);
+        // f(-x) = -f(x) for odd nu: round f(x) in the mirrored mode (Up <-> Down), then negate.
         if flip {
-            y.neg()
+            kelvin_positive(arg, nu, KelvinWhich::Bei, p, invert_rm_for_sign(rm), cc).neg()
         } else {
-            y
+            kelvin_positive(arg, nu, KelvinWhich::Bei, p, rm, cc)
         }
     }
 
@@ -2769,6 +3042,30 @@ fn barnes_ln_g_plus1(z: &ExactNum, p: usize, cc: &mut Consts) -> ExactNum {
 mod tests {
     use super::*;
     use crate::test_must::Must;
+
+    #[test]
+    fn kelvin_g1g5_helper_boundaries() {
+        // cmp_above: strictly greater only.
+        assert!(cmp_above(Some(1)));
+        assert!(!cmp_above(Some(0)));
+        assert!(!cmp_above(Some(-1)));
+        assert!(!cmp_above(None));
+        // kelvin_bei_proxy_ok: 4e + g <= 9.
+        assert!(kelvin_bei_proxy_ok(-10, 49));
+        assert!(!kelvin_bei_proxy_ok(-10, 50));
+        assert!(kelvin_bei_proxy_ok(-1000, 3000));
+        assert!(!kelvin_bei_proxy_ok(-1, 64));
+        // stop and correct bits of the large-x expansion (documented bounds).
+        assert_eq!(kelvin_large_x_stop(256), -202);
+        assert_eq!(kelvin_large_x_good(1000, 1), 929);
+        assert_eq!(kelvin_large_x_good(1000, -60), 868);
+        // kelvin_term_small: zero, exponent below stop, exponent at stop.
+        let z = ExactNum::new(64);
+        assert!(kelvin_term_small(&z, -100));
+        let t = ExactNum::from_u8(1, 64).ldexp(-101, 64, RoundingMode::None); // exponent -100
+        assert!(!kelvin_term_small(&t, -100));
+        assert!(kelvin_term_small(&t, -99));
+    }
 
     fn near(a: &ExactNum, b: &ExactNum, p: usize) -> bool {
         let d = ExactNum::sub_ref(a, b, p, RoundingMode::None).abs();
