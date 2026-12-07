@@ -1364,8 +1364,8 @@ fn kelvin_underflow(neg: bool, p: usize, rm: RoundingMode) -> ExactNum {
     }
 }
 
-/// Certain overflow of a signed value (C99 7.12.1): `±max_value(p)` when `rm` rounds toward zero,
-/// otherwise `±∞`; inexact.
+/// Certain overflow of a signed value (C99 7.12.1): `±max_value(p)`, inexact, when `rm` rounds toward zero;
+/// otherwise `±∞` (an infinity carries no inexact flag: `set_inexact` is a no-op on it).
 fn kelvin_overflow(neg: bool, p: usize, rm: RoundingMode) -> ExactNum {
     let mut v = catalog_aws::overflow_signed(neg, p, rm);
     v.set_inexact(true);
@@ -1511,12 +1511,19 @@ const KELVIN_LARGE_X_MAX_P: usize = 1 << 16;
 /// exponent range and the 10.61 evaluation cannot be used. DLMF 10.67.1 / 10.17.1:
 /// `ber_ν x + i bei_ν x = e^{ξ}/√(2πx) Σ_k (−1)^k a_k(ν) x^{-k} e^{i(θ₀ − kπ/4)} + R`, `ξ = x/√2`,
 /// `θ₀ = ξ + (ν/2 − 1/8)π`, `a_k = a_{k−1} (4ν² − (2k−1)²)/(8k)`. The other Hankel part is `e^{-2ξ}` relative,
-/// below `2^-(2^61)`. For `|ν| < 2^28` each term is at most `2^-3` of the one before, and the remainder after `K`
-/// terms is at most `2χ(K) e^{|ν²−1/4|/x}` times the first omitted term (DLMF 10.17(iii), `ph z = 3π/4`), below
-/// `2^11` times it for `K < 2^15`. The value is `M · 2^n` with `n = ⌊ξ/ln 2⌋` and
-/// `M = e^{ξ − n ln 2}/√(2πx) · S`; `M` is rounded by Ziv, then scaled, which overflows by `rm` (C99 7.12.1)
-/// when the true value does. `|ν| ≥ 2^28` (exponent field above 28) and `p > 2^16` are refused with
-/// `NaN(PrecisionRetryExhausted)`.
+/// below `2^-(2^61)`. For `|ν| < 2^29` (`4ν² < 2^60 ≤ 2^-4 · 8x`) each term is at most `2^-4` of the one before,
+/// and the remainder after `K` terms is at most `2χ(K) e^{|ν²−1/4|/x}` (`e^{1/8}` at most) times the first omitted
+/// term (DLMF 10.17(iii), `ph z = 3π/4`), below `2^11` times it for `K < 2^15`. The value is `M · 2^n` with
+/// `n = ⌊ξ/ln 2⌋` and `M = e^{ξ − n ln 2}/√(2πx) · S`; `M` is rounded by Ziv, then scaled, which overflows by `rm`
+/// (C99 7.12.1) when the true value does.
+///
+/// Refusals, all `NaN(PrecisionRetryExhausted)` and all quick:
+/// * `|ν| ≥ 2^29` (exponent field above 29), any `x` here and any `p`: this expansion's bound no longer holds, and
+///   the 10.61 path would fall back from the Hankel expansion (which diverges once `ν² ≳ x`) to the `I_ν` power
+///   series, about `x²/(4|ν|) ≥ 2^60` terms, i.e. no practical iteration bound (Spence decision, PR #58 fix pass).
+/// * `p > 2^16`: `x ≤ T_old = √2 ln2 (2^62 − 1)` (the old shortcut point) goes back to the 10.61 path (`None`),
+///   which served it before this branch existed (`|ν| < 2^29`, where its Hankel expansion converges);
+///   `[T_old, certain overflow)` is refused.
 fn kelvin_ber_bei_large_x(
     x: &ExactNum,
     nu: &ExactNum,
@@ -1528,7 +1535,14 @@ fn kelvin_ber_bei_large_x(
     if !matches!(which, KelvinWhich::Ber | KelvinWhich::Bei) || x.exponent() != Some(62) {
         return None;
     }
-    if p > KELVIN_LARGE_X_MAX_P || nu.exponent().is_some_and(|e| e > 28) {
+    if nu.exponent().is_some_and(|e| e > 29) {
+        return Some(ExactNum::nan(Some(Error::PrecisionRetryExhausted)));
+    }
+    if p > KELVIN_LARGE_X_MAX_P {
+        // Below `T_old` the DLMF 10.61 path serves these, as before this branch existed.
+        if !kelvin_xi_past_exp_range(x, cc) {
+            return None;
+        }
         return Some(ExactNum::nan(Some(Error::PrecisionRetryExhausted)));
     }
     let w0 = 192;
@@ -1605,7 +1619,7 @@ fn kelvin_large_x_eval(
     let four_nu2 = ExactNum::mul_ref(nu, nu, w, none).ldexp(2, w, none);
     let mut u = ExactNum::from_u8(1, w);
     let stop = kelvin_large_x_stop(wi);
-    // Each term is below 2^-3 of the one before (|nu| < 2^28, x >= 2^61), so the series ends within `wi` terms;
+    // Each term is below 2^-4 of the one before (|nu| < 2^29, x >= 2^61), so the series ends within `wi` terms;
     // a run that does not is refused (`None`: the caller retries wider, then gives NaN) rather than looped on.
     let mut converged = false;
     for k in 0..u64::try_from(wi).ok()? {
@@ -1680,8 +1694,14 @@ fn kelvin_ber_tiny(p: usize, rm: RoundingMode) -> ExactNum {
 /// (normal or subnormal, at `p` bits) are multiples of `2^-g`, `g = max(2w, p + 2)`, so the distance from `us`
 /// to a boundary is 0 or at least `2^-g`. When `ε < 2^(4e−9) ≤ 2^-g` ([`kelvin_bei_proxy_ok`]), any offset in
 /// `(0, 2^-g)` rounds the same: `us − 2^-(g+8)` is scaled back and rounded once. `ldexp` rounds into the subnormal
-/// band and past it (underflow by `rm`). A wider `x` returns `None` (the Ziv path decides).
+/// band and past it (underflow by `rm`). A wider `x` returns `None` (the Ziv path decides). `None` is answered
+/// toward zero at the storage width `word_p(p)`. The result is never exact (`ε > 0`), so it is always inexact.
 fn kelvin_bei_tiny(x: &ExactNum, e: i64, p: usize, rm: RoundingMode) -> Option<ExactNum> {
+    let (p, rm) = if rm == RoundingMode::None {
+        (word_p(p), RoundingMode::ToZero)
+    } else {
+        (p, rm)
+    };
     let top = e.checked_mul(2)?.checked_sub(2)?;
     let w = x.mantissa_max_bit_len()?;
     let g = w.checked_mul(2)?.max(p.checked_add(2)?);
@@ -1696,10 +1716,11 @@ fn kelvin_bei_tiny(x: &ExactNum, e: i64, p: usize, rm: RoundingMode) -> Option<E
         RoundingMode::None,
     );
     let zs = us.sub(&off, word_p(g.checked_add(72)?), RoundingMode::None);
-    let v = zs.ldexp(top, p, rm);
+    let mut v = zs.ldexp(top, p, rm);
     if v.is_nan() {
         return None;
     }
+    v.set_inexact(true);
     Some(v)
 }
 

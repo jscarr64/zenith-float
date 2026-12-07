@@ -145,9 +145,8 @@ fn pow_inf_and_signed_zero_powers_match_mpfr() -> Res {
 /// A NaN operand gives NaN where no constant case applies: `pow(2, NaN)`, `pow(NaN, 1)`, `powi(NaN, 2)`,
 /// `powsi(NaN, 2)`. The constant cases are 1, not NaN: `pow(1, y) = 1` for any y including NaN (C99 F.9.4.4,
 /// MPFR `mpfr_pow`), and `pow(x, +-0) = 1` for any x including NaN. `pow` returns 1 for those three (G5, checked
-/// here against MPFR itself). `powi(NaN, 0)` and `powsi(NaN, 0)` are the same constant case (P20 POW-01, F-12) but
-/// still return NaN: known-wrong, not part of G5, so they are held, not asserted either way, until ZF-M27
-/// (M27-F12) fixes them red-first.
+/// here against MPFR itself). `powi(NaN, 0)` and `powsi(NaN, 0)` are the same constant case (P20 POW-01, F-12,
+/// IEEE 754-2019 pown) and return 1 as well (PR #58 review finding 3), checked against `mpfr_pow_ui` / `mpfr_pow_si`.
 #[test]
 fn pow_with_a_nan_operand_is_nan() -> Res {
     let mut cc = Consts::new()?;
@@ -157,6 +156,27 @@ fn pow_with_a_nan_operand_is_nan() -> Res {
     assert!(NAN.pow(&one, P, RM, &mut cc).is_nan(), "pow(NaN, 1)");
     assert!(NAN.powi(2, P, RM).is_nan(), "powi(NaN, 2)");
     assert!(NAN.powsi(2, P, RM).is_nan(), "powsi(NaN, 2)");
+    let f_nan0 = Float::with_val(P as u32, Special::Nan);
+    // rug's Pow<u32> / Pow<i32> on a Float are mpfr_pow_ui / mpfr_pow_si.
+    assert_eq!(
+        Float::with_val(P as u32, (&f_nan0).pow(0u32)),
+        1,
+        "mpfr_pow_ui(NaN, 0)"
+    );
+    assert_eq!(
+        Float::with_val(P as u32, (&f_nan0).pow(0i32)),
+        1,
+        "mpfr_pow_si(NaN, 0)"
+    );
+    let one_p = ExactNum::from_word(1, P);
+    assert!(
+        NAN.powi(0, P, RM).compare(&one_p) == Some(0) && !NAN.powi(0, P, RM).inexact(),
+        "powi(NaN, 0)"
+    );
+    assert!(
+        NAN.powsi(0, P, RM).compare(&one_p) == Some(0) && !NAN.powsi(0, P, RM).inexact(),
+        "powsi(NaN, 0)"
+    );
     let (f_nan, f_one) = (
         Float::with_val(P as u32, Special::Nan),
         Float::with_val(P as u32, 1),

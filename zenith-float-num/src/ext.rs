@@ -1034,7 +1034,7 @@ impl ExactNum {
 
     /// Compute the power of `self` to the integer `n` with precision `p`. The result is rounded using the rounding mode `rm`.
     /// Precision is rounded upwards to the word size.
-    /// The function returns NaN if the precision `p` is incorrect.
+    /// The function returns NaN if the precision `p` is incorrect. `x^0` is exactly 1 for every `x`, NaN included.
     ///
     /// Accuracy: correctly-rounded
     pub fn powi(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
@@ -1059,6 +1059,8 @@ impl ExactNum {
                     INF_POS
                 }
             }
+            // pown(x, 0) = 1 for every x, NaN included (IEEE 754-2019 9.2.1, C99 F.9.4.4), as in `pow`.
+            Flavor::NaN(_) if n == 0 => Self::from_word(1, p),
             Flavor::NaN(err) => Self::nan(*err),
         }
     }
@@ -1067,6 +1069,8 @@ impl ExactNum {
     /// Precision is rounded upwards to the word size.
     /// Negative `n` is a reciprocal of the corresponding positive power.
     /// The function returns NaN if the precision `p` is incorrect, or Inf if `self` is zero and `n` is negative.
+    /// `x^0` is exactly 1 for every `x`, NaN included. At `x = +-0` and `x = +-Inf` an odd `n` keeps the sign of `x`
+    /// and an even `n` gives `+` (IEEE 754-2019 9.2.1 `pown`): `(-Inf)^(-1) = -0`, `(-0)^(-1) = -Inf`.
     ///
     /// Accuracy: correctly-rounded
     pub fn powsi(&self, n: i64, p: usize, rm: RoundingMode) -> Self {
@@ -1088,17 +1092,25 @@ impl ExactNum {
                 rm,
             ),
             Flavor::Inf(s1) => {
-                if n == 0 {
+                // An odd n keeps the sign of the base (IEEE 754-2019 9.2.1 pown).
+                let neg = s1.is_negative() && (n & 1 == 1);
+                match n.cmp(&0) {
                     // from_u8 rejects p < 8; from_word is valid at any p >= MIN_PRECISION.
-                    Self::from_word(1, p)
-                } else if n < 0 {
-                    Self::new(p)
-                } else if s1.is_negative() && (n & 1 == 1) {
-                    INF_NEG
-                } else {
-                    INF_POS
+                    core::cmp::Ordering::Equal => Self::from_word(1, p),
+                    // (+-inf)^(negative n) is a zero, negative only for -inf to an odd n.
+                    core::cmp::Ordering::Less => {
+                        let mut z = Self::new(p);
+                        if neg {
+                            z.set_sign(Sign::Neg);
+                        }
+                        z
+                    }
+                    core::cmp::Ordering::Greater if neg => INF_NEG,
+                    core::cmp::Ordering::Greater => INF_POS,
                 }
             }
+            // pown(x, 0) = 1 for every x, NaN included (IEEE 754-2019 9.2.1, C99 F.9.4.4), as in `pow`.
+            Flavor::NaN(_) if n == 0 => Self::from_word(1, p),
             Flavor::NaN(err) => Self::nan(*err),
         }
     }
@@ -5982,7 +5994,9 @@ mod tests {
         assert!(NAN.pow(&NAN, rand_p(), rm, &mut cc).is_nan());
 
         assert!(NAN.powi(2, rand_p(), rm).is_nan());
-        // M27-F12 (held): powi(NaN, 0) is ruled 1 (F-12 widened); the library gives NaN today, so it is not asserted.
+        // F-12 widened (PR #58 review finding 3): powi(NaN, 0) and powsi(NaN, 0) are 1, exact.
+        assert!(NAN.powi(0, rand_p(), rm).compare(&ONE) == Some(0));
+        assert!(NAN.powsi(0, rand_p(), rm).compare(&ONE) == Some(0));
         assert!(INF_POS.powi(2, rand_p(), rm).is_inf_pos());
         assert!(INF_POS.powi(3, rand_p(), rm).is_inf_pos());
         assert!(INF_NEG.powi(4, rand_p(), rm).is_inf_pos());
@@ -8363,8 +8377,8 @@ mod grid_digest_tests {
                     }
                     for n in [0usize, 1, 2, 3, 7, 12] {
                         let r = operand(i).powi(n, p, rm);
-                        // F-12 widened (ZF-M27): powi(x, 0) = x^0 = 1 for any x, including NaN (POW-01; the
-                        // Inf and 0 arms already give 1). Today powi(NaN, 0) is NaN, known-wrong, so it is held.
+                        // F-12 widened (ZF-M27): powi(x, 0) = x^0 = 1 for any x, including NaN (POW-01). PR #58
+                        // review finding 3 makes this hold, so f12 is now false for powi too.
                         let f12 = operand(i).is_nan() && n == 0 && r.is_nan();
                         dd_held(
                             &mut *hh,
@@ -8388,17 +8402,17 @@ mod grid_digest_tests {
         assert_eq!(count, 13 * 3 * RMS.len() * 13);
         // F-12 (POW-01, ZF-M27): pow(NaN, +0) and powi(NaN, 0) for both NaN operands, p in {53, 128, 200}, all
         // seven modes, were NaN where the ruled value is 1, and were not hashed.
-        // G5: pow(NaN, +-0) is now 1, so those cells are hashed. powi(NaN, 0) is still NaN (not fixed
-        // in this PR) and stays held: 2 NaN operands x 3 p x (every mode but ToOdd in h, ToOdd in h_odd) = 36
-        // in h and 6 in h_odd.
-        assert_eq!(held_f12, 36);
-        assert_eq!(held_f12_odd, 6);
+        // G5: pow(NaN, +-0) is now 1, and (PR #58 review finding 3) powi(NaN, 0) is 1 too, so no cell is held.
+        assert_eq!(held_f12, 0);
+        assert_eq!(held_f12_odd, 0);
         println!("exp pow grid digest = {}", h.finish());
         println!("exp_pow_grid_digest ToOdd digest = {}", h_odd.finish());
-        // Re-pinned after G5: was 5_999_117_382_857_039_356, with the 6 ToOdd pow(NaN, +-0)=1 cells still held.
-        assert_eq!(h_odd.finish(), 7_296_177_400_984_833_165);
-        // Re-pinned after G5: was 6_643_330_963_557_222_099, with the 36 pow(NaN, +-0)=1 cells still held.
-        assert_eq!(h.finish(), 14_818_554_710_316_693_782);
+        // Re-pinned after G5: was 5_999_117_382_857_039_356, with the 6 ToOdd pow(NaN, +-0)=1 cells still held;
+        // then 7_296_177_400_984_833_165 with the 6 ToOdd powi(NaN, 0)=1 cells held (PR #58 review finding 3).
+        assert_eq!(h_odd.finish(), 4_484_934_862_017_359_161);
+        // Re-pinned after G5: was 6_643_330_963_557_222_099, with the 36 pow(NaN, +-0)=1 cells still held;
+        // then 14_818_554_710_316_693_782 with the 36 powi(NaN, 0)=1 cells held (PR #58 review finding 3).
+        assert_eq!(h.finish(), 8_327_612_704_695_740_037);
         Ok(())
     }
 

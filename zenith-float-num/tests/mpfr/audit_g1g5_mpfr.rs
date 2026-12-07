@@ -1,20 +1,27 @@
 //! Audit WRONG groups G1-G5 (main 6ce6c1ea) and EXTRA-1..3 against MPFR in the zenith range (shifted frame,
-//! [`crate::mpfr::shifted`]), every rounding mode but `None`. `None` has no MPFR counterpart for these functions;
-//! its fixed results (specials, overflow, underflow) are pinned in `tests/audit_g1g5.rs`.
+//! [`crate::mpfr::shifted`]), every rounding mode. `RoundingMode::None` has no MPFR rounding mode; its reference is
+//! MPFR toward zero at the storage width `rp(p, 64)` (the team's strict None oracle: `ref_sum` / `round_scaled` map
+//! `None` there), except in the `pow` tests, where `None` is pinned in `tests/audit_g1g5.rs` (exact 1).
 //!
-//! * G1 / G2 / G3 (EXTRA-1, EXTRA-2): Kelvin functions and `Ai'` are not in MPFR. `tests/contract/gen_g1g5_golden.py`
-//!   (mpmath, two working precisions, guard check) writes each value as its round-to-odd image at `q = p + 100` bits
-//!   (or as `far` with its sign when it is certainly past the zenith range). MPFR rounds that image to `p` bits in
-//!   the zenith range here (`ref_sum` of one term, or `round_scaled`'s stand-in); a q-bit round-to-odd value rounds
-//!   like the true value for every `p <= q - 2` in every mode.
+//! Reference values: `tests/contract/g1g5_golden.tsv`, written by `tests/contract/gen_g1g5_golden.py` with the pinned
+//! oracle env `~/team-env/oracle-2026-10-30` (Python 3.12.14, mpmath 1.3.0, gmpy2 2.3.2), run under poprun (see the
+//! script's docstring; never a bare `python3`). MPFR is the system MPFR that `rug` links (`gmp-mpfr-sys`).
+//!
+//! * G1 / G2 / G3 (EXTRA-1, EXTRA-2): Kelvin functions and `Ai'` are not in MPFR. The generator (mpmath, two working
+//!   precisions, guard check) writes each value as its round-to-odd image at `q = p + 100` bits (or as `far` with its
+//!   sign when it is certainly past the zenith range). MPFR rounds that image to `p` bits in the zenith range here
+//!   (`ref_sum` of one term, or `round_scaled`'s stand-in); a q-bit round-to-odd value rounds like the true value for
+//!   every `p <= q - 2` (and every storage width `rp(p, 64) <= p + 63`) in every mode.
 //! * G4 / EXTRA-3, exhaustive at `p = 1..=8`: `bei(x) = x^2/4 - c` and `ber(x) = 1 - d` with `0 < c, d`.
 //!   `x = m 2^(t-p)` has `x^2/4 = m^2 2^(2t-2p-2)`, a `2p`-bit value, so the distance from it to any `(p+1)`-bit
 //!   rounding boundary is 0 or at least `2^(2t-2p-2)`, while `c <= x^6/2304 < 2^(6t-11)` is far smaller for
 //!   `t <= -(p/2) - 33`. Any positive `c' < 2^(2t-2p-2)` therefore rounds the same: the reference is
 //!   `ref_sum(x^2/4, -2^(2t-2p-66))`. Likewise `d < x^4/64 < 2^(-2p-128)` and `1` is exact, so `ber` is
 //!   `ref_sum(1, -2^(-2p-200))`. The subnormal band and the exact midpoint `x^2/4 = min_positive(p)/2` are included.
+//!   For `None` the same holds at the storage width (`c'` stays below its grid step).
 //! * G5, exhaustive at `p = 1..=6`: `mpfr_pow` (C99 F.9.4.4) for every pair from the specials and the p-bit values
-//!   at small exponents in which one operand is NaN, a signed zero, `+-1` or `1 +- ulp`.
+//!   at small exponents in which one operand is NaN, a signed zero, `+-1` or `1 +- ulp`; and `powi` / `powsi` against
+//!   `mpfr_pow_ui` / `mpfr_pow_si` (`x^0 = 1` for every `x`, NaN included).
 
 use crate::mpfr::common::mpfr_reference_with;
 use crate::mpfr::retry_budget::{round_of, ternary};
@@ -155,7 +162,61 @@ fn eval(f: &str, args: &[ExactNum], p: usize, rm: RoundingMode, cc: &mut Consts)
     })
 }
 
-/// G1, G2, G3 (EXTRA-1, EXTRA-2): every golden row in every mode but `None`.
+/// The MPFR-rounded reference of one golden row in `rm` (`None`: toward zero at the storage width).
+fn golden_want(
+    f: &str,
+    p: usize,
+    kind: &str,
+    neg: bool,
+    mant: &str,
+    exp: &str,
+    rm: RoundingMode,
+) -> Res<sh::Want> {
+    let q = u32::try_from(p)?;
+    Ok(if kind == "far" {
+        // certainly past the range: Kelvin rows overflow, Airy rows underflow
+        let e_est = if f.contains("kelvin") || f.contains("_nu") {
+            i128::from(EXPONENT_MAX) + 100
+        } else {
+            i128::from(EXPONENT_MIN) - i128::from(q) - 100
+        };
+        sh::round_scaled(q, rm, e_est, neg, 0, |_, _| 0)?
+    } else {
+        let t = term(&format!("{}{mant}p{exp}", if neg { "-" } else { "" }))?;
+        sh::ref_sum(&[t], q, rm)?
+    })
+}
+
+/// NONE-GAP F-B shape of a `None` overflow: `+-Inf` (today) or `+-max_value(rp(p, 64))` (Jeff's ruling, ZF-M27), with
+/// the reference sign; never NaN, never another finite value.
+fn none_overflow_shape(got: &ExactNum, neg: bool, p: usize, info: &str) -> Res<()> {
+    let storage = p.div_ceil(64) * 64;
+    let mut max = ExactNum::max_value(storage);
+    if neg {
+        max.set_sign(Sign::Neg);
+    }
+    let ok = got.is_negative() == neg && (got.is_inf() || got.compare(&max) == Some(0));
+    if ok {
+        Ok(())
+    } else {
+        Err(format!("{info} None: NONE-GAP F-B overflow must be +-Inf or +-MAX with the reference sign, got {got:?}").into())
+    }
+}
+
+/// `true` when the reference `want` is `+-max_value(rp(p, 64))`, inexact: checked by `sh::check` itself.
+fn is_storage_max(want: &sh::Want, neg: bool, p: usize) -> bool {
+    let mut max = ExactNum::max_value(p.div_ceil(64) * 64);
+    if neg {
+        max.set_sign(Sign::Neg);
+    }
+    max.set_inexact(true);
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        sh::check(&max, want, true, "storage max")
+    }))
+    .is_ok_and(|r| r.is_ok())
+}
+
+/// G1, G2, G3 (EXTRA-1, EXTRA-2): every golden row below 2^16 bits in every mode, `None` included.
 #[test]
 fn g1_g2_g3_against_mpfr_rounded_references() -> Res<()> {
     let mut cc = Consts::new()?;
@@ -170,7 +231,10 @@ fn g1_g2_g3_against_mpfr_rounded_references() -> Res<()> {
             return Err(format!("bad golden row {line}").into());
         };
         let p: usize = p.parse()?;
-        let q = u32::try_from(p)?;
+        if p >= 1 << 16 {
+            // g1g5_high_precision_rows_against_mpfr
+            continue;
+        }
         let args: Vec<ExactNum> = args.split(' ').map(parse_real).collect::<Result<_, _>>()?;
         let neg = *sign == "-";
         let slot = if f.contains("_nu") {
@@ -184,25 +248,28 @@ fn g1_g2_g3_against_mpfr_rounded_references() -> Res<()> {
             *g += 1;
         }
         for rm in MODES {
-            if rm == RoundingMode::None {
-                // MODE-SUBSET mode-specific: no MPFR rnd_t for None
+            let got = eval(f, &args, p, rm, &mut cc)?;
+            n += 1;
+            if *kind == "far" && slot != 1 && rm == RoundingMode::None {
+                // NONE-GAP F-B: a None overflow gives +-Inf library-wide (exp, cosh, pow, div, ...: see
+                // tools/test_rounding_mode_matrices.sh); Jeff ruled +-MAX at the storage width, queued for ZF-M27.
+                // Not pinned either way: the sign is checked, and the value is +-Inf or +-max_value(rp(p, 64)).
+                none_overflow_shape(&got, neg, p, &format!("{id} {f} p={p} {line}"))?;
                 continue;
             }
-            let got = eval(f, &args, p, rm, &mut cc)?;
-            let want = if *kind == "far" {
-                // certainly past the range: Kelvin rows overflow, Airy rows underflow
-                let e_est = if f.contains("kelvin") || f.contains("_nu") {
-                    i128::from(EXPONENT_MAX) + 100
-                } else {
-                    i128::from(EXPONENT_MIN) - i128::from(q) - 100
-                };
-                sh::round_scaled(q, rm, e_est, neg, 0, |_, _| 0)?
-            } else {
-                let t = term(&format!("{}{mant}p{exp}", if neg { "-" } else { "" }))?;
-                sh::ref_sum(&[t], q, rm)?
-            };
+            let want = golden_want(f, p, kind, neg, mant, exp, rm)?;
+            if rm == RoundingMode::None
+                && slot != 1
+                && got.is_inf()
+                && is_storage_max(&want, neg, p)
+            {
+                // NONE-GAP F-B: the strict None reference saturates at +-max_value(rp(p, 64)) (a value in
+                // [max, 2^EXPONENT_MAX) whose p-bit rounding overflows); the library's None gives +-Inf there, the
+                // library-wide None overflow (Jeff ruled +-MAX, queued for ZF-M27). Sign checked, value not pinned.
+                none_overflow_shape(&got, neg, p, &format!("{id} {f} p={p} {line}"))?;
+                continue;
+            }
             sh::check(&got, &want, true, &format!("{id} {f} p={p} {rm:?} {line}"))?;
-            n += 1;
         }
     }
     let [g1, g2, g3] = groups;
@@ -211,6 +278,70 @@ fn g1_g2_g3_against_mpfr_rounded_references() -> Res<()> {
         "golden rows per group {groups:?}"
     );
     assert!(n > 0, "no rows");
+    Ok(())
+}
+
+/// Review finding 1 and the p-cap boundary, all 7 modes: `p = 2^16 + 1` below `T_old` (2^61, 1.5 2^61, one 64-bit
+/// ulp below `T_old`: `NaN(PrecisionRetryExhausted)` at 419aa69e, served by the 10.61 path again) and `p = 2^16` in
+/// `[T_old, thr)` (the expansion). One thread per (row, mode): each 65537-bit value takes seconds.
+#[test]
+fn g1g5_high_precision_rows_against_mpfr() -> Res<()> {
+    let mut rows = Vec::new();
+    for line in GOLDEN
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+    {
+        let c: Vec<&str> = line.split('\t').collect();
+        if let [id, f, p, args, kind, sign, mant, exp] = c.as_slice() {
+            let p: usize = p.parse()?;
+            if p >= 1 << 16 {
+                rows.push((*id, *f, p, *args, *kind, *sign == "-", *mant, *exp));
+            }
+        }
+    }
+    assert_eq!(rows.len(), 8, "high-precision golden rows");
+    let jobs: Vec<_> = rows
+        .iter()
+        .flat_map(|r| MODES.iter().map(move |rm| (r, *rm)))
+        .collect();
+    let fails: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|((id, f, p, args, kind, neg, mant, exp), rm)| {
+                sc.spawn(move || -> Result<(), String> {
+                    let mut cc = Consts::new().map_err(|e| format!("{e:?}"))?;
+                    let args: Vec<ExactNum> = args
+                        .split(' ')
+                        .map(parse_real)
+                        .collect::<Result<_, _>>()
+                        .map_err(|e| e.to_string())?;
+                    let got = eval(f, &args, *p, *rm, &mut cc).map_err(|e| e.to_string())?;
+                    let want = golden_want(f, *p, kind, *neg, mant, exp, *rm)
+                        .map_err(|e| e.to_string())?;
+                    let info = format!("{id} {f} p={p} {rm:?}");
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        sh::check(&got, &want, true, &info)
+                    }))
+                    .map_err(|_| format!("{info}: mismatch (see panic above)"))?
+                    .map_err(|e| format!("{info}: {e}"))
+                })
+            })
+            .collect();
+        hs.into_iter()
+            .filter_map(|h| match h.join() {
+                Ok(Ok(())) => None,
+                Ok(Err(e)) => Some(e),
+                Err(_) => Some("thread panicked".to_string()),
+            })
+            .collect()
+    });
+    assert!(
+        fails.is_empty(),
+        "{} of {} wrong:\n{}",
+        fails.len(),
+        jobs.len(),
+        fails.join("\n")
+    );
     Ok(())
 }
 
@@ -250,9 +381,13 @@ fn g4_bei_ber_tiny_exhaustive_small_p() -> Res<()> {
                     m: Integer::from(m) * Integer::from(m),
                     k: k2,
                 },
+                // The sticky term sits below the 64-bit storage grid (`None` rounds at rp(p, 64) = 64 here): at
+                // `k2 - 64` it made `x^2/4 - 2^(k2-64)` exactly representable at 64 bits, so the oracle claimed
+                // exact where bei(x) is not. The true correction `x^6/2304` is near 2^(k2-141) or smaller here, also far
+                // below that grid, so any positive sticky below the grid decides the same rounding and flag.
                 Term {
                     m: Integer::from(-1),
-                    k: k2 - 64,
+                    k: k2 - 192,
                 },
             ];
             let ber_terms = [
@@ -265,10 +400,6 @@ fn g4_bei_ber_tiny_exhaustive_small_p() -> Res<()> {
             let xn = x.neg_ref();
             for (neg, xv) in [(false, &x), (true, &xn)] {
                 for rm in MODES {
-                    if rm == RoundingMode::None {
-                        // MODE-SUBSET mode-specific: no MPFR rnd_t for None
-                        continue;
-                    }
                     let info = format!(
                         "p={p} x={}{m}*2^{} {rm:?}",
                         if neg { "-" } else { "" },
@@ -291,13 +422,13 @@ fn g4_bei_ber_tiny_exhaustive_small_p() -> Res<()> {
             }
         }
     }
-    // sum over p of 2^(p-1) mantissas x (4 + subnormal-band tops) x 2 signs x the 6 MPFR-directed modes x 2 functions
+    // sum over p of 2^(p-1) mantissas x (4 + subnormal-band tops) x 2 signs x 7 modes x 2 functions
     let want: usize = (1..=8usize)
         .map(|p| {
             let band = (-3..=p as i64 + 3)
                 .filter(|j| (EXPONENT_MIN - p as i64 + j + 2) % 2 == 0)
                 .count();
-            (1usize << (p - 1)) * (4 + band) * 24
+            (1usize << (p - 1)) * (4 + band) * 28
         })
         .sum();
     assert_eq!(n, want, "checked {n}");
@@ -341,10 +472,6 @@ fn g4_bei_ber_tiny_tiers() -> Res<()> {
                     },
                 ];
                 for rm in MODES {
-                    if rm == RoundingMode::None {
-                        // MODE-SUBSET mode-specific: no MPFR rnd_t for None
-                        continue;
-                    }
                     let info = format!("p={p} x={m}*2^{e} {rm:?}");
                     sh::check(
                         &x.kelvin_bei(p, rm, &mut cc),
@@ -464,5 +591,58 @@ fn g5_pow_exhaustive_small_p() -> Res<()> {
         }
     }
     assert!(n > 10_000, "checked {n}");
+    Ok(())
+}
+
+/// Review finding 3: `powi(x, n)` / `powsi(x, n)` against `mpfr_pow_ui` / `mpfr_pow_si` at `p = 1..=6` for every
+/// operand of the `pow` grid with `n = 0` (`x^0 = 1` for every `x`, NaN included) and, for the special operands,
+/// `n` in `{1, 2, 3, -1, -2}`. Every mode but `None` (pinned as exact 1 for `n = 0` in `tests/audit_g1g5.rs`).
+#[test]
+fn g5_powi_powsi_against_mpfr_pow_ui_si() -> Res<()> {
+    let mut n_checked = 0usize;
+    let mut zero_nan = 0usize;
+    for p in 1..=6usize {
+        let q = p as u32;
+        for (xl, x, fx) in &pow_operands(p)? {
+            let ns: &[i32] =
+                if special_operand(x, p) || x.is_inf() { &[0, 1, 2, 3, -1, -2] } else { &[0] };
+            for &n in ns {
+                for rm in MODES {
+                    if rm == RoundingMode::None {
+                        // MODE-SUBSET mode-specific: no MPFR rnd_t for None
+                        continue;
+                    }
+                    let (v, inexact) = mpfr_reference_with(q, rm, |r, rnd| {
+                        ternary(r.assign_round(fx.pow(n), round_of(rnd)))
+                    })?;
+                    let want = sh::Want {
+                        v,
+                        inexact,
+                        shift: 0,
+                    };
+                    let got = x.powsi(i64::from(n), p, rm);
+                    sh::check(&got, &want, true, &format!("powsi({xl}, {n}) p={p} {rm:?}"))?;
+                    if let Ok(u) = u32::try_from(n) {
+                        let (v, inexact) = mpfr_reference_with(q, rm, |r, rnd| {
+                            ternary(r.assign_round(fx.pow(u), round_of(rnd)))
+                        })?;
+                        let want = sh::Want {
+                            v,
+                            inexact,
+                            shift: 0,
+                        };
+                        let got = x.powi(u as usize, p, rm);
+                        sh::check(&got, &want, true, &format!("powi({xl}, {u}) p={p} {rm:?}"))?;
+                    }
+                    if n == 0 && x.is_nan() {
+                        zero_nan += 1;
+                    }
+                    n_checked += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(zero_nan, 6 * 6, "NaN^0 cells");
+    assert!(n_checked > 1000, "checked {n_checked}");
     Ok(())
 }

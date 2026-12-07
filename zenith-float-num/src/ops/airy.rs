@@ -475,8 +475,6 @@ fn one_half_airy(p: usize) -> Result<ExactNumNumber, Error> {
     Ok(h)
 }
 
-/// IEEE underflow of a positive value far below half of `min_positive(p)`:
-/// +0 in every mode that rounds toward zero, `min_positive` in Up / FromZero.
 /// `true` when a comparison result says "strictly greater".
 fn signed_above(c: crate::defs::SignedWord) -> bool {
     c > 0

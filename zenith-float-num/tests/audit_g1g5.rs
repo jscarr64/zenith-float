@@ -21,7 +21,45 @@
 //! live in `tests/mpfr/audit_g1g5_mpfr.rs`.
 
 use std::ops::Neg;
+use std::sync::Once;
+use std::time::{Duration, Instant};
 use zenith_float_num::{Consts, ExactNum, RawKind, RawParts, RoundingMode, Sign, INF_NEG, INF_POS};
+use zenith_float_testkit::test_time;
+
+// ---- memory bound (PR #58 review finding 9) ------------------------------------------------------------------------
+
+/// Resident memory cap of this test binary, in KiB. The former-32-bit-limit test holds a few 512 MiB values at a
+/// time (measured peak 3.6 GB RSS); a regression that allocates without bound (cargo-mutants `catalog.rs:1508:39`
+/// took this binary to about 6 GB) is stopped by [`memory_watchdog`] before it exhausts the machine: the binary
+/// aborts, so the run fails. Safe Rust only: no allocator hook.
+const RSS_CAP_KIB: u64 = 5 << 20;
+
+static WATCHDOG: Once = Once::new();
+
+/// `VmRSS` of this process in KiB (Linux `/proc`); `None` where unavailable.
+fn rss_kib() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    status
+        .lines()
+        .find_map(|l| l.strip_prefix("VmRSS:"))
+        .and_then(|v| v.split_whitespace().next())
+        .and_then(|n| n.parse().ok())
+}
+
+/// Starts (once per process) a thread that aborts the binary when its resident memory passes [`RSS_CAP_KIB`].
+fn memory_watchdog() {
+    WATCHDOG.call_once(|| {
+        std::thread::spawn(|| loop {
+            if let Some(kib) = rss_kib() {
+                if kib > RSS_CAP_KIB {
+                    eprintln!("audit_g1g5: resident memory {kib} KiB past the {RSS_CAP_KIB} KiB cap (finding 9): abort");
+                    std::process::abort();
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        });
+    });
+}
 
 const ROWS: &str = include_str!("contract/g1g5_rows.tsv");
 
@@ -42,6 +80,7 @@ const TIERS: [usize; 19] = [
 const LIMIT_TIERS: [usize; 3] = [(1 << 32) - 1, 1 << 32, (1 << 32) + 1];
 
 fn cc() -> Result<Consts, String> {
+    memory_watchdog();
     Consts::new().map_err(|e| format!("Consts::new: {e:?}"))
 }
 
@@ -254,6 +293,7 @@ fn underflow(neg: bool, p: usize, rm: RoundingMode) -> ExactNum {
 }
 
 /// The required certain-overflow result of the sign `neg` (C99 7.12.1), inexact.
+/// `None` gives `+-Inf`, the library-wide `None` overflow today (NONE-GAP F-B; Jeff ruled `+-MAX`, queued for ZF-M27).
 fn overflow(neg: bool, p: usize, rm: RoundingMode) -> ExactNum {
     let toward_zero = match rm {
         RoundingMode::ToZero => true,
@@ -290,6 +330,33 @@ fn pred_pow2(v: &ExactNum, p: usize) -> Result<ExactNum, String> {
     }
     r.set_inexact(true);
     Ok(r)
+}
+
+/// Storage width of a p-bit result (`RoundingMode::None` keeps it).
+fn storage(p: usize) -> usize {
+    p.div_ceil(64) * 64
+}
+
+/// The `RoundingMode::None` oracle for `v - c` with `0 < c` far below every rounding step (`bei = x^2/4 (1 - e)`,
+/// `ber = 1 - d`): toward zero at the storage width, inexact. That is `v` rounded toward zero when `v` is not on the
+/// storage grid, else the grid value just below `v` (`v - min_sub(w)` rounded toward zero), computed with plain
+/// `add` / `sub`, which round correctly on the subnormal grid.
+fn none_just_below(v: &ExactNum, p: usize) -> ExactNum {
+    let w = storage(p);
+    let r = ExactNum::add_ref(v, &ExactNum::from_word(0, 64), w, RoundingMode::ToZero);
+    let mut out = if r.inexact() || r.is_zero() {
+        r
+    } else {
+        ExactNum::sub_ref(&r, &min_sub(w), w, RoundingMode::ToZero)
+    };
+    out.set_inexact(true);
+    out
+}
+
+/// `x^2 / 4` exactly (`x` of at most 64 bits).
+fn quarter_square(x: &ExactNum, p: usize) -> ExactNum {
+    let w = storage(p) + 320;
+    ExactNum::mul_ref(x, x, w, RoundingMode::None).ldexp(-2, w, RoundingMode::None)
 }
 
 struct Row {
@@ -431,7 +498,7 @@ fn audit_rows_required_results() -> Result<(), String> {
 // ---- G1 ----------------------------------------------------------------------------------------------------------
 
 /// `f_nu(-x, rm) == (-1)^nu f_nu(x, rm')` with `rm' = mirror(rm)` for odd `nu`, bit for bit with the inexact flag:
-/// every p-bit mantissa at `p = 1..=6`, three scales, odd and even `nu`, every mode with a defined value.
+/// every p-bit mantissa at `p = 1..=6`, three scales, odd and even `nu`, every mode (`None` mirrors to itself).
 #[test]
 fn g1_reflection_exhaustive_small_p() -> Result<(), String> {
     let mut cc = cc()?;
@@ -444,7 +511,7 @@ fn g1_reflection_exhaustive_small_p() -> Result<(), String> {
                 for nu_i in [1i8, -3, 2, 0] {
                     let nu = ExactNum::from_i8(nu_i, 64);
                     let odd = nu_i % 2 != 0;
-                    for rm in MODES.into_iter().filter(|r| *r != RoundingMode::None) {
+                    for rm in MODES {
                         for ber in [true, false] {
                             let mx = x.neg_ref();
                             let rm2 = if odd { mirror(rm) } else { rm };
@@ -476,7 +543,7 @@ fn g1_reflection_exhaustive_small_p() -> Result<(), String> {
             }
         }
     }
-    if n != 63 * 3 * 4 * 6 * 2 {
+    if n != 63 * 3 * 4 * 7 * 2 {
         bad.push(format!("checked {n}"));
     }
     if bad.is_empty() {
@@ -511,7 +578,7 @@ fn g1_reflection_tiers() -> Result<(), String> {
         for x in &xs {
             for nu_i in [1i8, -3, 2] {
                 let nu = ExactNum::from_i8(nu_i, 64);
-                for rm in MODES.into_iter().filter(|r| *r != RoundingMode::None) {
+                for rm in MODES {
                     let mx = x.neg_ref();
                     let rm2 = if nu_i % 2 != 0 { mirror(rm) } else { rm };
                     for ber in [true, false] {
@@ -705,6 +772,70 @@ fn g2_below_the_underflow_point_and_bi_unchanged() -> Result<(), String> {
     Ok(())
 }
 
+/// `x_T(p) = (3T/2)^(2/3)`, `T = (EXPONENT_MAX + p + 17) ln 2`, at 192 bits: the point past which `Ai'` (and `Ai`)
+/// certainly underflow at `p` bits (EXTRA-2).
+fn airy_x_t(p: usize, cc: &mut Consts) -> Result<ExactNum, String> {
+    let w = 192;
+    let rm = RoundingMode::ToEven;
+    let k = u64::try_from(zenith_float_num::EXPONENT_MAX)
+        .ok()
+        .and_then(|e| e.checked_add(p as u64 + 17))
+        .ok_or("x_T exponent")?;
+    let ln2 = ExactNum::from_word(2, 64).ln(w, rm, cc);
+    let t = ExactNum::from_word(k, 64).mul(&ln2, w, rm);
+    let u = t.mul(&num(3, -1), w, rm);
+    let two_thirds = ExactNum::from_word(2, 64).div(&ExactNum::from_word(3, 64), w, rm);
+    Ok(u.ln(w, rm, cc).mul(&two_thirds, w, rm).exp(w, rm, cc))
+}
+
+/// Review finding 5: just below `x_T(p)` (`x_T (1 - 2^-k)`, every mode, the tiers up to 8192 bits), `Ai'(x)` is a
+/// negative finite value, not the underflow result; `Ai(x)` is positive and finite. (At `x_T (1 - 2^-k)` the value is
+/// about `2^(-1.5 2^-k zeta_T / ln 2)` above the underflow point, far above it for `k <= 48`.)
+#[test]
+fn g2_just_below_the_underflow_point_all_modes() -> Result<(), String> {
+    let mut cc = cc()?;
+    let mut bad = Vec::new();
+    for p in TIERS {
+        let xt = airy_x_t(p, &mut cc)?;
+        for k in [1i64, 8, 32, 48] {
+            let x = ExactNum::sub_ref(
+                &xt,
+                &xt.ldexp_ref(-k, 192, RoundingMode::None),
+                64,
+                RoundingMode::Down,
+            );
+            for rm in MODES {
+                let got = x.ai_prime(p, rm, &mut cc);
+                let ok = !got.is_nan()
+                    && !got.is_inf()
+                    && !got.is_zero()
+                    && got.is_negative()
+                    && !same(&got, &underflow(true, p, rm));
+                if !ok {
+                    bad.push(format!(
+                        "ai_prime p={p} x_T(1-2^-{k}) {rm:?}: {}",
+                        show(&got)
+                    ));
+                }
+                let got = x.ai(p, rm, &mut cc);
+                let ok = !got.is_nan() && !got.is_inf() && !got.is_zero() && !got.is_negative();
+                if !ok {
+                    bad.push(format!("ai p={p} x_T(1-2^-{k}) {rm:?}: {}", show(&got)));
+                }
+            }
+        }
+    }
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} wrong, first: {:?}",
+            bad.len(),
+            bad.iter().take(8).collect::<Vec<_>>()
+        ))
+    }
+}
+
 // ---- G3 / EXTRA-1 -------------------------------------------------------------------------------------------------
 
 /// Past certain overflow, every mode follows the C99 pattern for the sign the nearest mode gives.
@@ -789,8 +920,10 @@ fn g3_just_past_the_old_threshold_is_finite() -> Result<(), String> {
     }
 }
 
-/// EXTRA-1 refusal: in the window past the 10.61 range the expansion serves `p <= 2^16`; above it the answer is
-/// `NaN(PrecisionRetryExhausted)`, never a guess.
+/// EXTRA-1 refusals. In the window past the 10.61 range the expansion serves `p <= 2^16` and `|nu| < 2^29`; above
+/// `p = 2^16` the window answers `NaN(PrecisionRetryExhausted)`, never a guess. `|nu| >= 2^29` is refused for every
+/// `x` in `[2^61, 2^62)`, quickly (Spence decision, PR #58 fix pass: the 10.61 path there needs about `x^2/(4|nu|)`
+/// power-series terms; `nu = 2^40`, `x = 2^61` ran past a minute before this bound).
 #[test]
 fn g3_window_refuses_past_its_precision_cap() -> Result<(), String> {
     let mut cc = cc()?;
@@ -798,16 +931,32 @@ fn g3_window_refuses_past_its_precision_cap() -> Result<(), String> {
     let refused = |v: &ExactNum| {
         v.is_nan() && v.err() == Some(zenith_float_num::Error::PrecisionRetryExhausted)
     };
-    let big_nu = num(1, 28); // exponent field 29: past the served |nu| < 2^28
+    let cap_nu = num(1, 29); // exponent field 30: the first refused |nu|
                              // MODE-SUBSET mode-specific: refusal is independent of rm; nearest and a directed mode suffice
     for rm in [RoundingMode::ToEven, RoundingMode::Down] {
         let v = x.kelvin_ber((1 << 16) + 1, rm, &mut cc);
         if !refused(&v) {
             return Err(format!("ber(T+4ulp) p=2^16+1 {rm:?}: {}", show(&v)));
         }
-        let v = x.kelvin_bei_nu(&big_nu, 64, rm, &mut cc);
-        if !refused(&v) {
-            return Err(format!("bei_(2^28)(T+4ulp) {rm:?}: {}", show(&v)));
+        for (xn, xv) in [
+            ("T+4ulp", &x),
+            ("2^61", &num(1, 61)),
+            ("T_old-ulp", &num(0xfaf2329bd5c8356c, -2)),
+        ] {
+            for nu in [cap_nu.neg_ref(), num(1, 29), num(1, 40)] {
+                let t0 = Instant::now();
+                let v = xv.kelvin_bei_nu(&nu, 64, rm, &mut cc);
+                let dt = t0.elapsed();
+                if !refused(&v) {
+                    return Err(format!("bei_nu({}) x={xn} {rm:?}: {}", show(&nu), show(&v)));
+                }
+                if !test_time::within(dt, Duration::from_millis(200)) {
+                    return Err(format!(
+                        "bei_nu({}) x={xn} {rm:?}: refusal took {dt:?}",
+                        show(&nu)
+                    ));
+                }
+            }
         }
     }
     // Certain overflow (just below 2^62) is answered at any precision, also past the cap.
@@ -825,6 +974,209 @@ fn g3_window_refuses_past_its_precision_cap() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+// ---- reference values from tests/contract/g1g5_golden.tsv (mpmath, oracle-2026-10-30) ---------------------------
+
+const GOLDEN: &str = include_str!("contract/g1g5_golden.tsv");
+
+struct Gold {
+    id: String,
+    f: String,
+    p: usize,
+    args: Vec<ExactNum>,
+    neg: bool,
+    /// `None` for a `far` row (certainly past the zenith range), else the q-bit round-to-odd image.
+    val: Option<ExactNum>,
+}
+
+fn golden(keep: impl Fn(&str, &str, usize) -> bool) -> Result<Vec<Gold>, String> {
+    let mut out = Vec::new();
+    for line in GOLDEN
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+    {
+        let c: Vec<&str> = line.split('\t').collect();
+        let [id, f, p, args, kind, sign, mant, exp] = c.as_slice() else {
+            return Err(format!(
+                "bad golden row {}",
+                line.chars().take(80).collect::<String>()
+            ));
+        };
+        let p: usize = p.parse().map_err(|e| format!("{id}: {e}"))?;
+        if !keep(id, f, p) {
+            continue;
+        }
+        let neg = *sign == "-";
+        let val = if *kind == "far" {
+            None
+        } else {
+            Some(parse_real(&format!(
+                "{}{mant}p{exp}",
+                if neg { "-" } else { "" }
+            ))?)
+        };
+        out.push(Gold {
+            id: id.to_string(),
+            f: f.to_string(),
+            p,
+            args: args.split(' ').map(parse_real).collect::<Result<_, _>>()?,
+            neg,
+            val,
+        });
+    }
+    Ok(out)
+}
+
+fn gold_eval(g: &Gold, rm: RoundingMode, cc: &mut Consts) -> Result<ExactNum, String> {
+    let x = g.args.first().ok_or("no x")?;
+    let nu = || g.args.get(1).ok_or("no nu");
+    Ok(if g.f.ends_with("ber_nu") {
+        x.kelvin_ber_nu(nu()?, g.p, rm, cc)
+    } else if g.f.ends_with("bei_nu") {
+        x.kelvin_bei_nu(nu()?, g.p, rm, cc)
+    } else if g.f.ends_with("kelvin_ber") {
+        x.kelvin_ber(g.p, rm, cc)
+    } else if g.f.ends_with("kelvin_bei") {
+        x.kelvin_bei(g.p, rm, cc)
+    } else {
+        return Err(format!("{}: not a Kelvin row ({})", g.id, g.f));
+    })
+}
+
+/// The required result for a Kelvin golden row: a `far` row overflows with the reference sign (C99 7.12.1); a `val`
+/// row is the q-bit round-to-odd image (`q = p + 100`) rounded once by plain `add` (which rounds correctly, and like
+/// the true value for every `p <= q - 2`), at `p` bits in `rm`, or toward zero at the storage width for `None`;
+/// always inexact.
+fn gold_want(g: &Gold, rm: RoundingMode) -> ExactNum {
+    match &g.val {
+        None => overflow(g.neg, g.p, rm),
+        Some(v) => {
+            let (w, r) = if rm == RoundingMode::None {
+                (storage(g.p), RoundingMode::ToZero)
+            } else {
+                (g.p, rm)
+            };
+            let mut out = ExactNum::add_ref(v, &ExactNum::from_word(0, 64), w, r);
+            out.set_inexact(true);
+            out
+        }
+    }
+}
+
+fn check_gold(
+    rows: &[Gold],
+    modes: &[RoundingMode],
+    cc: &mut Consts,
+    bad: &mut Vec<String>,
+) -> Result<usize, String> {
+    let mut n = 0;
+    for g in rows {
+        for &rm in modes {
+            let got = gold_eval(g, rm, cc)?;
+            let want = gold_want(g, rm);
+            n += 1;
+            if !same(&got, &want) {
+                bad.push(format!(
+                    "{} {} p={} {rm:?}: got {} want {}",
+                    g.id,
+                    g.f,
+                    g.p,
+                    show(&got),
+                    show(&want)
+                ));
+            }
+        }
+    }
+    Ok(n)
+}
+
+/// Review finding 8: the G1 and G3 audit rows against the independent mpmath references (not the library's own
+/// mirror or its own nearest-mode sign), in all 7 modes (`None`: toward zero at the storage width).
+#[test]
+fn g1_g3_audit_rows_against_golden() -> Result<(), String> {
+    let mut cc = cc()?;
+    let rows = golden(|id, f, _| id.starts_with('c') && f.contains("kelvin"))?;
+    let (g1, g3) = (
+        rows.iter().filter(|g| g.f.ends_with("_nu")).count(),
+        rows.iter().filter(|g| !g.f.ends_with("_nu")).count(),
+    );
+    if g1 != 4 || g3 != 58 {
+        return Err(format!(
+            "golden audit rows: G1 {g1} (want 4), G3 {g3} (want 58)"
+        ));
+    }
+    let mut bad = Vec::new();
+    let n = check_gold(&rows, &MODES, &mut cc, &mut bad)?;
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} of {n} wrong:\n{}", bad.len(), bad.join("\n")))
+    }
+}
+
+/// Spence decision (PR #58 fix pass) and review finding 1: `|nu|` at and below the 2^29 cap (2^28, 3 2^27,
+/// 2^29 - 1) in `[2^61, 2^62)` (2^61, one ulp below `T_old`, inside `[T_old, thr)`) against mpmath, every mode.
+#[test]
+fn g3_nu_cap_values_against_golden() -> Result<(), String> {
+    let mut cc = cc()?;
+    let rows = golden(|id, _, _| id == "g3nucap")?;
+    if rows.len() != 72 {
+        return Err(format!("g3nucap rows {}", rows.len()));
+    }
+    let mut bad = Vec::new();
+    let n = check_gold(&rows, &MODES, &mut cc, &mut bad)?;
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} of {n} wrong:\n{}", bad.len(), bad.join("\n")))
+    }
+}
+
+/// Review finding 1 (red at 419aa69e: `NaN(PrecisionRetryExhausted)`) and the p-cap boundary: `p = 2^16 + 1` below
+/// `T_old` (2^61, 1.5 2^61, one 64-bit ulp below `T_old`) is served by the 10.61 path again; `p = 2^16` inside
+/// `[T_old, thr)` by the expansion. Against mpmath; nearest only here (each 65537-bit value takes about a minute in a
+/// debug build, so the six run in parallel); all 7 modes are in `tests/mpfr/audit_g1g5_mpfr.rs`.
+#[test]
+fn extra1_high_precision_pins_against_golden() -> Result<(), String> {
+    let rows =
+        golden(|id, _, p| (id == "x1p65537" && p == 65537) || (id == "g3p65536" && p == 65536))?;
+    if rows.len() != 8 {
+        return Err(format!("high-precision golden rows {}", rows.len()));
+    }
+    let results: Vec<Result<(usize, Vec<String>), String>> = std::thread::scope(|sc| {
+        let hs: Vec<_> = rows
+            .iter()
+            .map(|g| {
+                sc.spawn(move || -> Result<(usize, Vec<String>), String> {
+                    let mut cc = cc()?;
+                    let mut bad = Vec::new();
+                    let n = check_gold(
+                        std::slice::from_ref(g),
+                        &[RoundingMode::ToEven],
+                        &mut cc,
+                        &mut bad,
+                    )?;
+                    Ok((n, bad))
+                })
+            })
+            .collect();
+        hs.into_iter()
+            .map(|h| h.join().unwrap_or_else(|_| Err("thread panicked".into())))
+            .collect()
+    });
+    let mut bad = Vec::new();
+    let mut n = 0;
+    for r in results {
+        let (k, b) = r?;
+        n += k;
+        bad.extend(b);
+    }
+    if bad.is_empty() && n == 8 {
+        Ok(())
+    } else {
+        Err(format!("{} of {n} wrong:\n{}", bad.len(), bad.join("\n")))
+    }
 }
 
 /// Side effect accepted with G4: the shared far-underflow helper marks ker/kei far underflow inexact.
@@ -899,33 +1251,48 @@ fn g4_bei_tiny_deep_underflow() -> Result<(), String> {
     }
 }
 
-/// The underflow cut of `bei` is exact: for odd `p`, `x = (1 - 2^-64) 2^e` with `2e - 2 = EXPONENT_MIN - p` gives
+/// The underflow cut of `bei` is exact. Odd `p`: `x = (1 - 2^-64) 2^e` with `2e - 2 = EXPONENT_MIN - p` gives
 /// `bei(x)` in `(min_sub/2, min_sub)`, which nearest and away modes round to `min_sub`, not to the underflow zero.
+/// Even `p` (review finding 7): the exact tie `x^2/4 = min_sub/2` (`x = 2^((EXPONENT_MIN - p + 1)/2)`), where `bei`
+/// is just below the tie (zero in every mode but Up / FromZero), and the next `x` up (just above the tie: `min_sub`
+/// in the nearest modes). Every mode, `ToOdd` included; `None` against the storage-width toward-zero oracle.
 #[test]
 fn g4_bei_tiny_at_the_underflow_cut() -> Result<(), String> {
     let mut cc = cc()?;
     let mut bad = Vec::new();
+    let emin = zenith_float_num::EXPONENT_MIN;
+    let mut cases: Vec<(usize, &str, ExactNum, bool)> = Vec::new(); // (p, label, x, above the half-way point)
     for p in [1usize, 31, 33, 53, 63, 65, 113, 127, 129, 4097] {
-        let e = (zenith_float_num::EXPONENT_MIN - p as i64 + 2) / 2;
-        let x = num(u64::MAX, e - 64);
-        // MODE-SUBSET mode-specific: the cut is a p-bit value; None (storage-width toward zero) is not in this check
-        for rm in [
-            RoundingMode::ToEven,
-            RoundingMode::Up,
-            RoundingMode::FromZero,
-            RoundingMode::Down,
-            RoundingMode::ToZero,
-        ] {
-            let mut want = if matches!(rm, RoundingMode::Down | RoundingMode::ToZero) {
-                ExactNum::from_word(0, 64)
-            } else {
-                min_sub(p)
+        let e = (emin - p as i64 + 2) / 2;
+        cases.push((p, "cut", num(u64::MAX, e - 64), true));
+    }
+    for p in [2usize, 32, 64, 128, 4096] {
+        let k = (emin - p as i64 + 1) / 2;
+        cases.push((p, "tie", num(1, k), false));
+        cases.push((p, "tie+ulp", num((1 << 63) + 1, k - 63), true));
+    }
+    for (p, label, x, above) in &cases {
+        let p = *p;
+        for rm in MODES {
+            let want = match rm {
+                RoundingMode::None => none_just_below(&quarter_square(x, p), p),
+                RoundingMode::Down | RoundingMode::ToZero => underflow(false, p, rm),
+                RoundingMode::Up | RoundingMode::FromZero => {
+                    let mut m = min_sub(p);
+                    m.set_inexact(true);
+                    m
+                }
+                _ if *above => {
+                    let mut m = min_sub(p);
+                    m.set_inexact(true);
+                    m
+                }
+                _ => underflow(false, p, rm),
             };
-            want.set_inexact(true);
             let got = x.kelvin_bei(p, rm, &mut cc);
-            if !same(&got, &want) {
+            if !same(&got, &want) || !got.inexact() {
                 bad.push(format!(
-                    "bei p={p} {rm:?}: {} want {}",
+                    "bei {label} p={p} {rm:?}: {} want {}",
                     show(&got),
                     show(&want)
                 ));
@@ -955,8 +1322,29 @@ fn g4_bei_ber_tiny_power_of_two() -> Result<(), String> {
                 let sq = num(1, 2 * k - 2);
                 let sq_lo = pred_pow2(&sq, p)?;
                 let one_lo = pred_pow2(&one(p), p)?;
-                // `None` (toward zero at the storage width) has no fixed p-bit value here (edge list G4).
-                for rm in MODES.into_iter().filter(|r| *r != RoundingMode::None) {
+                // `None`: toward zero at the storage width (review findings 2 and 6).
+                let bei_none = none_just_below(&sq, p);
+                let ber_none = none_just_below(&one(p), p);
+                for rm in MODES {
+                    if rm == RoundingMode::None {
+                        let got = x.kelvin_bei(p, rm, &mut cc);
+                        if !same(&got, &bei_none) || !got.inexact() {
+                            bad.push(format!(
+                                "bei p={p} x=2^{k} neg={neg} None: {} want {}",
+                                show(&got),
+                                show(&bei_none)
+                            ));
+                        }
+                        let got = x.kelvin_ber(p, rm, &mut cc);
+                        if !same(&got, &ber_none) || !got.inexact() {
+                            bad.push(format!(
+                                "ber p={p} x=2^{k} neg={neg} None: {} want {}",
+                                show(&got),
+                                show(&ber_none)
+                            ));
+                        }
+                        continue;
+                    }
                     let down = matches!(rm, RoundingMode::Down | RoundingMode::ToZero);
                     let mut sq_hi = num(1, 2 * k - 2);
                     sq_hi.set_inexact(true);
@@ -988,6 +1376,49 @@ fn g4_bei_ber_tiny_power_of_two() -> Result<(), String> {
             bad.len(),
             bad.iter().take(8).collect::<Vec<_>>()
         ))
+    }
+}
+
+/// Review findings 2 and 6: `bei` / `ber` for tiny `x` under `None` are the storage-width toward-zero values, inexact,
+/// at small and word-aligned tiers and at the reported point (`p = 129`, `x = 2^-1000`, which gave `inexact = false`).
+#[test]
+fn g4_extra3_tiny_none_is_storage_toward_zero() -> Result<(), String> {
+    let mut cc = cc()?;
+    let mut bad = Vec::new();
+    for p in [1usize, 8, 63, 64, 65, 128, 129, 1024] {
+        let kmax = -(p as i64 / 2) - 34;
+        for x in [
+            num(1, -1000),
+            num(3, kmax - 2),
+            num(0xb504f333f9de6485, kmax - 64),
+            num(5, -100000),
+        ] {
+            let want = none_just_below(&quarter_square(&x, p), p);
+            let got = x.kelvin_bei(p, RoundingMode::None, &mut cc);
+            if !same(&got, &want) || !got.inexact() {
+                bad.push(format!(
+                    "bei p={p} x={} None: {} want {}",
+                    show(&x),
+                    show(&got),
+                    show(&want)
+                ));
+            }
+            let want = none_just_below(&one(p), p);
+            let got = x.kelvin_ber(p, RoundingMode::None, &mut cc);
+            if !same(&got, &want) || !got.inexact() {
+                bad.push(format!(
+                    "ber p={p} x={} None: {} want {}",
+                    show(&x),
+                    show(&got),
+                    show(&want)
+                ));
+            }
+        }
+    }
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} wrong:\n{}", bad.len(), bad.join("\n")))
     }
 }
 
@@ -1038,6 +1469,19 @@ fn g5_pow_one_and_zero_exponent() -> Result<(), String> {
                 }
             }
         }
+        // pown(x, 0) = 1 for every x, NaN included (review finding 3; IEEE 754-2019 9.2.1).
+        for (ln, x) in &vals {
+            for rm in MODES {
+                let got = x.powi(0, p, rm);
+                if !same(&got, &one(p)) {
+                    bad.push(format!("powi({ln}, 0) p={p} {rm:?}: {}", show(&got)));
+                }
+                let got = x.powsi(0, p, rm);
+                if !same(&got, &one(p)) {
+                    bad.push(format!("powsi({ln}, 0) p={p} {rm:?}: {}", show(&got)));
+                }
+            }
+        }
         for (ln, x) in &vals {
             for (zn, z) in vals.iter().filter(|(n, _)| n == "+0" || n == "-0") {
                 for rm in MODES {
@@ -1076,6 +1520,10 @@ fn g5_neighbours_stay_nan() -> Result<(), String> {
                 ("pow(NaN, 1)", nan.pow(&one(64), p, rm, &mut cc)),
                 ("pow(NaN, NaN)", nan.pow(&nan, p, rm, &mut cc)),
                 ("pow(NaN, -inf)", nan.pow(&INF_NEG, p, rm, &mut cc)),
+                ("powi(NaN, 1)", nan.powi(1, p, rm)),
+                ("powi(NaN, 2)", nan.powi(2, p, rm)),
+                ("powsi(NaN, 1)", nan.powsi(1, p, rm)),
+                ("powsi(NaN, -1)", nan.powsi(-1, p, rm)),
             ] {
                 if !v.is_nan() {
                     return Err(format!("{what} p={p} {rm:?}: {}", show(&v)));
@@ -1090,10 +1538,79 @@ fn g5_neighbours_stay_nan() -> Result<(), String> {
     Ok(())
 }
 
+/// The IEEE 754-2019 9.2.1 `pown` sign rule at `x = +-0` and `x = +-inf`, `n != 0`: an odd `n` keeps the sign of `x`,
+/// an even `n` gives `+`; a negative `n` swaps zero and infinity. `powsi(-inf, odd n < 0)` was `+0` (PR #58 fix pass,
+/// found by `g5_powi_powsi_against_mpfr_pow_ui_si`; Spence decision: fixed here). Every odd/even, sign and
+/// special combination, exhaustive at `p = 1..=8` and at the tiers, all 7 modes; zeros exact.
+#[test]
+fn g5_powi_powsi_signed_zero_and_infinity() -> Result<(), String> {
+    let mut nz = ExactNum::from_word(0, 64);
+    nz.set_sign(Sign::Neg);
+    let specials = [
+        ("+0", ExactNum::from_word(0, 64), false, false),
+        ("-0", nz, false, true),
+        ("+inf", INF_POS, true, false),
+        ("-inf", INF_NEG, true, true),
+    ];
+    let ns: [i64; 10] = [1, 2, 3, 4, -1, -2, -3, -4, i64::MAX, i64::MIN];
+    let un: [usize; 6] = [1, 2, 3, 4, usize::MAX, usize::MAX - 1];
+    let mut bad = Vec::new();
+    let mut n_checked = 0usize;
+    let ps: Vec<usize> = (1..=8)
+        .chain([31, 32, 33, 53, 63, 64, 65, 113, 127, 128, 129, 256, 1024, 4096])
+        .collect();
+    for p in ps {
+        for rm in MODES {
+            for (name, x, is_inf, neg) in &specials {
+                // `n` odd keeps the sign; a negative `n` swaps zero and infinity.
+                let mut check = |what: String, got: ExactNum, n_neg: bool, odd: bool| {
+                    let want_inf = *is_inf != n_neg;
+                    let want_neg = *neg && odd;
+                    let ok = !got.is_nan()
+                        && if want_inf { got.is_inf() } else { got.is_zero() && !got.inexact() }
+                        && got.is_negative() == want_neg;
+                    if !ok {
+                        bad.push(format!(
+                            "{what} p={p} {rm:?}: {} (want {}{})",
+                            show(&got),
+                            if want_neg { "-" } else { "+" },
+                            if want_inf { "inf" } else { "0" }
+                        ));
+                    }
+                    n_checked += 1;
+                };
+                for n in ns {
+                    check(
+                        format!("powsi({name}, {n})"),
+                        x.powsi(n, p, rm),
+                        n < 0,
+                        n & 1 == 1,
+                    );
+                }
+                for n in un {
+                    check(
+                        format!("powi({name}, {n})"),
+                        x.powi(n, p, rm),
+                        false,
+                        n & 1 == 1,
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(n_checked, 22 * 7 * 4 * 16);
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} wrong:\n{}", bad.len(), bad.join("\n")))
+    }
+}
+
 // ---- the former 32-bit precision limit (constant results only, one value at a time) --------------------------------
 
 #[test]
 fn constant_results_at_the_former_32bit_limit() -> Result<(), String> {
+    memory_watchdog();
     let mut cc = cc()?;
     let nan = ExactNum::nan(None);
     let mut nz = ExactNum::from_word(0, 64);
