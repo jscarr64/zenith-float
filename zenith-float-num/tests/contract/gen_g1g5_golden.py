@@ -1,4 +1,4 @@
-#!/home/jsc64/team-env/oracle-2026-10-30/bin/python3
+#!/usr/bin/env python3
 """Reference values for tests/mpfr/audit_g1g5_mpfr.rs (audit WRONG groups G1-G3 at main 6ce6c1ea).
 
 Kelvin functions and Ai' are not in MPFR, so their exact values come from mpmath:
