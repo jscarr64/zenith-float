@@ -77,19 +77,13 @@ fn k_minus_e_signs(m: &ExactComplex, cc: &mut Consts) -> (bool, bool) {
     if m.im().is_zero() && m.re().compare(&ExactNum::from_u8(1, WORD_BIT_SIZE)) == Some(-1) {
         return (!m.re().is_negative() && !m.re().is_zero(), false);
     }
-    let mut p = 256;
-    loop {
-        let k = m.elliptic_k(p, RoundingMode::ToEven, cc);
-        let e = m.elliptic_e_complete(p, RoundingMode::ToEven, cc);
-        let d = ExactComplex::sub_ref(&k, &e, p, RoundingMode::ToEven);
-        if p >= 4096 || (!d.re().is_zero() && !d.im().is_zero()) {
-            return (
-                !d.re().is_negative() && !d.re().is_zero(),
-                d.im().is_negative() && !d.im().is_zero(),
-            );
-        }
-        p *= 2;
-    }
+    // One evaluation at 1024 bits: K - E vanishes only at m = 0 (real branch above), and the cancellation in K - E
+    // costs about log2(1/|m|) bits, so the signs are reliable for |m| > 2^-900 (Cassie H4 uses them only off m = 0).
+    let p = 1024;
+    let k = m.elliptic_k(p, RoundingMode::ToEven, cc);
+    let e = m.elliptic_e_complete(p, RoundingMode::ToEven, cc);
+    let d = ExactComplex::sub_ref(&k, &e, p, RoundingMode::ToEven);
+    (!d.re().is_negative(), d.im().is_negative())
 }
 
 /// M4 (R4, Cassie): signs `(Re < 0, Im < 0)` of the zero `Pi(n | m)` tends to at infinite `m`, finite `n`.
@@ -97,37 +91,27 @@ fn k_minus_e_signs(m: &ExactComplex, cc: &mut Consts) -> (bool, bool) {
 /// - `m = +inf + iy` (y finite, signed zero included): `w = -i s sqrt R` with `s = sign y`, so
 ///   `Pi sqrt R ~ (pi/2 - s Im h) + i s (ln(4 sqrt R) + Re h)`: `(sign(pi/2 - s Im h), s)`;
 /// - `m = -inf + iy`: `w = sqrt R`, so the real part is positive and the imaginary part is `Im h / sqrt R`
-///   (`s` when `Im h = 0`);
+///   (real `n < 1`, where `Im h = 0`, is the caller's `(+0, sign(Im m) 0)`);
 /// - `Im m` infinite: the logarithm dominates both parts, `(+0, sign(Im m) 0)` as for `K` (M2).
 fn m_inf_pi_signs(n: &ExactComplex, m: &ExactComplex, cc: &mut Consts) -> (bool, bool) {
     let s_neg = m.im().is_negative();
     if m.im().is_inf() {
         return (false, s_neg);
     }
-    let mut p = 256;
-    loop {
-        let q = n.div(&one_minus(n, p), p, rm());
-        let t = q.sqrt(p, rm(), cc);
-        let h = t.mul(&t.atan(p, rm(), cc), p, rm());
-        let im_h = h.im();
-        let last = p >= 4096;
-        if m.re().is_negative() {
-            if last || !im_h.is_zero() {
-                return (
-                    false,
-                    if im_h.is_zero() { s_neg } else { im_h.is_negative() },
-                );
-            }
-        } else {
-            let half_pi = cc.pi(p, rm()).ldexp_ref(-1, p, rm());
-            let neg_im_h = im_h.neg_ref();
-            let d = ExactNum::sub_ref(&half_pi, if s_neg { &neg_im_h } else { im_h }, p, rm());
-            if last || !d.is_zero() {
-                return (d.is_negative() && !d.is_zero(), s_neg);
-            }
-        }
-        p *= 4;
+    // One evaluation at 1024 bits: real n < 1 (Im h = 0) is handled by the caller, and the signs are those of
+    // O(1) quantities away from the curve pi/2 = s Im h(n).
+    let p = 1024;
+    let q = n.div(&one_minus(n, p), p, rm());
+    let t = q.sqrt(p, rm(), cc);
+    let h = t.mul(&t.atan(p, rm(), cc), p, rm());
+    let im_h = h.im();
+    if m.re().is_negative() {
+        return (false, im_h.is_negative());
     }
+    let half_pi = cc.pi(p, rm()).ldexp_ref(-1, p, rm());
+    let neg_im_h = im_h.neg_ref();
+    let d = ExactNum::sub_ref(&half_pi, if s_neg { &neg_im_h } else { im_h }, p, rm());
+    (d.is_negative(), s_neg)
 }
 
 /// `Re c(n)` and `Im c(n)` pieces of complete `Pi(n | m)` as `m -> 1` from the left along the real axis:
