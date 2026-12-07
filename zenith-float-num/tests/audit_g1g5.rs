@@ -23,7 +23,9 @@
 use std::ops::Neg;
 use std::sync::Once;
 use std::time::{Duration, Instant};
-use zenith_float_num::{Consts, ExactNum, RawKind, RawParts, RoundingMode, Sign, INF_NEG, INF_POS};
+use zenith_float_num::{
+    Consts, ExactComplex, ExactNum, RawKind, RawParts, RoundingMode, Sign, INF_NEG, INF_POS,
+};
 use zenith_float_testkit::test_time;
 
 // ---- memory bound (PR #58 review finding 9) ------------------------------------------------------------------------
@@ -1235,6 +1237,30 @@ fn g3_nu_cap_values_against_golden() -> Result<(), String> {
     } else {
         Err(format!("{} of {n} wrong:\n{}", bad.len(), bad.join("\n")))
     }
+}
+
+/// `ExactComplex::bessel_j_nu` carries the operands' inexact history (`inputs`: either operand): `J_0(0) = 1` is exact,
+/// and the accumulated flag of the result is set exactly when `z` or `nu` already carried one (found by the
+/// `||` -> `&&` mutant of the PR #58 fix-check commit, which moved this line).
+#[test]
+fn complex_bessel_j_nu_inherits_the_operand_flags() -> Result<(), String> {
+    let mut cc = cc()?;
+    for (z_flag, nu_flag) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut z = ExactComplex::zero(64);
+        let mut nu = ExactComplex::zero(64);
+        z.set_inexact(z_flag);
+        nu.set_inexact(nu_flag);
+        let j = z.bessel_j_nu(&nu, 64, RoundingMode::ToEven, &mut cc);
+        let want = z_flag || nu_flag;
+        if j.inexact_accumulated() != want || j.inexact() {
+            return Err(format!(
+                "J_0(0) z_flag={z_flag} nu_flag={nu_flag}: accumulated {} (want {want}), per-op {}",
+                j.inexact_accumulated(),
+                j.inexact()
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Review finding 1 (fix-check at fc4b7dc7, red there: `NaN(PrecisionRetryExhausted)`): `|nu| >= 2^29` below `T_old`
