@@ -4,7 +4,7 @@
 //! the closed forms / contour-quadrature values in `tests/contract/cruling_golden.tsv` (MPFR module).
 
 use zenith_float_num::{
-    Consts, Error, ExactComplex, ExactNum, RoundingMode, Sign, INF_NEG, INF_POS,
+    Consts, Error, ExactComplex, ExactNum, Radix, RoundingMode, Sign, INF_NEG, INF_POS,
 };
 
 type Res = Result<(), String>;
@@ -679,6 +679,220 @@ fn r4_m5_pi_complete_at_other_infinite_n() -> Res {
                             rm,
                             &mut cc,
                         )?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+const M7_GOLDEN: &str = include_str!("contract/m7_golden.tsv");
+
+fn m7_num(tok: &str, cc: &mut Consts) -> ExactNum {
+    match tok {
+        "+inf" => inf(false),
+        "-inf" => inf(true),
+        "+0" => zero(false),
+        "-0" => zero(true),
+        _ => ExactNum::parse(tok, Radix::Dec, 320, RoundingMode::ToEven, cc),
+    }
+}
+
+fn m7_part_ok(v: &ExactNum, tok: &str, p: usize, cc: &mut Consts) -> bool {
+    match tok {
+        "NaN" => v.err() == Some(Error::InvalidArgument),
+        "+inf" | "-inf" | "+0" | "-0" => {
+            let want = m7_num(tok, cc);
+            (v.is_inf() == want.is_inf())
+                && v.is_zero() == want.is_zero()
+                && v.is_negative() == want.is_negative()
+        }
+        _ => {
+            let want = m7_num(tok, cc);
+            if v.is_nan() || v.is_inf() || v.is_zero() || v.is_negative() != want.is_negative() {
+                return false;
+            }
+            if p < 64 {
+                return true;
+            }
+            // 50-digit references (~166 bits); the result is rounded at the word-rounded p.
+            let bits = p.div_ceil(64) * 64;
+            let tol = bits.min(160) as i64 - 4;
+            let d = ExactNum::sub_ref(v, &want, 320, RoundingMode::ToEven).abs();
+            let bound = want.abs().ldexp(-tol, 320, RoundingMode::ToEven);
+            d.compare(&bound) == Some(-1)
+        }
+    }
+}
+
+/// M7 (and M8 conjugates): F(x | m), E(x | m) at infinite x, m not in {0, 1}, every direction class
+/// (x = +-inf + iy with y = +-0, +-1, 2.5; x = r +- i inf with r = +-0, +-1.5; the four diagonals) and
+/// m in {0.5, 2, 7.5, 1023/1024, -3, -0.25} with both zero signs, 1 +- i, -2 +- 3i, 3 - 0.5i, +-0.5i.
+/// Reference: `tests/contract/m7_golden.tsv` from `gen_m7_golden.py` (closed forms and Cassie's
+/// F = u R_F(A, B, +0) at 60 digits, each row checked against the definition x R_F - (m/3) x^3 R_D at
+/// |x| = 1e30, dps 300: 374/374 PASS). Includes Cassie's U2/V1 samples (m = 0.5, -3, 1 + i, 2 +- 0i).
+/// NaN rows: the diagonal with Re m = +-0 where no cut side or finite part follows (open items).
+#[test]
+fn r4_m7_f_e_at_infinite_x() -> Res {
+    let mut cc = cc()?;
+    let mut rows = 0usize;
+    for line in M7_GOLDEN
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+    {
+        let t: Vec<&str> = line.split('\t').collect();
+        if t.len() != 8 {
+            return Err(format!("bad golden line {line:?}"));
+        }
+        let m = c(m7_num(t[0], &mut cc), m7_num(t[1], &mut cc));
+        let x = c(m7_num(t[2], &mut cc), m7_num(t[3], &mut cc));
+        for p in [1usize, 33, 64, 128, 256] {
+            for rm in MODES {
+                let f = x.elliptic_f(&m, p, rm, &mut cc);
+                let e = x.elliptic_e(&m, p, rm, &mut cc);
+                let ok = m7_part_ok(f.re(), t[4], p, &mut cc)
+                    && m7_part_ok(f.im(), t[5], p, &mut cc)
+                    && m7_part_ok(e.re(), t[6], p, &mut cc)
+                    && m7_part_ok(e.im(), t[7], p, &mut cc);
+                if !ok {
+                    return Err(format!("M7 row {line:?} p={p} {rm:?}: F={f:?} E={e:?}"));
+                }
+            }
+        }
+        rows += 1;
+    }
+    if rows != 374 {
+        return Err(format!("M7 golden has {rows} rows, want 374"));
+    }
+    Ok(())
+}
+
+/// M7 finite parts are correctly rounded: at p = 64, 128 the Down and Up results bracket the 50-digit reference and
+/// are at most one ulp apart (|v_up - v_down| <= |ref| 2^(1-p)), and ToZero / FromZero pick the matching end.
+#[test]
+fn r4_m7_finite_parts_round_by_mode() -> Res {
+    let mut cc = cc()?;
+    let mut checked = 0usize;
+    for line in M7_GOLDEN
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+    {
+        let t: Vec<&str> = line.split('\t').collect();
+        let m = c(m7_num(t[0], &mut cc), m7_num(t[1], &mut cc));
+        let x = c(m7_num(t[2], &mut cc), m7_num(t[3], &mut cc));
+        for (k, tok) in t.iter().enumerate().skip(4) {
+            if matches!(*tok, "NaN" | "+inf" | "-inf" | "+0" | "-0") {
+                continue;
+            }
+            let want = m7_num(tok, &mut cc);
+            for p in [64usize, 128] {
+                let mut at = |rm| {
+                    let v = if k < 6 {
+                        x.elliptic_f(&m, p, rm, &mut cc)
+                    } else {
+                        x.elliptic_e(&m, p, rm, &mut cc)
+                    };
+                    let (re, im) = v.into_parts();
+                    if k % 2 == 0 {
+                        re
+                    } else {
+                        im
+                    }
+                };
+                let lo = at(RoundingMode::Down);
+                let hi = at(RoundingMode::Up);
+                let tz = at(RoundingMode::ToZero);
+                let fz = at(RoundingMode::FromZero);
+                let gap = ExactNum::sub_ref(&hi, &lo, 320, RoundingMode::ToEven);
+                let ulp = want
+                    .abs_ref()
+                    .ldexp(1 - p as i64, 320, RoundingMode::ToEven);
+                let (tz_want, fz_want) = if want.is_negative() { (&hi, &lo) } else { (&lo, &hi) };
+                let ok = matches!(lo.compare(&want), Some(c) if c <= 0)
+                    && matches!(hi.compare(&want), Some(c) if c >= 0)
+                    && matches!(gap.compare(&ulp), Some(c) if c <= 0)
+                    && tz.compare(tz_want) == Some(0)
+                    && fz.compare(fz_want) == Some(0);
+                if !ok {
+                    return Err(format!("M7 rounding {line:?} col {k} p={p}: down {lo:?} up {hi:?} tz {tz:?} fz {fz:?}"));
+                }
+                checked += 1;
+            }
+        }
+    }
+    if checked == 0 {
+        return Err("no finite M7 parts checked".into());
+    }
+    Ok(())
+}
+
+/// M4 at real n > 1 +- 0i (and conjugates): the h(n) rule on n's side. Independent check: quadrature at
+/// n = N +- 1e-3 i, `~/spence-work/zf-cruling/oracle/r4_m4_real_n_gt1.py`, log 1411-r4-m4-real-n-gt1b.log (24/24 PASS).
+#[test]
+fn r4_m4_pi_complete_at_infinite_m_real_n_above_one() -> Res {
+    let mut cc = cc()?;
+    // m order: +inf+i0, -inf+i0, +inf-i0, -inf-i0
+    let ms = [
+        c(inf(false), zero(false)),
+        c(inf(true), zero(false)),
+        c(inf(false), zero(true)),
+        c(inf(true), zero(true)),
+    ];
+    for nn in [num(3, -1, false), num(5, 0, false), num(100, 0, false)] {
+        for (n_im_neg, want) in
+            [(false, ["-+", "++", "+-", "++"]), (true, ["++", "+-", "--", "+-"])]
+        {
+            let n = c(nn.neg_ref().neg_ref(), zero(n_im_neg));
+            for (m, w) in ms.iter().zip(want) {
+                let (re_neg, im_neg) = sgn(w);
+                for p in [1usize, 64, 128] {
+                    for rm in MODES {
+                        let v = n.elliptic_pi_complete(m, p, rm, &mut cc);
+                        want_parts(
+                            &format!("Pi({n:?}|{m:?})"),
+                            &v,
+                            P::Zero(re_neg),
+                            P::Zero(im_neg),
+                            p,
+                            rm,
+                            &mut cc,
+                        )?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Pi(n | 1 +- 0i) at infinite non-real n (and conjugates): m = 1 is held and the limit is taken in n (row 5f's
+/// principle) of the ruled rows: 5d `(sign(1 - Re n) inf, sign(Im n) inf)` is constant in n, so n = +-inf + iy and the
+/// diagonals give `(-sign(Re n) inf, sign(Im n) inf)` and n = x + i inf gives `(sign(1 - x) inf, sign(Im n) inf)`;
+/// 5c at n = 1 + i inf gives `(+0, sign(Im n) inf)`: Re c(1 + iy) ~ 1.1107 / sqrt|y| > 0
+/// (`~/spence-work/zf-cruling/oracle/r4_pi_m1_inf.py`, log 1411-r4-pi-m1-inf.log).
+#[test]
+fn r4_row5_pi_complete_m1_at_infinite_non_real_n() -> Res {
+    let mut cc = cc()?;
+    for m_neg in [false, true] {
+        let m = c(num(1, 0, false), zero(m_neg));
+        for y_neg in [false, true] {
+            let im_inf = P::Inf(y_neg);
+            let cases = [
+                (c(inf(false), num(1, 0, y_neg)), P::Inf(true), P::Inf(y_neg)),
+                (c(inf(true), num(1, 0, y_neg)), P::Inf(false), P::Inf(y_neg)),
+                (c(num(3, 0, false), inf(y_neg)), P::Inf(true), im_inf),
+                (c(num(1, -1, false), inf(y_neg)), P::Inf(false), im_inf),
+                (c(num(3, 0, true), inf(y_neg)), P::Inf(false), im_inf),
+                (c(num(1, 0, false), inf(y_neg)), P::Zero(false), im_inf),
+                (c(inf(false), inf(y_neg)), P::Inf(true), im_inf),
+                (c(inf(true), inf(y_neg)), P::Inf(false), im_inf),
+            ];
+            for (n, re, im) in cases {
+                for p in [1usize, 64, 128] {
+                    for rm in MODES {
+                        let v = n.elliptic_pi_complete(&m, p, rm, &mut cc);
+                        want_parts(&format!("Pi({n:?}|{m:?})"), &v, re, im, p, rm, &mut cc)?;
                     }
                 }
             }
