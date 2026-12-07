@@ -1221,8 +1221,11 @@ fn g1_g3_audit_rows_against_golden() -> Result<(), String> {
     }
 }
 
-/// Spence decision (PR #58 fix pass) and review finding 1: `|nu|` at and below the 2^29 cap (2^28, 3 2^27,
-/// 2^29 - 1) in `[2^61, 2^62)` (2^61, one ulp below `T_old`, inside `[T_old, thr)`) against mpmath, every mode.
+/// Review finding 1: `|nu|` at and below the large-x expansion's 2^29 cap (2^28, 3 2^27, 2^29 - 1) in
+/// `[2^61, 2^62)` (2^61, one ulp below `T_old`, inside `[T_old, thr)`), against mpmath, every mode. Inside the
+/// band (`|nu| >= 2^29`, `x < T_old`) the 10.61 path is Hankel-only and refuses only where that walk gives up,
+/// as verified by the 312-cell sweep (served cells and refusals: `g3_nu_band_values_against_golden`,
+/// `g3_window_refuses_past_its_precision_cap`).
 #[test]
 fn g3_nu_cap_values_against_golden() -> Result<(), String> {
     let mut cc = cc()?;
