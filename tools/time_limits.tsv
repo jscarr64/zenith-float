@@ -30,6 +30,8 @@ zenith-float-num/src/ode.rs	ode_max_ms	90000	1
 zenith-float-num/src/ode.rs	within_ms	2000	2
 zenith-float-num/src/ode.rs	within_ms	5000	1
 zenith-float-num/src/ops/special.rs	secs	60	1
+zenith-float-num/tests/audit_g1g5.rs	millis	200	1
+zenith-float-num/tests/audit_g1g5.rs	millis	5	1
 zenith-float-num/tests/c2f1_log_mpmath.rs	secs	60	1
 zenith-float-num/tests/mpfr/trig_large_exponent.rs	secs	300	1
 zenith-float-num/tests/mpfr/trig_large_exponent.rs	secs	60	3
