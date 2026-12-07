@@ -4135,7 +4135,7 @@ impl ExactNumNumber {
             // (1 - x^2)^(|m|/2) = 0: an exact zero with the formula's sign (DLMF 14.6.1 / 14.9.3, audit c-ruling R6):
             // P_n^m(1) ~ (-1)^m and P_n^m(-1) ~ (-1)^n for m > 0; m < 0 multiplies by (-1)^m (14.9.3 at x = +-1).
             let base_odd = if self.is_negative() { n % 2 == 1 } else { am % 2 == 1 };
-            let negative = base_odd ^ (m < 0 && am % 2 == 1);
+            let negative = base_odd ^ (m.is_negative() && am % 2 == 1);
             return Self::new2(
                 p,
                 if negative { Sign::Neg } else { Sign::Pos },

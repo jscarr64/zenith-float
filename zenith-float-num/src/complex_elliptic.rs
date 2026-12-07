@@ -413,7 +413,7 @@ fn pi_complete_m1(
                 crate::complex::compact_signed_zero(false),
                 inf_part(n_im_neg),
             ),
-            Some(c) => ExactComplex::new(inf_part(c < 0), inf_part(n_im_neg)),
+            Some(c) => ExactComplex::new(inf_part(c.is_negative()), inf_part(n_im_neg)),
             None => nan_pair(Error::InvalidArgument),
         };
     }
@@ -443,7 +443,7 @@ fn pi_complete_m1(
             let (re, _) = ziv_complex(dest, rm, |pw| pi_m1_c(n, pw, cc)).into_parts();
             ExactComplex::new(re, inf_part(n_im_neg))
         }
-        Some(c) => ExactComplex::new(inf_part(c < 0), inf_part(n_im_neg)),
+        Some(c) => ExactComplex::new(inf_part(c.is_negative()), inf_part(n_im_neg)),
         None => nan_pair(Error::InvalidArgument),
     }
 }
