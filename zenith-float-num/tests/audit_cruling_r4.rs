@@ -1078,3 +1078,37 @@ fn rc1_elliptic_f_e_at_infinite_x_m_zero_and_one() -> Res {
     }
     Ok(())
 }
+
+/// RC1 boundary: a NaN part beside an infinite one, and `p = 0`, still refuse in atanh and asin (the Annex G branch takes
+/// only infinite operands without NaN, at a valid precision).
+#[test]
+fn rc1_nan_beside_infinity_and_zero_precision_refuse() -> Res {
+    let mut cc = cc()?;
+    let nan = || ExactNum::nan(Some(Error::InvalidArgument));
+    for neg in [false, true] {
+        for x in [c(nan(), inf(neg)), c(inf(neg), nan())] {
+            for rm in MODES {
+                for v in [x.atanh(64, rm, &mut cc), x.asin(64, rm, &mut cc)] {
+                    if !v.re().is_nan() || !v.im().is_nan() {
+                        return Err(format!(
+                            "NaN operand {x:?} {rm:?}: want NaN parts, got {v:?}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    for x in rc1_infinite_xs() {
+        for v in [
+            x.atanh(0, RoundingMode::ToEven, &mut cc),
+            x.asin(0, RoundingMode::ToEven, &mut cc),
+        ] {
+            if v.re().err() != Some(Error::InvalidArgument)
+                || v.im().err() != Some(Error::InvalidArgument)
+            {
+                return Err(format!("p = 0 at {x:?}: want InvalidArgument, got {v:?}"));
+            }
+        }
+    }
+    Ok(())
+}
