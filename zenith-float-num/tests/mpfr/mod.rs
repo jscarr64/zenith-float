@@ -3,6 +3,7 @@
 pub mod all_modes_jacobi_airy;
 pub mod audit_cruling_common;
 pub mod audit_cruling_mpfr;
+pub mod audit_cruling_r4_mpfr;
 pub mod audit_g1g5_mpfr;
 mod common;
 pub mod compare_complex_test;

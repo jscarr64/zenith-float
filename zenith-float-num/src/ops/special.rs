@@ -3121,9 +3121,8 @@ impl ExactNumNumber {
         if self.cmp(&one) == 0 {
             return Err(Error::ExponentOverflow(Sign::Pos));
         }
-        if self.cmp(&one) > 0 {
-            return Err(Error::InvalidArgument);
-        }
+        // m > 1 (audit c-ruling R5): `elliptic_k_at` runs Carlson's R_F(0, 1 - m, 1), whose second argument is negative
+        // there, and refuses with `InvalidArgument` (pinned by tests/audit_cruling.rs r5, m = 1 + 2^-p up to max_value).
         if self.is_zero() {
             let mut hp = cc.pi_num(p, rm)?;
             hp.div_by_2(rm);
@@ -3215,7 +3214,9 @@ impl ExactNumNumber {
         }
         if self.is_zero() {
             // F is odd in x: F(+-0|m) = +-0 (keeps arcsn = F odd, audit c-ruling R1).
-            return Self::new2(p, self.sign(), self.inexact() | m.inexact());
+            // The exact zero carries no flag: every caller (the ExactNum wrapper, `elliptic_pi` at n = 0) hands this layer
+            // operand copies without history and accumulates the inputs' history itself.
+            return Self::new2(p, self.sign(), false);
         }
         // F(x|0) = arcsin(x). One call rounds to (p, rm). asin at a wider
         // width with RoundingMode::None, then a second rounding, moves a

@@ -318,6 +318,10 @@ fn r2_cut_side_follows_the_sign_of_the_zero_imaginary_part() -> Res {
                     c(num(1, 0), zero(false)),
                     c(neg(num(1, 0)), zero(false)),
                 ] {
+                    // m = 1 + 0i with x = -2 + 0i: the cuts lean opposite ways, refused (R4 M6c, tests/audit_cruling_r4.rs).
+                    if negative && m.re().compare(&num(1, 0)) == Some(0) {
+                        continue;
+                    }
                     let f = x.elliptic_f(&m, p, rm, &mut cc);
                     if f.im().is_negative() != !negative || f.re().is_nan() {
                         return Err(format!(
@@ -556,6 +560,53 @@ fn r6_negative(n: u32, m: i32, x_neg: bool) -> bool {
         (false, false) => false,
         (false, true) => (n + am) % 2 == 1,
     }
+}
+
+/// R6 neighbours: `m = 0` is a Legendre polynomial for any `x` (`|x| > 1` allowed), `m != 0` needs `|x| <= 1`, and
+/// inside `|x| < 1` the associated function is the closed form (`P_1^1 = -sqrt(1-x^2)`, `P_1^-1 = sqrt(1-x^2)/2`,
+/// `P_2^1 = -3x sqrt(1-x^2)`; irrational at x = 1/2, so the directed modes round).
+#[test]
+fn r6_assoc_legendre_off_the_unit_points() -> Res {
+    let close = |got: &ExactNum, want: &ExactNum| {
+        let d = ExactNum::sub_ref(got, want, 192, RoundingMode::ToEven).abs();
+        d.compare(&num(1, -50)) == Some(-1)
+    };
+    let root = || num(3, -2).sqrt(192, RoundingMode::ToEven);
+    for p in [64usize, 128] {
+        for rm in MODES {
+            let v = num(2, 0).assoc_legendre_p(3, 0, p, rm);
+            if v.compare(&num(17, 0)) != Some(0) {
+                return Err(format!("P_3(2) p={p} {rm:?}: got {v:?}"));
+            }
+            let v = neg(num(3, 0)).assoc_legendre_p(2, 0, p, rm);
+            if v.compare(&num(13, 0)) != Some(0) {
+                return Err(format!("P_2(-3) p={p} {rm:?}: got {v:?}"));
+            }
+            for m in [1, -1, 2] {
+                let v = num(2, 0).assoc_legendre_p(3, m, p, rm);
+                if !invalid(&v) {
+                    return Err(format!(
+                        "P_3^{m}(2) p={p} {rm:?}: want InvalidArgument, got {v:?}"
+                    ));
+                }
+            }
+            let half = num(1, -1);
+            let v = half.assoc_legendre_p(1, 1, p, rm);
+            if !close(&v, &neg(root())) {
+                return Err(format!("P_1^1(1/2) p={p} {rm:?}: got {v:?}"));
+            }
+            let v = half.assoc_legendre_p(1, -1, p, rm);
+            if !close(&v, &root().ldexp(-1, 192, RoundingMode::ToEven)) {
+                return Err(format!("P_1^-1(1/2) p={p} {rm:?}: got {v:?}"));
+            }
+            let v = half.assoc_legendre_p(2, 1, p, rm);
+            let want = root().mul(&num(3, -1), 192, RoundingMode::ToEven);
+            if !close(&v, &neg(want)) {
+                return Err(format!("P_2^1(1/2) p={p} {rm:?}: got {v:?}"));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// R6.1-R6.5, exhaustive for `n <= 40`: exact signed zeros at `x = +-1`; `m = 0` gives `(+-1)^n`.

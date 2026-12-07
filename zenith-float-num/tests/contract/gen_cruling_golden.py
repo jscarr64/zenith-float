@@ -103,6 +103,10 @@ for s, z in ((1, "0"), (-1, "-0")):
     xs = -s
     for m_tok, m_val in (("0,0", lambda: mpc(0)), ("1p0,0", lambda: mpc(1)), ("-1p0,0", lambda: mpc(-1)),
                          (HALF_I, lambda: mpc(mpf(1) / 2, mpf(1) / 2))):
+        # M6c (Cassie, adopted 2026-12-07): at m = 1 + 0i and x = -2 +0i the two cuts lean opposite ways (no limit),
+        # zf refuses; that combination is pinned as a refusal in tests/audit_cruling_r4.rs, not as a value.
+        if m_tok == "1p0,0" and xs > 0:
+            continue
         CASES.append((f"r2b-f-{m_tok}-{sfx}", "c.elliptic_f", [f"-1p1,{'-0' if xs < 0 else '0'}", m_tok],
                       (lambda m_val=m_val, xs=xs: carlson_fe(side(-2, xs), m_val(), "f")), ("re", "im")))
         if m_tok != "1p0,0":

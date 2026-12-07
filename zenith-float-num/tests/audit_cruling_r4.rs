@@ -1,0 +1,688 @@
+//! Audit c-ruling R4 (complex elliptic at `(inf, 0)` and at `m = 1`): tests from `R4-cases.md` (v2, with Cassie's
+//! per-row check `r4-check.md`, sha256 366e5320…, adopted 2026-12-07 12:30 CT). Row numbers are the table's; M1..M8
+//! are the rows Cassie added. Values for n > 1 never come from mpmath `elliprj` near p < 0 (Cassie's caveat 2): they are
+//! the closed forms / contour-quadrature values in `tests/contract/cruling_golden.tsv` (MPFR module).
+
+use zenith_float_num::{
+    Consts, Error, ExactComplex, ExactNum, RoundingMode, Sign, INF_NEG, INF_POS,
+};
+
+type Res = Result<(), String>;
+
+const MODES: [RoundingMode; 7] = [
+    RoundingMode::ToEven,
+    RoundingMode::ToOdd,
+    RoundingMode::Up,
+    RoundingMode::Down,
+    RoundingMode::ToZero,
+    RoundingMode::FromZero,
+    RoundingMode::None,
+];
+
+const PRECS: [usize; 9] = [1, 2, 33, 53, 64, 65, 128, 1024, 8192];
+
+fn cc() -> Result<Consts, String> {
+    Consts::new().map_err(|e| format!("Consts::new: {e:?}"))
+}
+
+fn zero(neg: bool) -> ExactNum {
+    let mut z = ExactNum::from_word(0, 64);
+    if neg {
+        z.set_sign(Sign::Neg);
+    }
+    z
+}
+
+fn num(m: u64, k: i64, neg: bool) -> ExactNum {
+    let mut v = ExactNum::from_word(m, 64).ldexp(k, 64, RoundingMode::None);
+    if neg {
+        v.set_sign(Sign::Neg);
+    }
+    v
+}
+
+fn inf(neg: bool) -> ExactNum {
+    if neg {
+        INF_NEG
+    } else {
+        INF_POS
+    }
+}
+
+fn c(re: ExactNum, im: ExactNum) -> ExactComplex {
+    ExactComplex::new(re, im)
+}
+
+#[derive(Copy, Clone, Debug)]
+enum P {
+    Zero(bool),
+    Inf(bool),
+    /// finite nonzero with this sign
+    Finite(bool),
+    /// equal to zf's real asin(+-1) at the word-rounded p and the same mode (π/2 correctly rounded)
+    HalfPi(bool),
+    /// exactly +1
+    One,
+}
+
+fn part_ok(v: &ExactNum, want: P, p: usize, rm: RoundingMode, cc: &mut Consts) -> bool {
+    match want {
+        P::Zero(n) => v.is_zero() && v.is_negative() == n,
+        P::Inf(n) => v.is_inf() && v.is_negative() == n,
+        P::One => v.compare(&num(1, 0, false)) == Some(0) && !v.is_negative(),
+        P::Finite(n) => !v.is_nan() && !v.is_inf() && !v.is_zero() && v.is_negative() == n,
+        P::HalfPi(n) => {
+            let hp = num(1, 0, n).asin(p.div_ceil(64) * 64, rm, cc);
+            v.compare(&hp) == Some(0)
+        }
+    }
+}
+
+fn want_parts(
+    label: &str,
+    v: &ExactComplex,
+    re: P,
+    im: P,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Res {
+    if part_ok(v.re(), re, p, rm, cc) && part_ok(v.im(), im, p, rm, cc) {
+        Ok(())
+    } else {
+        Err(format!(
+            "{label} p={p} {rm:?}: want ({re:?}, {im:?}), got {v:?}"
+        ))
+    }
+}
+
+/// Rows 1a, 1b (keep): F(x|0) = E(x|0) = asin x at x = +-inf +-0i.
+#[test]
+fn r4_row1_elliptic_f_e_at_infinity_m_zero() -> Res {
+    let mut cc = cc()?;
+    let m0 = c(zero(false), zero(false));
+    for re_neg in [false, true] {
+        for im_neg in [false, true] {
+            let x = c(inf(re_neg), zero(im_neg));
+            for p in PRECS {
+                for rm in MODES {
+                    let f = x.elliptic_f(&m0, p, rm, &mut cc);
+                    want_parts(
+                        &format!("F({x:?}|0)"),
+                        &f,
+                        P::HalfPi(re_neg),
+                        P::Inf(im_neg),
+                        p,
+                        rm,
+                        &mut cc,
+                    )?;
+                    let e = x.elliptic_e(&m0, p, rm, &mut cc);
+                    want_parts(
+                        &format!("E({x:?}|0)"),
+                        &e,
+                        P::HalfPi(re_neg),
+                        P::Inf(im_neg),
+                        p,
+                        rm,
+                        &mut cc,
+                    )?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Rows 2a, 2b (keep) and 2c (change): E(+inf +-0i) = (+0, -+inf), E(-inf +-0i) = (+inf, -+0).
+#[test]
+fn r4_row2_elliptic_e_complete_at_infinity() -> Res {
+    let mut cc = cc()?;
+    for im_neg in [false, true] {
+        for p in PRECS {
+            for rm in MODES {
+                let v = c(inf(false), zero(im_neg)).elliptic_e_complete(p, rm, &mut cc);
+                want_parts(
+                    "E(+inf)",
+                    &v,
+                    P::Zero(false),
+                    P::Inf(!im_neg),
+                    p,
+                    rm,
+                    &mut cc,
+                )?;
+                let w = c(inf(true), zero(im_neg)).elliptic_e_complete(p, rm, &mut cc);
+                want_parts(
+                    "E(-inf)",
+                    &w,
+                    P::Inf(false),
+                    P::Zero(!im_neg),
+                    p,
+                    rm,
+                    &mut cc,
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Rows 3a, 3b, 3c (change): K(+-inf +-0i) = (+0, +-0); K(1 +-0i) = (+inf, +-0).
+#[test]
+fn r4_row3_elliptic_k_at_infinity_and_one() -> Res {
+    let mut cc = cc()?;
+    for im_neg in [false, true] {
+        for p in PRECS {
+            for rm in MODES {
+                for re_neg in [false, true] {
+                    let v = c(inf(re_neg), zero(im_neg)).elliptic_k(p, rm, &mut cc);
+                    want_parts(
+                        &format!("K({}inf)", if re_neg { "-" } else { "+" }),
+                        &v,
+                        P::Zero(false),
+                        P::Zero(im_neg),
+                        p,
+                        rm,
+                        &mut cc,
+                    )?;
+                }
+                let one = c(num(1, 0, false), zero(im_neg)).elliptic_k(p, rm, &mut cc);
+                want_parts("K(1)", &one, P::Inf(false), P::Zero(im_neg), p, rm, &mut cc)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Rows 4a (keep), 4b, 4c (change): Pi(+inf +-0i | m) = (sigma 0, +-0 from Im n), sigma = -sign Re(K(m) - E(m)) (+ when
+/// K = E, i.e. m = 0). Row 4d (changed by Cassie): Pi(-inf +-0i | m) = (+0, +-0 from Im n) for real m < 1, and
+/// (+0, sign Im(K(m) - E(m)) 0) whatever n's zero is for non-real m and for real m > 1 +-0i.
+#[test]
+fn r4_row4_pi_complete_at_infinite_n() -> Res {
+    let mut cc = cc()?;
+    // (m, sigma negative?, Im(K-E) negative for the 4d rule: None = follow n's zero)
+    let ms = [
+        (c(zero(false), zero(false)), false, None),
+        (c(num(1, -1, false), zero(false)), true, None),
+        (c(num(3, 0, true), zero(false)), false, None),
+        (c(num(1023, -10, false), zero(false)), true, None),
+        (c(num(1, 0, false), num(1, 0, false)), true, Some(false)),
+        (c(num(1, 0, false), num(1, 0, true)), true, Some(true)),
+        (c(num(2, 0, false), zero(false)), true, Some(false)),
+        (c(num(2, 0, false), zero(true)), true, Some(true)),
+    ];
+    for (m, sigma_neg, d_im) in &ms {
+        for im_neg in [false, true] {
+            for p in PRECS {
+                for rm in MODES {
+                    let v = c(inf(false), zero(im_neg)).elliptic_pi_complete(m, p, rm, &mut cc);
+                    want_parts(
+                        &format!("4c Pi(+inf|{m:?})"),
+                        &v,
+                        P::Zero(*sigma_neg),
+                        P::Zero(im_neg),
+                        p,
+                        rm,
+                        &mut cc,
+                    )?;
+                    let w = c(inf(true), zero(im_neg)).elliptic_pi_complete(m, p, rm, &mut cc);
+                    want_parts(
+                        &format!("4d Pi(-inf|{m:?})"),
+                        &w,
+                        P::Zero(false),
+                        P::Zero(d_im.unwrap_or(im_neg)),
+                        p,
+                        rm,
+                        &mut cc,
+                    )?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Rows 5a (the zero follows Im m), 5b/5c shapes (values in the MPFR module), 5d, 5e (keep) and, with Cassie's change,
+/// 5f: Pi(+inf +-0i | 1 +-0i) = (-inf, sign(Im n) 0), Pi(-inf +-0i | 1 +-0i) = (+inf, sign(Im m) 0) (m = 1 is tested
+/// before n = inf). Every row is run with both signs of Im m and both signs of the n-side (M8 conjugates).
+#[test]
+fn r4_row5_pi_complete_at_m_one() -> Res {
+    let mut cc = cc()?;
+    for m_neg in [false, true] {
+        let m1 = c(num(1, 0, false), zero(m_neg));
+        for p in PRECS {
+            for rm in MODES {
+                for n in [
+                    c(num(2, 0, true), zero(true)),
+                    c(num(2, 0, true), zero(false)),
+                    c(num(1, -1, false), zero(false)),
+                    c(num(1, -2, true), zero(true)),
+                ] {
+                    let v = n.elliptic_pi_complete(&m1, p, rm, &mut cc);
+                    want_parts(
+                        &format!("5a Pi({n:?}|{m1:?})"),
+                        &v,
+                        P::Inf(false),
+                        P::Zero(m_neg),
+                        p,
+                        rm,
+                        &mut cc,
+                    )?;
+                }
+                for n_neg in [false, true] {
+                    let v =
+                        c(num(2, 0, false), zero(n_neg)).elliptic_pi_complete(&m1, p, rm, &mut cc);
+                    want_parts(
+                        "5b Pi(2+-0i|1)",
+                        &v,
+                        P::Inf(true),
+                        P::Finite(n_neg),
+                        p,
+                        rm,
+                        &mut cc,
+                    )?;
+                    let w = c(num(1, 0, false), num(1, 0, n_neg))
+                        .elliptic_pi_complete(&m1, p, rm, &mut cc);
+                    want_parts(
+                        "5c Pi(1+-i|1)",
+                        &w,
+                        P::Finite(false),
+                        P::Inf(n_neg),
+                        p,
+                        rm,
+                        &mut cc,
+                    )?;
+                    let f1 = c(inf(false), zero(n_neg)).elliptic_pi_complete(&m1, p, rm, &mut cc);
+                    want_parts(
+                        "5f Pi(+inf|1)",
+                        &f1,
+                        P::Inf(true),
+                        P::Zero(n_neg),
+                        p,
+                        rm,
+                        &mut cc,
+                    )?;
+                    let f2 = c(inf(true), zero(n_neg)).elliptic_pi_complete(&m1, p, rm, &mut cc);
+                    want_parts(
+                        "5f Pi(-inf|1)",
+                        &f2,
+                        P::Inf(false),
+                        P::Zero(m_neg),
+                        p,
+                        rm,
+                        &mut cc,
+                    )?;
+                }
+                let d1 =
+                    c(num(2, 0, false), num(1, 0, false)).elliptic_pi_complete(&m1, p, rm, &mut cc);
+                want_parts(
+                    "5d Pi(2+i|1)",
+                    &d1,
+                    P::Inf(true),
+                    P::Inf(false),
+                    p,
+                    rm,
+                    &mut cc,
+                )?;
+                let d2 =
+                    c(num(1, -1, false), num(1, 0, true)).elliptic_pi_complete(&m1, p, rm, &mut cc);
+                want_parts(
+                    "5d Pi(1/2-i|1)",
+                    &d2,
+                    P::Inf(false),
+                    P::Inf(true),
+                    p,
+                    rm,
+                    &mut cc,
+                )?;
+                let e = c(num(1, 0, false), zero(false)).elliptic_pi_complete(&m1, p, rm, &mut cc);
+                if !(e.re().is_nan() && e.re().err() == Some(Error::InvalidArgument)) {
+                    return Err(format!(
+                        "5e Pi(1|1) p={p} {rm:?}: want InvalidArgument, got {e:?}"
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// M1 (Cassie): E(1 +-0i) = (1, -+0), the real zero-sign change like 3c (dE/dm -> -inf, so Im E(1 - d + i delta) < 0).
+#[test]
+fn r4_m1_elliptic_e_complete_at_one() -> Res {
+    let mut cc = cc()?;
+    for im_neg in [false, true] {
+        for p in PRECS {
+            for rm in MODES {
+                let v = c(num(1, 0, false), zero(im_neg)).elliptic_e_complete(p, rm, &mut cc);
+                want_parts("E(1)", &v, P::One, P::Zero(!im_neg), p, rm, &mut cc)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn other_infinite_ms() -> Vec<ExactComplex> {
+    let mut v = Vec::new();
+    for re_inf_neg in [false, true] {
+        for y in [num(1, 0, false), num(1, 0, true), num(1, 60, false), num(3, -5, true)] {
+            v.push(c(inf(re_inf_neg), y));
+        }
+        for y_neg in [false, true] {
+            v.push(c(inf(re_inf_neg), inf(y_neg)));
+        }
+    }
+    for (mant, x_neg) in [(0u64, false), (1, false), (5, true)] {
+        for y_neg in [false, true] {
+            let x = if mant == 0 { zero(false) } else { num(mant, 0, x_neg) };
+            v.push(c(x, inf(y_neg)));
+        }
+    }
+    v
+}
+
+/// M2 (Cassie): K(m) at every other infinite m (+-inf + iy, x + i inf, +-inf + i inf): (+0, sign(Im m) 0).
+#[test]
+fn r4_m2_elliptic_k_at_other_infinities() -> Res {
+    let mut cc = cc()?;
+    for m in other_infinite_ms() {
+        for p in PRECS {
+            for rm in MODES {
+                let v = m.elliptic_k(p, rm, &mut cc);
+                want_parts(
+                    &format!("K({m:?})"),
+                    &v,
+                    P::Zero(false),
+                    P::Zero(m.im().is_negative()),
+                    p,
+                    rm,
+                    &mut cc,
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// M3 (Cassie): E(m) at the other infinities: m = +inf + iy -> (+0, -sign(y) inf); m = -inf + iy -> (+inf, -sign(y) 0);
+/// m = x + i inf and m = +-inf + i inf -> (+inf, -sign(Im m) inf).
+#[test]
+fn r4_m3_elliptic_e_complete_at_other_infinities() -> Res {
+    let mut cc = cc()?;
+    for m in other_infinite_ms() {
+        let y_neg = m.im().is_negative();
+        let (re, im) = if m.im().is_inf() {
+            (P::Inf(false), P::Inf(!y_neg))
+        } else if m.re().is_negative() {
+            (P::Inf(false), P::Zero(!y_neg))
+        } else {
+            (P::Zero(false), P::Inf(!y_neg))
+        };
+        for p in PRECS {
+            for rm in MODES {
+                let v = m.elliptic_e_complete(p, rm, &mut cc);
+                want_parts(&format!("E({m:?})"), &v, re, im, p, rm, &mut cc)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// M4 (Cassie): Pi(n | m) at infinite m, real n < 1: (+0, sign(Im m) 0) (m = +-inf +-0i, and the other infinite
+/// directions by the sign of Im m); n and m both infinite: the convention (+0, +0).
+#[test]
+fn r4_m4_pi_complete_at_infinite_m() -> Res {
+    let mut cc = cc()?;
+    let ns = [
+        c(zero(false), zero(false)),
+        c(num(1, -1, false), zero(false)),
+        c(num(3, 0, true), zero(false)),
+        c(num(3, 0, true), zero(true)),
+    ];
+    let ms = [
+        c(inf(false), zero(false)),
+        c(inf(false), zero(true)),
+        c(inf(true), zero(false)),
+        c(inf(true), zero(true)),
+    ];
+    for n in &ns {
+        for m in &ms {
+            for p in PRECS {
+                for rm in MODES {
+                    let v = n.elliptic_pi_complete(m, p, rm, &mut cc);
+                    want_parts(
+                        &format!("Pi({n:?}|{m:?})"),
+                        &v,
+                        P::Zero(false),
+                        P::Zero(m.im().is_negative()),
+                        p,
+                        rm,
+                        &mut cc,
+                    )?;
+                }
+            }
+        }
+    }
+    for n in [
+        c(inf(false), zero(false)),
+        c(inf(false), zero(true)),
+        c(inf(true), zero(false)),
+        c(inf(true), zero(true)),
+    ] {
+        for m in &ms {
+            let v = n.elliptic_pi_complete(m, 64, RoundingMode::ToEven, &mut cc);
+            want_parts(
+                &format!("Pi({n:?}|{m:?})"),
+                &v,
+                P::Zero(false),
+                P::Zero(false),
+                64,
+                RoundingMode::ToEven,
+                &mut cc,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// M6 (Cassie): F(x | 1 +-0i), E(x | 1 +-0i). a/b keep (atanh x, x); c: real |x| > 1 (incl. +-inf) with
+/// sign(Im m) != sign(Re x) sign(Im x) refuses (no limit: whichever infinitesimal dominates decides).
+#[test]
+fn r4_m6_elliptic_f_e_at_m_one_refuse_mixed_cut_sides() -> Res {
+    let mut cc = cc()?;
+    for m_neg in [false, true] {
+        let m1 = c(num(1, 0, false), zero(m_neg));
+        for x_inf in [false, true] {
+            for x_re_neg in [false, true] {
+                for x_im_neg in [false, true] {
+                    let x = if x_inf {
+                        c(inf(x_re_neg), zero(x_im_neg))
+                    } else {
+                        c(num(2, 0, x_re_neg), zero(x_im_neg))
+                    };
+                    let same_side = m_neg == (x_re_neg != x_im_neg);
+                    for p in [1, 33, 64, 128] {
+                        for rm in MODES {
+                            let f = x.elliptic_f(&m1, p, rm, &mut cc);
+                            let e = x.elliptic_e(&m1, p, rm, &mut cc);
+                            let refused = f.re().err() == Some(Error::InvalidArgument)
+                                && e.re().err() == Some(Error::InvalidArgument);
+                            if refused == same_side {
+                                return Err(format!(
+                                    "M6 x={x:?} m={m1:?} p={p} {rm:?}: refused={refused}, want {}",
+                                    !same_side
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // |x| < 1, x = +-1 and non-real x: kept (E = x exactly).
+        for x in [
+            c(num(1, -1, false), zero(false)),
+            c(num(1, 0, false), zero(true)),
+            c(num(1, 0, true), num(1, -3, false)),
+        ] {
+            let e = x.elliptic_e(&m1, 64, RoundingMode::ToEven, &mut cc);
+            if e.re().compare(x.re()) != Some(0)
+                || e.im().compare(x.im()) != Some(0)
+                || e.re().is_nan()
+            {
+                return Err(format!("M6a E({x:?}|{m1:?}) = {e:?}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The 8 golden rows dropped from `cruling_golden.tsv` (`r2b-f-1p0,0-m`: F(-2 +0i | 1 +0i) at p = 53, 64, 128, 256, parts
+/// re and im) are now refusals (M6c): each of those inputs returns InvalidArgument in both parts, in every mode.
+#[test]
+fn r4_m6c_dropped_golden_rows_are_refusals() -> Res {
+    let mut cc = cc()?;
+    let x = c(num(2, 0, true), zero(false));
+    let m1 = c(num(1, 0, false), zero(false));
+    for p in [53usize, 64, 128, 256] {
+        for rm in MODES {
+            let f = x.elliptic_f(&m1, p, rm, &mut cc);
+            if f.re().err() != Some(Error::InvalidArgument)
+                || f.im().err() != Some(Error::InvalidArgument)
+            {
+                return Err(format!(
+                    "F(-2+0i | 1+0i) p={p} {rm:?}: want InvalidArgument, got {f:?}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn sgn(s: &str) -> (bool, bool) {
+    let b = s.as_bytes();
+    (b.first() == Some(&b'-'), b.get(1) == Some(&b'-'))
+}
+
+/// M4 for non-real n (and conjugates, M8): `Pi(n | m) ~ (ln(4w) + h(n)) / w`, `w = sqrt(-m)`,
+/// `h(n) = sqrt(n/(1-n)) atan(sqrt(n/(1-n)))`. `m = +inf + iy`: `(sign(pi/2 - s Im h), s)`, `s = sign y`;
+/// `m = -inf + iy`: `(+, sign Im h)`; `Im m` infinite: `(+, sign Im m)`. The sign table is the independent quadrature
+/// check `~/spence-work/zf-cruling/oracle/r4_m4_m5_quad.py` (log 1313-r4-m4m5-oracle2.log, all PASS); n = 5 +- i has
+/// `|Im h| = 1.66 > pi/2`, so the real part flips there.
+#[test]
+fn r4_m4_pi_complete_at_infinite_m_non_real_n() -> Res {
+    let mut cc = cc()?;
+    let one = || num(1, 0, false);
+    let ms = [
+        (c(inf(false), zero(false)), 0),
+        (c(inf(true), zero(false)), 1),
+        (c(inf(false), zero(true)), 2),
+        (c(inf(true), zero(true)), 3),
+        (c(inf(false), one()), 0),
+        (c(inf(true), one()), 1),
+        (c(inf(false), num(1, 0, true)), 2),
+        (c(inf(true), num(1, 0, true)), 3),
+    ];
+    let rows = [
+        (c(one(), one()), ["++", "++", "+-", "++"]),
+        (c(one(), num(1, 0, true)), ["++", "+-", "+-", "+-"]),
+        (
+            c(num(2, 0, true), num(3, 0, false)),
+            ["++", "++", "+-", "++"],
+        ),
+        (
+            c(num(2, 0, true), num(3, 0, true)),
+            ["++", "+-", "+-", "+-"],
+        ),
+        (c(num(5, 0, false), one()), ["-+", "++", "+-", "++"]),
+        (
+            c(num(5, 0, false), num(1, 0, true)),
+            ["++", "+-", "--", "+-"],
+        ),
+    ];
+    for (n, want) in &rows {
+        for (m, k) in &ms {
+            let (re_neg, im_neg) = sgn(want[*k]);
+            for p in [1usize, 33, 53, 64, 128, 1024] {
+                for rm in MODES {
+                    let v = n.elliptic_pi_complete(m, p, rm, &mut cc);
+                    want_parts(
+                        &format!("Pi({n:?}|{m:?})"),
+                        &v,
+                        P::Zero(re_neg),
+                        P::Zero(im_neg),
+                        p,
+                        rm,
+                        &mut cc,
+                    )?;
+                }
+            }
+        }
+        for (m, im_neg) in [
+            (c(num(3, 0, false), inf(false)), false),
+            (c(num(3, 0, false), inf(true)), true),
+            (c(inf(true), inf(false)), false),
+            (c(inf(false), inf(true)), true),
+        ] {
+            let v = n.elliptic_pi_complete(&m, 64, RoundingMode::ToEven, &mut cc);
+            want_parts(
+                &format!("Pi({n:?}|{m:?})"),
+                &v,
+                P::Zero(false),
+                P::Zero(im_neg),
+                64,
+                RoundingMode::ToEven,
+                &mut cc,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// M5: infinite non-real n, finite m != 1 (and conjugates). `n = +inf + iy` is row 4c with sign(y): `(sigma, sign y)`,
+/// `sigma = -sign Re(K - E)` (+ when K = E); `n = -inf + iy` is row 4d with sign(y) for n's zero: real m < 1 gives
+/// `(+, sign y)`, non-real m and m > 1 +- 0i give `(+, sign Im(K - E))`; `Im n` infinite gives `(+, sign Im n)`.
+/// Cassie derived these by hand; the independent check is the detour quadrature (no R_J) in
+/// `~/spence-work/zf-cruling/oracle/r4_m4_m5_quad.py`, log 1312-r4-m4m5-oracle.log / 1313-r4-m4m5-oracle2.log (80 M5 rows PASS).
+#[test]
+fn r4_m5_pi_complete_at_other_infinite_n() -> Res {
+    let mut cc = cc()?;
+    // (m, Re(K - E) > 0, Some(Im(K - E) < 0) or None for real m < 1)
+    let ms = [
+        (c(num(1, -1, false), zero(false)), true, None),
+        (c(num(3, 0, true), zero(false)), false, None),
+        (c(num(999, -10, false), zero(false)), true, None),
+        (c(zero(false), zero(false)), false, None),
+        (c(num(1, 0, false), num(1, 0, false)), true, Some(false)),
+        (c(num(1, 0, false), num(1, 0, true)), true, Some(true)),
+        (c(num(2, 0, false), zero(false)), true, Some(false)),
+        (c(num(2, 0, false), zero(true)), true, Some(true)),
+    ];
+    for (m, ke_re_pos, ke_im_neg) in &ms {
+        for y_neg in [false, true] {
+            let y = || num(1, 0, y_neg);
+            let cases = [
+                (c(inf(false), y()), *ke_re_pos, y_neg),
+                (c(inf(true), y()), false, ke_im_neg.unwrap_or(y_neg)),
+                (c(num(3, 0, false), inf(y_neg)), false, y_neg),
+                (c(inf(false), inf(y_neg)), false, y_neg),
+                (c(inf(true), inf(y_neg)), false, y_neg),
+            ];
+            for (n, re_neg, im_neg) in &cases {
+                for p in [1usize, 33, 64, 128] {
+                    for rm in MODES {
+                        let v = n.elliptic_pi_complete(m, p, rm, &mut cc);
+                        want_parts(
+                            &format!("Pi({n:?}|{m:?})"),
+                            &v,
+                            P::Zero(*re_neg),
+                            P::Zero(*im_neg),
+                            p,
+                            rm,
+                            &mut cc,
+                        )?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
