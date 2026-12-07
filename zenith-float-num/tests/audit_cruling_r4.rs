@@ -61,6 +61,8 @@ enum P {
     Finite(bool),
     /// equal to zf's real asin(+-1) at the word-rounded p and the same mode (π/2 correctly rounded)
     HalfPi(bool),
+    /// half of `HalfPi` (π/4 correctly rounded: the binary scaling is exact)
+    QuarterPi(bool),
     /// exactly +1
     One,
 }
@@ -74,6 +76,13 @@ fn part_ok(v: &ExactNum, want: P, p: usize, rm: RoundingMode, cc: &mut Consts) -
         P::HalfPi(n) => {
             let hp = num(1, 0, n).asin(p.div_ceil(64) * 64, rm, cc);
             v.compare(&hp) == Some(0)
+        }
+        P::QuarterPi(n) => {
+            let w = p.div_ceil(64) * 64;
+            let qp = num(1, 0, n)
+                .asin(w, rm, cc)
+                .ldexp(-1, w, RoundingMode::None);
+            v.compare(&qp) == Some(0)
         }
     }
 }
@@ -504,13 +513,44 @@ fn r4_m6_elliptic_f_e_at_m_one_refuse_mixed_cut_sides() -> Res {
                         for rm in MODES {
                             let f = x.elliptic_f(&m1, p, rm, &mut cc);
                             let e = x.elliptic_e(&m1, p, rm, &mut cc);
-                            let refused = f.re().err() == Some(Error::InvalidArgument)
-                                && e.re().err() == Some(Error::InvalidArgument);
-                            if refused == same_side {
-                                return Err(format!(
-                                    "M6 x={x:?} m={m1:?} p={p} {rm:?}: refused={refused}, want {}",
-                                    !same_side
-                                ));
+                            let refused = |v: &ExactComplex| {
+                                v.re().err() == Some(Error::InvalidArgument)
+                                    && v.im().err() == Some(Error::InvalidArgument)
+                            };
+                            let label = format!("M6 x={x:?} m={m1:?} p={p} {rm:?}");
+                            if !same_side {
+                                // M6c: F and E each refuse.
+                                if !refused(&f) || !refused(&e) {
+                                    return Err(format!(
+                                        "{label}: want F and E refused, got F={f:?} E={e:?}"
+                                    ));
+                                }
+                                continue;
+                            }
+                            // M6b: F = atanh(x) on the shared side, E = x; checked separately.
+                            let e_is_x = e.re().compare(x.re()) == Some(0)
+                                && e.re().is_negative() == x.re().is_negative()
+                                && e.im().is_zero()
+                                && e.im().is_negative() == x.im().is_negative();
+                            if !e_is_x {
+                                return Err(format!("{label}: want E = x, got {e:?}"));
+                            }
+                            if x_inf {
+                                // catanh(+-inf +- i0) = (+-0, +-pi/2) (C99 Annex G).
+                                want_parts(
+                                    &label,
+                                    &f,
+                                    P::Zero(x_re_neg),
+                                    P::HalfPi(x_im_neg),
+                                    p,
+                                    rm,
+                                    &mut cc,
+                                )?;
+                            } else if f.re().is_nan()
+                                || f.im().is_nan()
+                                || f.re().is_negative() != x_re_neg
+                            {
+                                return Err(format!("{label}: want F = atanh(x), got {f:?}"));
                             }
                         }
                     }
@@ -895,6 +935,144 @@ fn r4_row5_pi_complete_m1_at_infinite_non_real_n() -> Res {
                         want_parts(&format!("Pi({n:?}|{m:?})"), &v, re, im, p, rm, &mut cc)?;
                     }
                 }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The infinite inputs of the RC1 tests: every sign quadrant, real and imaginary axes, finite other part, diagonals.
+fn rc1_infinite_xs() -> Vec<ExactComplex> {
+    let mut v = Vec::new();
+    for re_neg in [false, true] {
+        for im in [
+            zero(false),
+            zero(true),
+            num(3, -1, false),
+            num(3, -1, true),
+            inf(false),
+            inf(true),
+        ] {
+            v.push(c(inf(re_neg), im));
+        }
+    }
+    for re in [zero(false), zero(true), num(2, 0, false), num(2, 0, true)] {
+        for im_neg in [false, true] {
+            v.push(c(re.neg_ref().neg_ref(), inf(im_neg)));
+        }
+    }
+    v
+}
+
+/// C99 Annex G (G.6.2.3 catanh, G.6.2.2 casinh with casin(z) = -i casinh(iz)) at infinite z, conjugate and odd symmetry:
+/// catanh(z) = (sign(Re z) 0, sign(Im z) pi/2); casin(+-inf + iy) = (+-pi/2, sign(y) inf), casin(r +- i inf) =
+/// (sign(r) 0, +-inf), casin(+-inf +- i inf) = (+-pi/4, +-inf). pi/2 and pi/4 correctly rounded in every mode.
+fn rc1_want_atanh(x: &ExactComplex) -> (P, P) {
+    (
+        P::Zero(x.re().is_negative()),
+        P::HalfPi(x.im().is_negative()),
+    )
+}
+
+fn rc1_want_asin(x: &ExactComplex) -> (P, P) {
+    let re = match (x.re().is_inf(), x.im().is_inf()) {
+        (true, false) => P::HalfPi(x.re().is_negative()),
+        (false, true) => P::Zero(x.re().is_negative()),
+        _ => P::QuarterPi(x.re().is_negative()),
+    };
+    (re, P::Inf(x.im().is_negative()))
+}
+
+const RC1_PRECS: [usize; 10] = [1, 2, 32, 33, 53, 64, 65, 128, 1024, 8192];
+
+/// RC1 (Cassie's fix-check at 81e1ecbc): complex atanh and asin at infinite input follow Annex G instead of refusing.
+#[test]
+fn rc1_catanh_casin_annex_g_at_infinity() -> Res {
+    let mut cc = cc()?;
+    for x in rc1_infinite_xs() {
+        for p in RC1_PRECS {
+            for rm in MODES {
+                let (re, im) = rc1_want_atanh(&x);
+                want_parts(
+                    &format!("atanh({x:?})"),
+                    &x.atanh(p, rm, &mut cc),
+                    re,
+                    im,
+                    p,
+                    rm,
+                    &mut cc,
+                )?;
+                let (re, im) = rc1_want_asin(&x);
+                want_parts(
+                    &format!("asin({x:?})"),
+                    &x.asin(p, rm, &mut cc),
+                    re,
+                    im,
+                    p,
+                    rm,
+                    &mut cc,
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// RC1 / M6a / M6b / N1: F(x | 1 +- 0i) = catanh(x) and E(x | 1 +- 0i) = x at infinite x (M6c conflicts, real x with
+/// sign(Im m) != sign(Re x) sign(Im x), keep refusing); F(x | 0) = E(x | 0) = casin(x), e.g. F(inf + i inf | 0) =
+/// (pi/4, +inf), F(+inf + 0i | 1 + 0i) = (+0, +pi/2), F(+0 + i inf | 1) = (+0, pi/2).
+#[test]
+fn rc1_elliptic_f_e_at_infinite_x_m_zero_and_one() -> Res {
+    let mut cc = cc()?;
+    for x in rc1_infinite_xs() {
+        for p in [1usize, 32, 64, 128] {
+            for rm in MODES {
+                for m_neg in [false, true] {
+                    let m1 = c(num(1, 0, false), zero(m_neg));
+                    let label = format!("x={x:?} m={m1:?}");
+                    let f = x.elliptic_f(&m1, p, rm, &mut cc);
+                    let e = x.elliptic_e(&m1, p, rm, &mut cc);
+                    let conflict =
+                        x.im().is_zero() && m_neg != (x.re().is_negative() != x.im().is_negative());
+                    if conflict {
+                        if f.re().err() != Some(Error::InvalidArgument)
+                            || e.re().err() != Some(Error::InvalidArgument)
+                        {
+                            return Err(format!("M6c {label} p={p} {rm:?}: want F and E refused, got F={f:?} E={e:?}"));
+                        }
+                        continue;
+                    }
+                    let (re, im) = rc1_want_atanh(&x);
+                    want_parts(&format!("F({label})"), &f, re, im, p, rm, &mut cc)?;
+                    let same = |a: &ExactNum, b: &ExactNum| {
+                        a.is_inf() == b.is_inf()
+                            && a.is_negative() == b.is_negative()
+                            && a.compare(b) == Some(0)
+                    };
+                    if !same(e.re(), x.re()) || !same(e.im(), x.im()) {
+                        return Err(format!("E({label}) p={p} {rm:?}: want x, got {e:?}"));
+                    }
+                }
+                let m0 = c(zero(false), zero(false));
+                let (re, im) = rc1_want_asin(&x);
+                want_parts(
+                    &format!("F({x:?}|0)"),
+                    &x.elliptic_f(&m0, p, rm, &mut cc),
+                    re,
+                    im,
+                    p,
+                    rm,
+                    &mut cc,
+                )?;
+                want_parts(
+                    &format!("E({x:?}|0)"),
+                    &x.elliptic_e(&m0, p, rm, &mut cc),
+                    re,
+                    im,
+                    p,
+                    rm,
+                    &mut cc,
+                )?;
             }
         }
     }
