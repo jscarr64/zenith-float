@@ -790,13 +790,14 @@ mod tests {
         z
     }
 
-    /// Exact signed zeros of S, C and Si at dest \(2^{59}\) must return immediately
+    /// Exact signed zeros of S, C and Si at dest `MAX_PRECISION` must return immediately
     /// with a compact mantissa. C99 oddness and conjugate symmetry fix the signs;
     /// S takes the opposite imaginary sign from the operand (the existing p=64
     /// axis convention).
     #[test]
-    fn zf_fresnel_and_si_signed_zero_at_dest_2_59_returns_immediately() -> Result<(), String> {
-        let p = 1usize << 59;
+    fn zf_fresnel_and_si_signed_zero_at_dest_max_precision_returns_immediately(
+    ) -> Result<(), String> {
+        let p = crate::defs::MAX_PRECISION;
         let rm = RoundingMode::ToEven;
         let mut cc = Consts::new().must("Consts")?;
         for (re_neg, im_neg) in [(false, false), (false, true), (true, false), (true, true)] {
@@ -805,7 +806,7 @@ mod tests {
             let s = z.fresnel_s(p, rm, &mut cc);
             assert!(
                 crate::test_time::within(t0.elapsed(), std::time::Duration::from_secs(1)),
-                "fresnel_s at dest 2^59 took {:?}",
+                "fresnel_s at dest MAX_PRECISION took {:?}",
                 t0.elapsed()
             );
             assert!(
@@ -823,7 +824,7 @@ mod tests {
             let c = z.fresnel_c(p, rm, &mut cc);
             assert!(
                 crate::test_time::within(t0.elapsed(), std::time::Duration::from_secs(1)),
-                "fresnel_c at dest 2^59 took {:?}",
+                "fresnel_c at dest MAX_PRECISION took {:?}",
                 t0.elapsed()
             );
             assert!(
@@ -841,7 +842,7 @@ mod tests {
             let si = z.si(p, rm, &mut cc);
             assert!(
                 crate::test_time::within(t0.elapsed(), std::time::Duration::from_secs(1)),
-                "si at dest 2^59 took {:?}",
+                "si at dest MAX_PRECISION took {:?}",
                 t0.elapsed()
             );
             assert!(

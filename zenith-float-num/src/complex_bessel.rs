@@ -2405,7 +2405,7 @@ mod tests {
     }
 
     /// Integer-order J, I, Y, K at z = 0, and I at +∞, are exact values that
-    /// must not allocate a dest-sized mantissa. Dest \(2^{59}\) must return
+    /// must not allocate a dest-sized mantissa. Dest `MAX_PRECISION` must return
     /// immediately: J_(-2)(0)=I_(-2)(0)=0, J_0(0)=I_0(0)=1, Y_n(0)=−∞,
     /// K_n(0)=+∞ (DLMF 10.4.1 / 10.27.3).
     #[test]
@@ -2424,7 +2424,7 @@ mod tests {
         let j = z0.bessel_j_nu(&nm2, p, rm, &mut cc);
         assert!(
             crate::test_time::within(t0.elapsed(), std::time::Duration::from_secs(1)),
-            "J_(-2)(0) at dest 2^59 took {:?}",
+            "J_(-2)(0) at dest MAX_PRECISION took {:?}",
             t0.elapsed()
         );
         assert!(
@@ -2436,7 +2436,7 @@ mod tests {
         let i = z0.bessel_i(&nm2, p, rm, &mut cc);
         assert!(
             crate::test_time::within(t0.elapsed(), std::time::Duration::from_secs(1)),
-            "I_(-2)(0) at dest 2^59 took {:?}",
+            "I_(-2)(0) at dest MAX_PRECISION took {:?}",
             t0.elapsed()
         );
         assert!(
@@ -2448,7 +2448,7 @@ mod tests {
         let j0 = z0.bessel_j_nu(&n0, p, rm, &mut cc);
         assert!(
             crate::test_time::within(t0.elapsed(), std::time::Duration::from_secs(1)),
-            "J_0(0) at dest 2^59 took {:?}",
+            "J_0(0) at dest MAX_PRECISION took {:?}",
             t0.elapsed()
         );
         assert!(
@@ -2460,7 +2460,7 @@ mod tests {
         let i0 = z0.bessel_i(&n0, p, rm, &mut cc);
         assert!(
             crate::test_time::within(t0.elapsed(), std::time::Duration::from_secs(1)),
-            "I_0(0) at dest 2^59 took {:?}",
+            "I_0(0) at dest MAX_PRECISION took {:?}",
             t0.elapsed()
         );
         assert!(
@@ -2472,7 +2472,7 @@ mod tests {
         let y = z0.bessel_y(&nm2, p, rm, &mut cc);
         assert!(
             crate::test_time::within(t0.elapsed(), std::time::Duration::from_secs(1)),
-            "Y_(-2)(0) at dest 2^59 took {:?}",
+            "Y_(-2)(0) at dest MAX_PRECISION took {:?}",
             t0.elapsed()
         );
         assert!(
@@ -2484,7 +2484,7 @@ mod tests {
         let ym = z0m.bessel_y(&nm2, p, rm, &mut cc);
         assert!(
             crate::test_time::within(t0.elapsed(), std::time::Duration::from_secs(1)),
-            "Y_(-2)(0-0i) at dest 2^59 took {:?}",
+            "Y_(-2)(0-0i) at dest MAX_PRECISION took {:?}",
             t0.elapsed()
         );
         assert!(
@@ -2496,7 +2496,7 @@ mod tests {
         let k = z0.bessel_k(&nm2, p, rm, &mut cc);
         assert!(
             crate::test_time::within(t0.elapsed(), std::time::Duration::from_secs(1)),
-            "K_(-2)(0) at dest 2^59 took {:?}",
+            "K_(-2)(0) at dest MAX_PRECISION took {:?}",
             t0.elapsed()
         );
         assert!(
@@ -2508,7 +2508,7 @@ mod tests {
         let km = z0m.bessel_k(&nm2, p, rm, &mut cc);
         assert!(
             crate::test_time::within(t0.elapsed(), std::time::Duration::from_secs(1)),
-            "K_(-2)(0-0i) at dest 2^59 took {:?}",
+            "K_(-2)(0-0i) at dest MAX_PRECISION took {:?}",
             t0.elapsed()
         );
         assert!(
@@ -2521,7 +2521,7 @@ mod tests {
         let ii = zinf.bessel_i(&n0, p, rm, &mut cc);
         assert!(
             crate::test_time::within(t0.elapsed(), std::time::Duration::from_secs(1)),
-            "I_0(+∞) at dest 2^59 took {:?}",
+            "I_0(+∞) at dest MAX_PRECISION took {:?}",
             t0.elapsed()
         );
         assert!(
@@ -2553,7 +2553,7 @@ mod tests {
     }
 
     /// DLMF limits at z=0 and z=+∞ that used to return InvalidArgument, as
-    /// compact values with no dest-sized allocation (dest 2^59 must return
+    /// compact values with no dest-sized allocation (dest `MAX_PRECISION` must return
     /// immediately). Paul call per the cited DLMF paragraphs; signed zeros
     /// follow Im z, as for the existing integer-order and I(+∞) compact paths, except
     /// J/I_ν(+0±0i) for real non-integer ν < 0: −sgnΓ(ν+1)·sgn(Im z)·0 (FLINT direction, Jeff 2026-11-22).
@@ -2576,12 +2576,12 @@ mod tests {
         // 10.30.1 one-sided z→0+; arg(0±0i)=0). 10.2.2 / 10.25.2 do not define
         // a finite value; FLINT 3.6 at exact 0 is indeterminate. Compact +Inf
         // is a Paul call per those limit formulas, not a Jeff ruling.
-        // (no dest-sized allocation); dest 2^59 must still return immediately.
+        // (no dest-sized allocation); dest `MAX_PRECISION` must still return immediately.
         let t0 = std::time::Instant::now();
         let j = z0.bessel_j_nu(&nmh, p, rm, &mut cc);
         assert!(
             crate::test_time::within(t0.elapsed(), std::time::Duration::from_secs(1)),
-            "J_-1/2(0) at dest 2^59 took {:?}",
+            "J_-1/2(0) at dest MAX_PRECISION took {:?}",
             t0.elapsed()
         );
         assert!(
@@ -2709,7 +2709,7 @@ mod tests {
         let _ = z0.bessel_k(&ph, p, rm, &mut cc);
         assert!(
             crate::test_time::within(t0.elapsed(), std::time::Duration::from_secs(1)),
-            "compact J/Y/K limits at dest 2^59 took {:?}",
+            "compact J/Y/K limits at dest MAX_PRECISION took {:?}",
             t0.elapsed()
         );
         Ok(())

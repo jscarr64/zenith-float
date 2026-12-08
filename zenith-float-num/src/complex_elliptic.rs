@@ -3517,26 +3517,37 @@ mod tests {
             let e = z0.elliptic_e_complete(p, rm, &mut cc);
             assert_refused_fast("E(0-0i)", e, t1);
 
-            // Exact specials still return first (no dest allocation).
+            // Above the ceiling even the exact specials are refused: the check comes first.
             let one = crate::complex::compact_one();
             let t2 = std::time::Instant::now();
             let k1 = one.elliptic_k(p, rm, &mut cc);
-            assert!(
-                crate::test_time::within(t2.elapsed(), std::time::Duration::from_secs(1)),
-                "K(1) took {:?}",
-                t2.elapsed()
-            );
-            assert!(k1.re().is_inf_pos() && k1.im().is_zero(), "K(1) got {k1:?}");
+            assert_refused_fast("K(1)", k1, t2);
             let t3 = std::time::Instant::now();
             let e1 = one.elliptic_e_complete(p, rm, &mut cc);
-            assert!(
-                crate::test_time::within(t3.elapsed(), std::time::Duration::from_secs(1)),
-                "E(1) took {:?}",
-                t3.elapsed()
-            );
-            assert_eq!(e1.re().compare(&ExactNum::from_u8(1, 64)), Some(0));
-            assert!(e1.im().is_zero(), "E(1) im {:?}", e1.im());
+            assert_refused_fast("E(1)", e1, t3);
         }
+        // At the ceiling the exact specials still return first (no dest allocation).
+        let p = crate::defs::MAX_PRECISION;
+        let rm = RoundingMode::ToEven;
+        let mut cc = Consts::new().must("Consts")?;
+        let one = crate::complex::compact_one();
+        let t2 = std::time::Instant::now();
+        let k1 = one.elliptic_k(p, rm, &mut cc);
+        assert!(
+            crate::test_time::within(t2.elapsed(), std::time::Duration::from_secs(1)),
+            "K(1) took {:?}",
+            t2.elapsed()
+        );
+        assert!(k1.re().is_inf_pos() && k1.im().is_zero(), "K(1) got {k1:?}");
+        let t3 = std::time::Instant::now();
+        let e1 = one.elliptic_e_complete(p, rm, &mut cc);
+        assert!(
+            crate::test_time::within(t3.elapsed(), std::time::Duration::from_secs(1)),
+            "E(1) took {:?}",
+            t3.elapsed()
+        );
+        assert_eq!(e1.re().compare(&ExactNum::from_u8(1, 64)), Some(0));
+        assert!(e1.im().is_zero(), "E(1) im {:?}", e1.im());
         Ok(())
     }
 

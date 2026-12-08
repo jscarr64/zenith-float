@@ -2586,10 +2586,16 @@ impl ExactNum {
     /// The function returns NaN (`InvalidArgument`) if `e` is less than EXPONENT_MIN or greater than EXPONENT_MAX, or if `m`
     /// is wider than `MAX_PRECISION` bits.
     pub fn from_words(m: &[Word], s: Sign, e: Exponent) -> Self {
-        let width = m.len().saturating_mul(WORD_BIT_SIZE);
-        if !crate::defs::precision_in_range(width) {
+        if !crate::defs::precision_in_range(m.len().saturating_mul(WORD_BIT_SIZE)) {
             return Self::nan(Some(Error::InvalidArgument));
         }
+        Self::from_words_body(m, s, e)
+    }
+
+    /// Body of [`Self::from_words`]: the same construction without the ceiling check, for the kernels at working widths
+    /// up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn from_words_body(m: &[Word], s: Sign, e: Exponent) -> Self {
+        let width = m.len().saturating_mul(WORD_BIT_SIZE);
         Self::result_to_ext(
             with_prec(width, || ExactNumNumber::from_words(m, s, e)),
             false,
@@ -3427,28 +3433,28 @@ Accuracy: correctly-rounded",
             // part is self rebuilt from its words.
             let mut int_m = Mantissa::from_words(width, words)?;
             int_m.set_zero();
-            let int_part = Self::from_words(int_m.digits(), sign, e);
-            let frac_part = Self::from_words(words, sign, e);
+            let int_part = Self::from_words_body(int_m.digits(), sign, e);
+            let frac_part = Self::from_words_body(words, sign, e);
             return Ok((int_part, frac_part));
         }
         let e_usize = usize::try_from(e).map_err(|_| Error::InvalidArgument)?;
         if e_usize >= n {
             // No fractional bits: the integer part is self rebuilt from its
             // words, the fractional part is a signed zero.
-            let int_part = Self::from_words(words, sign, e);
+            let int_part = Self::from_words_body(words, sign, e);
             let mut frac_m = Mantissa::from_words(width, words)?;
             frac_m.set_zero();
-            let frac_part = Self::from_words(frac_m.digits(), sign, e);
+            let frac_part = Self::from_words_body(frac_m.digits(), sign, e);
             return Ok((int_part, frac_part));
         }
         // 0 < e < n (so `self` is normal and `n` is the full width): split
         // the mantissa at the binary point.
         let mut int_m = Mantissa::from_words(width, words)?;
         int_m.mask_bits(n - e_usize, false);
-        let int_part = Self::from_words(int_m.digits(), sign, e);
+        let int_part = Self::from_words_body(int_m.digits(), sign, e);
         let mut frac_m = Mantissa::from_words(width, words)?;
         frac_m.mask_bits(e_usize, true);
-        let frac_part = Self::from_words(frac_m.digits(), sign, e);
+        let frac_part = Self::from_words_body(frac_m.digits(), sign, e);
         Ok((int_part, frac_part))
     }
 
@@ -3641,7 +3647,7 @@ Accuracy: correctly-rounded",
             )
         } else {
             match self.value_parts() {
-                Some((words, _, sign, e, _)) => Self::from_words(words, sign, e),
+                Some((words, _, sign, e, _)) => Self::from_words_body(words, sign, e),
                 None => return Err(Error::InvalidArgument),
             }
         };
@@ -6614,6 +6620,23 @@ mod tests {
     }
 
     use crate::common::util::rand_p;
+
+    /// The integer queries work at a kernel's working width above the ceiling: `polygamma` near the ceiling asks
+    /// `to_u64` of an order built at its working width, and `ExactNum::from_words` (a public, checked constructor)
+    /// inside them refused that width, so the kernel returned `NaN(InvalidArgument)` where main computes.
+    #[test]
+    fn integer_queries_work_at_a_working_width_above_the_ceiling() {
+        let w = crate::defs::MAX_PRECISION + 2 * WORD_BIT_SIZE;
+        let four = ExactNum::from_u64_body(4, w);
+        assert_eq!(four.to_u64(RoundingMode::None), Ok(4));
+        let seven_halves = ExactNum::from_u64_body(7, w).div_body(
+            &ExactNum::from_u64_body(2, w),
+            w,
+            RoundingMode::None,
+        );
+        assert_eq!(seven_halves.to_i64(RoundingMode::ToZero), Ok(3));
+        assert_eq!(seven_halves.to_i64(RoundingMode::FromZero), Ok(4));
+    }
     use crate::defs::DEFAULT_P;
     use crate::Consts;
     use crate::Error;
