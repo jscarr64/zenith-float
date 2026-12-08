@@ -82,3 +82,15 @@
   estimate off the rigorous path): at `z = 1 + 30 i`, `nu = 0` (`b = 47`, flag false) the returned peak is the sum exponent plus
   `b`; red under the mutant (`-49` against `45`), green on HEAD. Under the mutant `bessel_i_series` computes `measured = 0` and
   never widens the guard, which no output value shows by itself, so the helper's result is pinned.
+- num (I-series) test, second mutant at the same site: `complex_bessel.rs:1225:44` `+ -> *` (`se * b`) is also killed by
+  `i_series_estimated_peak_is_b_bits_above_the_sum`: at `se = -2`, `b = 47` the sum is `45` and the product `-94`, so the row cannot
+  coincide (red under the mutant: left `Some(-94)`, right `Some(45)`).
+- num (Kelvin Debye) mutant `kelvin_debye.rs:38:5` (`ex_zero -> ExactNum` replaced with `Default::default()`) is equivalent.
+  `ExactNum::default()` is `ExactNum::new(DEFAULT_P)` (`ext.rs:5225-5229`, `DEFAULT_P = 128` at `defs.rs:99`); `ex_zero` is
+  `ExactNum::new(DEBYE_EXACT_P)`, `DEBYE_EXACT_P = 640` (`kelvin_debye.rs:29, 37-39`). Both are `+0` (`ext.rs:66-68`, "value of 0");
+  only the precision of the stored zero differs, 128 against 640. That precision is never read: the file has no `.precision()` call,
+  and every consumer of a polynomial coefficient is either a zero test (`is_zero`: `pmul` 51-57, `padd_scaled`, `pdiv_w` 117-135,
+  `debye_majorant` 222-233) or an operation with an explicit result width, which for a zero operand gives the same `0`
+  at that width (`add_ref`/`mul_ref`/`div_ref(.., p | w, ..)` at `pmul`, `padd_scaled`, `pdiv_w`, `debye_e_at` 295-305, `debye_k_s`
+  308-319; `abs_ref().round(64, ..)` at `debye_majorant`, `debye_e_size` 322-336). `add_ref` is "bit-identical to `add`" at the width
+  asked (`ext.rs:137-145`), so a narrower exact zero operand cannot change a sum.
