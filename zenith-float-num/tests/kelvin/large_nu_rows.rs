@@ -26,34 +26,7 @@ use zenith_float_num::{Error, ExactNum, RawKind, RoundingMode, Sign};
 use zenith_float_testkit::test_time;
 
 /// The rows whose sourced value is still pending (`value_pending_unit_b`), as `id func`.
-const PENDING_ROWS: [&str; 26] = [
-    "nu=2^31,x=2^20 ber",
-    "nu=2^31,x=2^20 bei",
-    "nu=2^32,x=2^20 ber",
-    "nu=2^32,x=2^20 bei",
-    "nu=2^40,x=2^20 ber",
-    "nu=2^40,x=2^20 bei",
-    "nu=2^19,x=2^18 ber",
-    "nu=2^19,x=2^18 bei",
-    "nu=2^20,x=2^18 ber",
-    "nu=2^20,x=2^18 bei",
-    "nu=2^20,x=257*2^10 ber",
-    "nu=2^20,x=257*2^10 bei",
-    "nu=2^21,x=2^18 ber",
-    "nu=2^21,x=2^18 bei",
-    "nu=2^21,x=2^19 ber",
-    "nu=2^21,x=2^19 bei",
-    "nu=2^32-1,x=2^60 ber",
-    "nu=2^32-1,x=2^60 bei",
-    "nu=2^32,x=2^60 ber",
-    "nu=2^32,x=2^60 bei",
-    "nu=2^32+1,x=2^60 ber",
-    "nu=2^32+1,x=2^60 bei",
-    "nu=2^36,x=2^60 ber",
-    "nu=2^36,x=2^60 bei",
-    "nu=-2^32,x=2^60 ber",
-    "nu=-2^32,x=2^60 bei",
-];
+const PENDING_ROWS: [&str; 0] = [];
 
 const ROWS: &str = include_str!("../contract/kelvin_large_nu_rows.tsv");
 
@@ -266,6 +239,9 @@ fn kelvin_large_nu_value_pending_rows() -> Result<(), String> {
     if listed != want {
         return Err(format!("pending rows changed: {listed:?}, pinned {want:?}"));
     }
+    if listed.is_empty() {
+        return Ok(());
+    }
     check(&["value_pending_unit_b"])
 }
 
@@ -296,28 +272,7 @@ const OVF_HELD_FB: usize = 36;
 /// `nu = 2^40` at `x = 2^62` (`nu^2/x = 2^18`: no certified sign yet; the leading-phase sign it used to take was
 /// wrong for ber and kei there, Arb 400000 bits and Debye agreeing). Ruling 2026-12-08 01:01 CT: pinned as value
 /// required; the branch goes to no PR while any row is pending.
-const OVF_PENDING_ROWS: [&str; 20] = [
-    "nu=2^32,x=2^60 ber",
-    "nu=2^32,x=2^60 bei",
-    "nu=2^32,x=2^60 ker",
-    "nu=2^32,x=2^60 kei",
-    "nu=2^32,x=2^61 ber",
-    "nu=2^32,x=2^61 bei",
-    "nu=2^32,x=2^61 ker",
-    "nu=2^32,x=2^61 kei",
-    "nu=-2^32,x=2^60 ber",
-    "nu=-2^32,x=2^60 bei",
-    "nu=-2^32,x=2^60 ker",
-    "nu=-2^32,x=2^60 kei",
-    "nu=-2^32,x=2^61 ber",
-    "nu=-2^32,x=2^61 bei",
-    "nu=-2^32,x=2^61 ker",
-    "nu=-2^32,x=2^61 kei",
-    "nu=2^40,x=2^62 ber",
-    "nu=2^40,x=2^62 bei",
-    "nu=2^40,x=2^62 ker",
-    "nu=2^40,x=2^62 kei",
-];
+const OVF_PENDING_ROWS: [&str; 0] = [];
 
 /// A result as the table writes it: `F neg m e` (odd `m`, value `m 2^e`), `Inf neg`, `Zero neg`, or the NaN; and
 /// whether it is flagged inexact (an infinity carries no flag).
@@ -368,15 +323,40 @@ fn ovf_run(func: &str, nu: &str, x: &str, limit: Duration) -> Result<Vec<(String
     }
 }
 
-/// Every row in every mode: the required result (inexact), a pending row's quick refusal, or a held `None`
-/// overflow as the signed infinity of the right sign.
+/// `contract/kelvin_large_nu_modes.tsv`: the large-order rows below the exponent range (`nu = 2^19 .. 2^40` at
+/// `x = 2^18 .. 2^20`, `nu = +-2^32 .. 2^36` at `x = 2^60`), ber/bei at p = 64 in every mode, in the same layout as
+/// [`OVF_ROWS`]: the power series with measured cancellation, or Arb, with Debye DLMF 10.19.3 as the second source.
+const MODES_ROWS: &str = include_str!("../contract/kelvin_large_nu_modes.tsv");
+
+/// Release-step limit for one [`MODES_ROWS`] row in all 7 modes (the slowest, `nu = 2^20` at `x = 257 2^10`, takes
+/// about 2.3 s per mode).
+const MODES_LIMIT: Duration = Duration::from_secs(30);
+
+/// Every row of [`OVF_ROWS`] in every mode: the required result (inexact), a pending row's quick refusal, or a held
+/// `None` overflow as the signed infinity of the right sign.
 #[test]
 fn kelvin_overflow_sign_rows() -> Result<(), String> {
+    check_mode_table(OVF_ROWS, &OVF_PENDING_ROWS, OVF_HELD_FB, 268, VALUE_LIMIT)
+}
+
+/// Every row of [`MODES_ROWS`] in every mode, bit for bit and inexact.
+#[test]
+fn kelvin_large_nu_mode_rows() -> Result<(), String> {
+    check_mode_table(MODES_ROWS, &[], 0, 26, MODES_LIMIT)
+}
+
+fn check_mode_table(
+    table: &str,
+    pinned: &[&str],
+    held_fb: usize,
+    n_rows: usize,
+    row_limit: Duration,
+) -> Result<(), String> {
     memory_watchdog();
-    let limit = test_time::budget(VALUE_LIMIT)?;
+    let limit = test_time::budget(row_limit)?;
     let (mut bad, mut held, mut n) = (Vec::new(), 0usize, 0usize);
     let mut pending = Vec::new();
-    for line in OVF_ROWS
+    for line in table
         .lines()
         .filter(|l| !l.starts_with('#') && !l.is_empty())
     {
@@ -417,7 +397,7 @@ fn kelvin_overflow_sign_rows() -> Result<(), String> {
             }
         }
     }
-    let mut want_pending: Vec<String> = OVF_PENDING_ROWS.iter().map(|s| (*s).to_owned()).collect();
+    let mut want_pending: Vec<String> = pinned.iter().map(|s| (*s).to_owned()).collect();
     pending.sort();
     want_pending.sort();
     if pending != want_pending {
@@ -425,16 +405,14 @@ fn kelvin_overflow_sign_rows() -> Result<(), String> {
             "pending rows changed: {pending:?}, pinned {want_pending:?}"
         ));
     }
-    if held != OVF_HELD_FB {
-        bad.push(format!(
-            "held NONE-GAP F-B cells: {held}, pinned {OVF_HELD_FB}"
-        ));
+    if held != held_fb {
+        bad.push(format!("held NONE-GAP F-B cells: {held}, pinned {held_fb}"));
     }
-    if n != 256 * 7 {
-        bad.push(format!("{n} cells, want {}", 256 * 7));
+    if n != n_rows * 7 {
+        bad.push(format!("{n} cells, want {}", n_rows * 7));
     }
     eprintln!(
-        "kelvin overflow sign rows: {n} cells, {held} held (F-B), {} failed",
+        "kelvin mode rows: {n} cells, {held} held (F-B), {} failed",
         bad.len()
     );
     if bad.is_empty() {

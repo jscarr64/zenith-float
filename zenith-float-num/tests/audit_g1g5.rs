@@ -991,21 +991,18 @@ fn refused(v: &ExactNum) -> bool {
 fn nu_refusals() -> Result<(), String> {
     let mut cc = cc()?;
     let cases = [
+        // nu = +-2^29 at T_old+4ulp, nu = +-3 2^31, 2^32 at 2^61 and nu = 2^33 at T_old-ulp are served by the large-order Hankel path
+        // (nu^2/x <= 32) since Unit B; their two-source values are rows of contract/kelvin_overflow_sign_rows.tsv.
         (
             "T_old+4ulp",
             num(0xfaf2329bd5c8356d + 4, -2),
-            vec![num(1, 29).neg(), num(1, 29), num(1, 40)],
+            vec![num(1, 40)],
         ),
-        // 2^31 served, 3 2^31 refused at 2^61; 2^32 served, 3 2^32 refused one ulp below T_old (measured).
-        (
-            "2^61",
-            num(1, 61),
-            vec![num(3, 31).neg(), num(3, 31), num(1, 32), num(1, 40)],
-        ),
+        ("2^61", num(1, 61), vec![num(1, 40)]),
         (
             "T_old-ulp",
             num(0xfaf2329bd5c8356c, -2),
-            vec![num(3, 32).neg(), num(3, 32), num(1, 33), num(1, 40)],
+            vec![num(3, 32).neg(), num(3, 32), num(1, 40)],
         ),
     ];
     // MODE-SUBSET mode-specific: refusal is independent of rm; nearest and a directed mode suffice
