@@ -64,22 +64,19 @@ fn pmul(a: &[ExactNum], b: &[ExactNum]) -> Poly {
     r
 }
 
-/// `a + c·b` exactly (`c` dyadic).
-fn padd_scaled(a: &[ExactNum], b: &[ExactNum], c: &ExactNum) -> Poly {
+/// `a + c·b` exactly (`c` dyadic), in place of `a`.
+fn padd_scaled(mut a: Poly, b: &[ExactNum], c: &ExactNum) -> Poly {
     let p = DEBYE_EXACT_P;
     let none = RoundingMode::None;
-    let len = a.len().max(b.len());
-    (0..len)
-        .map(|i| {
-            let x = a.get(i).map_or_else(ex_zero, ExactNum::exact_copy_ext);
-            match b.get(i) {
-                Some(y) if !y.is_zero() => {
-                    ExactNum::add_ref(&x, &ExactNum::mul_ref(y, c, p, none), p, none)
-                }
-                _ => x,
-            }
-        })
-        .collect()
+    if a.len() < b.len() {
+        a.resize_with(b.len(), ex_zero);
+    }
+    for (slot, y) in a.iter_mut().zip(b) {
+        if !y.is_zero() {
+            *slot = ExactNum::add_ref(slot, &ExactNum::mul_ref(y, c, p, none), p, none);
+        }
+    }
+    a
 }
 
 /// `F̃_1 = q²(1−q²)(5q²−1)/8` and `F̃_{s+1} = ½ q²(1−q²) F̃_s' − ½ Σ_{j=1}^{s−1} F̃_j F̃_{s−j}` (Dunster (5.5), (5.7);
@@ -108,38 +105,40 @@ fn debye_next_f(f: &[Poly]) -> Poly {
     let mhalf = half.neg_ref();
     for j in 1..s {
         if let (Some(a), Some(b)) = (f.get(j - 1), f.get(s - j - 1)) {
-            r = padd_scaled(&r, &pmul(a, b), &mhalf);
+            r = padd_scaled(r, &pmul(a, b), &mhalf);
         }
     }
     r
 }
 
 /// `a / (q² − q⁴)` exactly, or `None` if the division leaves a remainder (it never does for `F̃_s`, `G̃_{n,s}`).
+/// Bottom up: the `q^{k+2}` coefficient of `(q² − q⁴) Q` is `Q_k − Q_{k−2}`, so `Q_k = a_{k+2} + Q_{k−2}`; the
+/// division is exact iff `a_0 = a_1 = 0` and the two `Q_k` past `deg − 4` vanish.
 fn pdiv_w(a: &[ExactNum]) -> Option<Poly> {
     let p = DEBYE_EXACT_P;
     let none = RoundingMode::None;
-    let mut r: Poly = a.iter().map(ExactNum::exact_copy_ext).collect();
-    while r.len() > 1 && r.last().is_some_and(ExactNum::is_zero) {
-        r.pop();
-    }
-    let deg = r.len().saturating_sub(1);
+    let deg = a.iter().rposition(|c| !c.is_zero()).unwrap_or(0);
     if deg < 4 {
-        return r
+        return a
             .iter()
             .all(ExactNum::is_zero)
             .then(|| Vec::from([ex_zero()]));
     }
-    let mut quo: Poly = (0..deg - 3).map(|_| ex_zero()).collect();
-    for d in (4..=deg).rev() {
-        // r[d] q^d = c q^{d−4} (q² − q⁴) + ..., c = −r[d]; then r[d−2] −= c.
-        let c = r.get(d)?.neg_ref();
-        let lo = r.get(d - 2)?;
-        let new_lo = ExactNum::sub_ref(lo, &c, p, none);
-        *r.get_mut(d - 2)? = new_lo;
-        *r.get_mut(d)? = ex_zero();
-        *quo.get_mut(d - 4)? = c;
+    if !(a.first()?.is_zero() && a.get(1)?.is_zero()) {
+        return None;
     }
-    r.iter().all(ExactNum::is_zero).then_some(quo)
+    let zero = ex_zero();
+    let mut quo: Poly = Vec::with_capacity(deg - 1);
+    for k in 0..=deg - 2 {
+        let prev = if k >= 2 { quo.get(k - 2)? } else { &zero };
+        let qk = ExactNum::add_ref(a.get(k + 2)?, prev, p, none);
+        quo.push(qk);
+    }
+    if !(quo.get(deg - 3)?.is_zero() && quo.get(deg - 2)?.is_zero()) {
+        return None;
+    }
+    quo.truncate(deg - 3);
+    Some(quo)
 }
 
 /// Polynomials of the expansion, grown on demand: `F̃_s`, `P_s = F̃_s/(q²(1−q²))` (index `s − 1`).
@@ -178,7 +177,7 @@ impl DebyePolys {
         for k in s..n {
             let a = self.f.get(k.checked_sub(1)?)?;
             let b = self.f.get((s + n - k - 1).checked_sub(1)?)?;
-            g = padd_scaled(&g, &pmul(a, b), &one);
+            g = padd_scaled(g, &pmul(a, b), &one);
         }
         pdiv_w(&g)
     }
@@ -379,10 +378,11 @@ fn debye_log_value(
     let mut sum_size = ExactNum::new(64);
     let mut inv = ExactNum::from_u8(1, w);
     let mut inv_up = ExactNum::from_u8(1, 64);
+    let anu_lo = anu.abs_ref().round(64, RoundingMode::Down);
     for s in 1..n {
         let ps = polys.p_s(s)?;
         inv = inv.div(&anu, w, none);
-        inv_up = inv_up.div(&anu.exact_copy_ext().round(64, RoundingMode::Down), 64, up);
+        inv_up = inv_up.div(&anu_lo, 64, up);
         let mut e = debye_e_at(ps, &q, w);
         match kind {
             DebyeKind::I => {
@@ -493,9 +493,8 @@ pub(super) fn kelvin_debye(
     };
     let down = RoundingMode::Down;
     let up = RoundingMode::Up;
-    let anu = nu.abs_ref();
-    let nu_lo = anu.exact_copy_ext().round(64, down);
-    let r_lo = ExactNum::div_ref(x, &anu.exact_copy_ext().round(64, up), 64, down);
+    let nu_lo = nu.abs_ref().round(64, down);
+    let r_lo = ExactNum::div_ref(x, &nu.abs_ref().round(64, up), 64, down);
     let r_hi = ExactNum::div_ref(x, &nu_lo, 64, up);
     let u_hi = ExactNum::mul_ref(&r_hi, &r_hi, 64, up);
     let mut polys = DebyePolys::new();
@@ -528,10 +527,8 @@ pub(super) fn kelvin_debye(
         let none = RoundingMode::None;
         let ln2w = cc.ln_2(w, none);
         let shift = ExactNum::mul_ref(&ln2w, &ExactNum::from_i64(n2, 64), w, none);
-        let lm = ExactComplex::new(
-            ExactNum::sub_ref(ev.l.re(), &shift, w, none),
-            ev.l.im().exact_copy_ext(),
-        );
+        // L − n₂ ln 2 (the imaginary part is unchanged: subtracting zero is exact).
+        let lm = ExactComplex::sub_ref(&ev.l, &ExactComplex::new(shift, ExactNum::new(w)), w, none);
         let mv = lm.exp(w, none, cc);
         // Relative error of M: B (truncation) + δ_r (rounding, |n₂ ln 2| included in A by the bound below).
         let a_tot = ev.a.add(&ExactNum::from_i64(n2, 64).abs(), 64, up);
@@ -541,11 +538,12 @@ pub(super) fn kelvin_debye(
             .saturating_add(DEBYE_ROUND_BITS + 1 - wi);
         let ed_b = if b.is_zero() { i64::MIN / 4 } else { b.exponent().unwrap_or(0) };
         let ed = ed_r.max(ed_b).saturating_add(1);
-        let c = match which {
-            KelvinWhich::Ber | KelvinWhich::Ker => mv.re().exact_copy_ext(),
-            KelvinWhich::Bei | KelvinWhich::Kei => mv.im().exact_copy_ext(),
-        };
         let em = mv.abs(64, up).exponent()?;
+        let (re, im) = mv.into_parts();
+        let c = match which {
+            KelvinWhich::Ber | KelvinWhich::Ker => re,
+            KelvinWhich::Bei | KelvinWhich::Kei => im,
+        };
         let good = match c.exponent() {
             Some(ec) if !c.is_zero() => debye_component_good(ec, em, ed),
             _ => -1,
@@ -563,6 +561,7 @@ pub(super) fn kelvin_debye(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_must::Must;
     use crate::Consts;
 
     fn n(v: u64) -> ExactNum {
@@ -585,16 +584,22 @@ mod tests {
 
     /// `P_1 = (5q² − 1)/8`; `k_1 = −1/12`, `k_2 = 0`, `k_3 = 1/360`, `k_5 = −1/1260` (Dunster (5.11)); exact division.
     #[test]
-    fn debye_coefficients() {
+    fn debye_coefficients() -> Result<(), String> {
         let mut ps = DebyePolys::new();
         assert!(ps.grow(DEBYE_MAX_N).is_some());
-        let p1 = ps.p_s(1).unwrap();
+        let p1 = ps.p_s(1).must("value")?;
         assert_eq!(p1.len(), 3);
         assert!(same(&p1[0], &frac(-1, 8)) && p1[1].is_zero() && same(&p1[2], &frac(5, 8)));
         assert!(close(&debye_k_s(p1, 128), &frac(-1, 12)));
-        assert!(debye_k_s(ps.p_s(2).unwrap(), 128).is_zero());
-        assert!(close(&debye_k_s(ps.p_s(3).unwrap(), 128), &frac(1, 360)));
-        assert!(close(&debye_k_s(ps.p_s(5).unwrap(), 128), &frac(-1, 1260)));
+        assert!(debye_k_s(ps.p_s(2).must("value")?, 128).is_zero());
+        assert!(close(
+            &debye_k_s(ps.p_s(3).must("value")?, 128),
+            &frac(1, 360)
+        ));
+        assert!(close(
+            &debye_k_s(ps.p_s(5).must("value")?, 128),
+            &frac(-1, 1260)
+        ));
         assert!(ps.p_s(0).is_none() && ps.p_s(DEBYE_MAX_N + 1).is_none());
         assert!(ps.f.iter().flatten().all(|c| !c.inexact()));
         let w = [n(0), n(0), n(1), n(0), ExactNum::from_i8(-1, 64)];
@@ -602,6 +607,7 @@ mod tests {
         assert!(pdiv_w(&[n(1)]).is_none());
         assert!(pdiv_w(&[n(0), n(0), n(0), n(0), n(0), n(1)]).is_none());
         assert!(pdiv_w(&[n(0)]).is_some());
+        Ok(())
     }
 
     /// `J_k` bounds at both ends of each `min`.
@@ -641,24 +647,26 @@ mod tests {
 
     /// First and last terms: `n = 1` when one term meets the target; `n = 24` at its own bound, none one bit past it.
     #[test]
-    fn debye_choose_n_ends() {
-        let mut cc = Consts::new().unwrap();
+    fn debye_choose_n_ends() -> Result<(), String> {
+        let mut cc = Consts::new().must("value")?;
         let mut ps = DebyePolys::new();
         let nu = pow2(40);
         let (r, u) = (pow2(22), pow2(44));
-        let (n1, _) = debye_choose_n(&mut ps, 8, DebyeKind::I, &nu, &r, &u, &mut cc).unwrap();
+        let (n1, _) =
+            debye_choose_n(&mut ps, 8, DebyeKind::I, &nu, &r, &u, &mut cc).must("value")?;
         assert_eq!(n1, 1);
         let nu = pow2(16);
         let (r, u) = (pow2(-1), pow2(-2));
-        let b23 = debye_bound(&mut ps, 23, DebyeKind::K, &nu, &r, &u, &mut cc).unwrap();
-        let b24 = debye_bound(&mut ps, 24, DebyeKind::K, &nu, &r, &u, &mut cc).unwrap();
-        let (e23, e24) = (b23.exponent().unwrap(), b24.exponent().unwrap());
+        let b23 = debye_bound(&mut ps, 23, DebyeKind::K, &nu, &r, &u, &mut cc).must("value")?;
+        let b24 = debye_bound(&mut ps, 24, DebyeKind::K, &nu, &r, &u, &mut cc).must("value")?;
+        let (e23, e24) = (b23.exponent().must("value")?, b24.exponent().must("value")?);
         assert!(e24 < e23);
         assert_eq!(
             debye_choose_n(&mut ps, -e24, DebyeKind::K, &nu, &r, &u, &mut cc).map(|v| v.0),
             Some(24)
         );
         assert!(debye_choose_n(&mut ps, 1 - e24, DebyeKind::K, &nu, &r, &u, &mut cc).is_none());
+        Ok(())
     }
 
     fn kel(
@@ -667,47 +675,49 @@ mod tests {
         x: &ExactNum,
         p: usize,
         rm: RoundingMode,
-    ) -> Option<ExactNum> {
-        let mut cc = Consts::new().unwrap();
-        kelvin_debye(x, nu, which, p, rm, &mut cc)
+    ) -> Result<Option<ExactNum>, String> {
+        let mut cc = Consts::new().must("Consts")?;
+        Ok(kelvin_debye(x, nu, which, p, rm, &mut cc))
     }
 
     /// The `|ν| ≥ 2^16` gate on either side, negative integers by reflection, negative non-integers declined.
     #[test]
-    fn debye_gate_and_reflection() {
+    fn debye_gate_and_reflection() -> Result<(), String> {
         let x = pow2(18);
         let te = RoundingMode::ToEven;
-        assert!(kel(KelvinWhich::Ber, &pow2(16), &x, 64, te).is_some());
-        assert!(kel(KelvinWhich::Ker, &pow2(16), &x, 64, te).is_some());
+        assert!(kel(KelvinWhich::Ber, &pow2(16), &x, 64, te)?.is_some());
+        assert!(kel(KelvinWhich::Ker, &pow2(16), &x, 64, te)?.is_some());
         let below = pow2(16).sub(&n(1), 64, RoundingMode::None);
-        assert!(kel(KelvinWhich::Ber, &below, &x, 64, te).is_none());
-        assert!(kel(KelvinWhich::Ker, &below, &x, 64, te).is_none());
+        assert!(kel(KelvinWhich::Ber, &below, &x, 64, te)?.is_none());
+        assert!(kel(KelvinWhich::Ker, &below, &x, 64, te)?.is_none());
         // m odd: ber/bei_{−m} = −ber/bei_m (J_{−m} = (−1)^m J_m); ker/kei_{−m} + i… = e^{imπ/2} K_m = −(e^{−imπ/2} K_m).
         let m = pow2(20).add(&n(1), 64, RoundingMode::None);
         for w in [KelvinWhich::Ber, KelvinWhich::Bei, KelvinWhich::Ker, KelvinWhich::Kei] {
-            let pos = kel(w, &m, &pow2(19), 64, te).unwrap();
-            let neg = kel(w, &m.neg_ref(), &pow2(19), 64, te).unwrap();
+            let pos = kel(w, &m, &pow2(19), 64, te)?.must("value")?;
+            let neg = kel(w, &m.neg_ref(), &pow2(19), 64, te)?.must("value")?;
             assert!(same(&pos, &neg.neg_ref()));
         }
         let half = m.add(&pow2(-1), 64, RoundingMode::None).neg_ref();
-        assert!(kel(KelvinWhich::Ber, &half, &pow2(19), 64, te).is_none());
-        assert!(kel(KelvinWhich::Ker, &half, &pow2(19), 64, te).is_none());
-        assert!(kel(KelvinWhich::Ber, &pow2(20), &ExactNum::new(64), 64, te).is_none());
+        assert!(kel(KelvinWhich::Ber, &half, &pow2(19), 64, te)?.is_none());
+        assert!(kel(KelvinWhich::Ker, &half, &pow2(19), 64, te)?.is_none());
+        assert!(kel(KelvinWhich::Ber, &pow2(20), &ExactNum::new(64), 64, te)?.is_none());
+        Ok(())
     }
 
     /// Past the exponent range the scaled value overflows or underflows by `rm`: `ber_{2^40}(2^62)` is a negative
     /// overflow and `ker_{2^40}(2^62)` a positive underflow (Arb + Debye, `kelvin_overflow_sign_rows.tsv`).
     #[test]
-    fn debye_exponent_range_scaling() {
+    fn debye_exponent_range_scaling() -> Result<(), String> {
         let (nu, x) = (pow2(40), pow2(62));
-        let v = kel(KelvinWhich::Ber, &nu, &x, 64, RoundingMode::ToEven).unwrap();
+        let v = kel(KelvinWhich::Ber, &nu, &x, 64, RoundingMode::ToEven)?.must("value")?;
         assert!(v.is_inf_neg());
-        let v = kel(KelvinWhich::Ber, &nu, &x, 64, RoundingMode::ToZero).unwrap();
+        let v = kel(KelvinWhich::Ber, &nu, &x, 64, RoundingMode::ToZero)?.must("value")?;
         assert!(finite(&v) && v.is_negative());
-        let v = kel(KelvinWhich::Ker, &nu, &x, 64, RoundingMode::ToEven).unwrap();
+        let v = kel(KelvinWhich::Ker, &nu, &x, 64, RoundingMode::ToEven)?.must("value")?;
         assert!(v.is_zero());
-        let v = kel(KelvinWhich::Ker, &nu, &x, 64, RoundingMode::Up).unwrap();
+        let v = kel(KelvinWhich::Ker, &nu, &x, 64, RoundingMode::Up)?.must("value")?;
         assert!(v.is_positive() && !v.is_zero());
+        Ok(())
     }
 
     /// `±M·2^E` at 64 bits.
@@ -723,7 +733,7 @@ mod tests {
     /// I and K paths against two sources (Arb, raised to 40000 bits, and the classic Debye series DLMF 10.19.3 /
     /// 10.41.4; `oracle/kelvin_debye_unit_oracle.py`), `ν = 2^16` (the gate), `x = 2^18`, `p = 64`, ToEven.
     #[test]
-    fn debye_values_i_and_k() {
+    fn debye_values_i_and_k() -> Result<(), String> {
         let (nu, x, te) = (pow2(16), pow2(18), RoundingMode::ToEven);
         let rows = [
             (KelvinWhich::Ber, val(true, 0x1501cbeaf9704ddb, 258953)),
@@ -732,21 +742,23 @@ mod tests {
             (KelvinWhich::Kei, val(false, 0x4fa0482912b3b6f3, -259095)),
         ];
         for (w, want) in rows {
-            let got = kel(w, &nu, &x, 64, te).unwrap();
+            let got = kel(w, &nu, &x, 64, te)?.must("value")?;
             assert!(same(&got, &want));
             assert!(got.inexact());
         }
+        Ok(())
     }
 
     /// `x₀`, within `2^-640` relative of a zero of `ber_{2^20}` near `2^19` (`oracle/debye_ber_zero.py`): there
     /// `|ber|/|ber + i bei| ≈ 2^-623`, beyond what `n ≤ 24` terms certify at `p = 64`, so the path declines; `bei`
     /// (no cancellation) is served.
     #[test]
-    fn debye_near_zero_declines() {
+    fn debye_near_zero_declines() -> Result<(), String> {
         let hex = "80002c64c14bdf0b265bf208f0c6d17064c23af1c1abe6ada09bf0b3a015f57d5a9395bca359f6785791a4088933e1d6fe37030ca4bfd1ebf8c0cf636442db4e422d77e0d1519a3a74f590ca3a326997";
         let mut x = ExactNum::new(704);
         for chunk in hex.as_bytes().chunks(16) {
-            let word = u64::from_str_radix(core::str::from_utf8(chunk).unwrap(), 16).unwrap();
+            let word = u64::from_str_radix(core::str::from_utf8(chunk).must("value")?, 16)
+                .must("value")?;
             let sh = 4 * chunk.len() as i64;
             x = x.ldexp(sh, 704, RoundingMode::None).add(
                 &ExactNum::from_word(word, 64),
@@ -756,20 +768,22 @@ mod tests {
         }
         let x = x.ldexp(-620, 704, RoundingMode::None);
         let nu = pow2(20);
-        assert!(kel(KelvinWhich::Ber, &nu, &x, 64, RoundingMode::ToEven).is_none());
-        assert!(kel(KelvinWhich::Bei, &nu, &x, 64, RoundingMode::ToEven).is_some());
+        assert!(kel(KelvinWhich::Ber, &nu, &x, 64, RoundingMode::ToEven)?.is_none());
+        assert!(kel(KelvinWhich::Bei, &nu, &x, 64, RoundingMode::ToEven)?.is_some());
+        Ok(())
     }
 
     /// No `n ≤ 24` reaches `p = 2000` at `ν = 2^16`: declined, never a guess.
     #[test]
-    fn debye_declines_past_its_reach() {
+    fn debye_declines_past_its_reach() -> Result<(), String> {
         assert!(kel(
             KelvinWhich::Ber,
             &pow2(16),
             &pow2(18),
             2000,
             RoundingMode::ToEven
-        )
+        )?
         .is_none());
+        Ok(())
     }
 }
