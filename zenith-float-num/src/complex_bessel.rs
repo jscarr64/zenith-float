@@ -2205,10 +2205,7 @@ mod tests {
             None
         );
         // Negative real order, nu = -1/2 so that (nu + 1 + k)(k + 1) > 0 (only the second `||` refuses it).
-        assert_eq!(
-            i_series_tail_exp(&z, &real(negated(pow2(1, -1))), 10),
-            None
-        );
+        assert_eq!(i_series_tail_exp(&z, &real(negated(pow2(1, -1))), 10), None);
         // n = 0 (last: with the guard weakened the loop bound `n - 1` wraps).
         assert_eq!(i_series_tail_exp(&z, &real(pow2(1, 0)), 0), None);
     }
