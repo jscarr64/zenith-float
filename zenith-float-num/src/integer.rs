@@ -494,6 +494,9 @@ impl ExactInt {
     /// previous limb-by-limb `ldexp`/`add` walk was quadratic in the limb
     /// count and dominated bit-burst `exp` at dest widths past ~2^16.
     pub fn to_exact_num(&self, p: usize, rm: RoundingMode) -> ExactNum {
+        if let Err(e) = crate::num::ExactNumNumber::prec_assertion(p) {
+            return ExactNum::nan(Some(e));
+        }
         match self.to_exact_num_number(p, rm) {
             Ok(n) => ExactNum::from(n),
             Err(_) => self.to_exact_num_accum(p, rm),

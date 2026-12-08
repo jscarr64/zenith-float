@@ -51,7 +51,7 @@ impl ExactNumPoly {
     pub fn from_coeffs(p: usize, rm: RoundingMode, coeffs: &[ExactNum]) -> Self {
         let mut out = Vec::with_capacity(coeffs.len());
         for c in coeffs {
-            let y = c.rounded_to(p, rm);
+            let y = c.rounded_to_checked(p, rm);
             out.push(y);
         }
         let mut s = Self { coeffs: out, p, rm };
@@ -175,6 +175,9 @@ impl ExactNumPoly {
     ///
     /// `None` if `g` is the zero polynomial or a coefficient is non-finite.
     pub fn div_rem(&self, g: &Self, p: usize, rm: RoundingMode) -> Option<(Self, Self)> {
+        if !crate::defs::precision_in_range(p) {
+            return None;
+        }
         if g.is_zero() || !self.all_finite() || !g.all_finite() {
             return None;
         }

@@ -288,6 +288,9 @@ impl Consts {
     /// √2 with precision `p` using rounding mode `rm`.
     /// Higher requests extend the cache; lower requests reuse it.
     pub fn sqrt2(&mut self, p: usize, rm: RoundingMode) -> ExactNum {
+        if let Err(e) = ExactNumNumber::prec_assertion(p) {
+            return ExactNum::nan(Some(e));
+        }
         match self.sqrt2_num(p, rm) {
             Ok(v) => v.into(),
             Err(e) => ExactNum::nan(Some(e)),
@@ -297,6 +300,9 @@ impl Consts {
     /// Golden ratio φ = (1+√5)/2 with precision `p` using rounding mode `rm`.
     /// Higher requests extend the cache; lower requests reuse it.
     pub fn phi(&mut self, p: usize, rm: RoundingMode) -> ExactNum {
+        if let Err(e) = ExactNumNumber::prec_assertion(p) {
+            return ExactNum::nan(Some(e));
+        }
         match self.phi_num(p, rm) {
             Ok(v) => v.into(),
             Err(e) => ExactNum::nan(Some(e)),

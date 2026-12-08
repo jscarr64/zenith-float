@@ -2337,6 +2337,16 @@ impl ExactNum {
         }
     }
 
+    /// [`Self::rounded_to`] for a precision the caller supplied: NaN(`InvalidArgument`) when `p` is outside
+    /// `MIN_PRECISION..=MAX_PRECISION`, before anything is allocated at that width. The widths the kernels work at
+    /// (which may lie above `MAX_PRECISION`) use `rounded_to`.
+    pub(crate) fn rounded_to_checked(&self, p: usize, rm: RoundingMode) -> Self {
+        match ExactNumNumber::prec_assertion(p) {
+            Ok(()) => self.rounded_to(p, rm),
+            Err(e) => Self::nan(Some(e)),
+        }
+    }
+
     /// Computes the reciprocal of a number with precision `p`.
     /// The result is rounded using the rounding mode `rm`.
     /// Precision is rounded upwards to the word size.
@@ -2727,12 +2737,15 @@ macro_rules! gen_wrapper_arg_rm_cc {
 
 macro_rules! gen_wrapper_word_rm_cc {
     // a reduction that is not a rounded function value: word precision, accumulated flag
-    ($comment:literal, $fname:ident, $ret:ty, $pos_inf:block, $neg_inf:block, $($arg:ident, $arg_type:ty),*) => {
+    ($comment:literal, $fname:ident, $ret:ty, $pos_inf:block, $neg_inf:block, $p:ident, $p_type:ty) => {
         #[doc=$comment]
-        pub fn $fname(&self$(,$arg: $arg_type)*, rm: RoundingMode, cc: &mut Consts) -> $ret {
+        pub fn $fname(&self, $p: $p_type, rm: RoundingMode, cc: &mut Consts) -> $ret {
+            if let Err(e) = ExactNumNumber::prec_assertion($p) {
+                return Self::nan(Some(e));
+            }
             match &self.inner {
                 Flavor::Value(v) => {
-                    Self::result_to_ext(v.$fname($($arg,)* rm, cc), v.is_zero(), true)
+                    Self::result_to_ext(v.$fname($p, rm, cc), v.is_zero(), true)
                 },
                 Flavor::Inf(s) => if s.is_positive() $pos_inf else $neg_inf,
                 Flavor::NaN(err) => Self::nan(*err),

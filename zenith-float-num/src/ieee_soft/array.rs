@@ -679,16 +679,6 @@ impl core::ops::Neg for ExactNumArray {
     }
 }
 
-/// `x` rounded to the caller's precision `p`, or NaN(`InvalidArgument`) when `p` is outside
-/// `MIN_PRECISION..=MAX_PRECISION`, before anything is allocated at that width.
-fn round_checked(x: &ExactNum, p: usize) -> ExactNum {
-    if precision_in_range(p) {
-        x.rounded_to(p, RoundingMode::ToEven)
-    } else {
-        ExactNum::nan(Some(Error::InvalidArgument))
-    }
-}
-
 impl ExactNumArray {
     /// Empty 0×0 array at precision `p`.
     pub fn new(p: usize) -> Self {
@@ -702,7 +692,7 @@ impl ExactNumArray {
 
     /// Row vector: `n` copies of `fill` (rounded to `p`).
     pub fn filled(p: usize, n: usize, fill: &ExactNum) -> Self {
-        let v = round_checked(fill, p);
+        let v = fill.rounded_to_checked(p, RoundingMode::ToEven);
         Self {
             p,
             vals: alloc::vec![v; n],
@@ -714,7 +704,7 @@ impl ExactNumArray {
     /// `rows×cols` filled with `fill` (rounded to `p`).
     pub fn filled_2d(p: usize, rows: usize, cols: usize, fill: &ExactNum) -> Option<Self> {
         let n = rows.checked_mul(cols)?;
-        let v = round_checked(fill, p);
+        let v = fill.rounded_to_checked(p, RoundingMode::ToEven);
         Some(Self {
             p,
             vals: alloc::vec![v; n],
@@ -730,7 +720,7 @@ impl ExactNumArray {
             vals: vals
                 .iter()
                 .map(|x| {
-                    round_checked(x, p)
+                    x.rounded_to_checked(p, RoundingMode::ToEven)
                 })
                 .collect(),
             rows: 1,
@@ -749,7 +739,7 @@ impl ExactNumArray {
             vals: vals
                 .iter()
                 .map(|x| {
-                    round_checked(x, p)
+                    x.rounded_to_checked(p, RoundingMode::ToEven)
                 })
                 .collect(),
             rows,

@@ -20,10 +20,9 @@ const CHILD_ENV: &str = "ZFCEIL_CASE";
 const CHILD_P_ENV: &str = "ZFCEIL_P";
 const WORKERS: usize = 8;
 
-/// The Debug text of a result, cut to the part a classification needs.
+/// The Debug text of a result: all of it, so that a refusal in any part of a struct is seen.
 pub fn show<T: Debug>(t: &T) -> String {
-    let s = format!("{t:?}");
-    s.chars().take(120).collect::<String>().replace(['\n', '\t'], " ")
+    format!("{t:?}").replace(['\n', '\t'], " ")
 }
 
 fn classify(s: &str) -> String {

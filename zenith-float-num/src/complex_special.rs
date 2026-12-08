@@ -400,6 +400,9 @@ pub(crate) fn is_nonpos_integer(z: &ExactComplex) -> bool {
 /// `None` if a dest-width mantissa can be reserved on this machine; otherwise a
 /// NaN pair with the existing allocation (or precision) error, before any work.
 pub(crate) fn nan_if_dest_unallocatable(p: usize) -> Option<ExactComplex> {
+    if !crate::defs::precision_in_range(p) {
+        return Some(nan_pair(Error::InvalidArgument));
+    }
     match crate::common::util::reserve_probe(round_p(p)) {
         Ok(()) => None,
         Err(e) => Some(nan_pair(e)),
@@ -410,6 +413,9 @@ pub(crate) fn ziv_complex<F>(p: usize, rm: RoundingMode, mut compute: F) -> Exac
 where
     F: FnMut(usize) -> ExactComplex,
 {
+    if !crate::defs::precision_in_range(p) {
+        return nan_pair(Error::InvalidArgument);
+    }
     let p = round_p(p);
     if let Err(e) = crate::common::util::reserve_probe(p) {
         return nan_pair(e);

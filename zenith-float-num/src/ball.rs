@@ -448,6 +448,9 @@ pub fn ziv_round_vec<F>(p: usize, rm: RoundingMode, inputs: &[ExactNum], mut com
 where
     F: FnMut(usize, &[ExactNum]) -> ExactNum,
 {
+    if !crate::defs::precision_in_range(p) {
+        return ExactNum::nan(Some(Error::InvalidArgument));
+    }
     if let Err(e) = crate::common::util::reserve_probe(crate::common::util::round_p(p)) {
         return ExactNum::nan(Some(e));
     }
