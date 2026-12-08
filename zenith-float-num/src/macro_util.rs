@@ -228,9 +228,10 @@ pub fn compute_added_err(algo: ErrAlgo<'_>) -> usize {
 /// The working precision of `expr!` / `cexpr!`: the context precision `p` rounded up by one word plus the summed error
 /// budget `errs` of the expression's leaves.
 ///
-/// `p` is the caller's precision, so one outside `MIN_PRECISION..=MAX_PRECISION` is `InvalidArgument`. A working precision
-/// that the budget pushes above `MAX_PRECISION` cannot be computed at the width the error budget asks for, and a narrower
-/// one would not be correctly rounded: that is [`Error::PrecisionRetryExhausted`], not the caller's fault.
+/// The public ceiling limits what the caller asks for, not the library's guard width: `p` outside
+/// `MIN_PRECISION..=MAX_PRECISION` is `InvalidArgument`, so a `p` of exactly `MAX_PRECISION` is accepted. The working
+/// width above it is internal, bounded by `MAX_INTERNAL_WORKING_WIDTH` (an overflow of the sum counts as above it): past
+/// that it is [`Error::PrecisionRetryExhausted`], not the caller's fault.
 ///
 /// # Errors
 ///
@@ -239,12 +240,11 @@ pub fn working_precision(p: usize, errs: &[usize]) -> Result<usize, crate::Error
     if !crate::defs::precision_in_range(p) {
         return Err(crate::Error::InvalidArgument);
     }
-    let budget = errs.iter().fold(0usize, |a, e| a.saturating_add(*e));
-    let wanted = p.saturating_add(crate::WORD_BIT_SIZE).saturating_add(budget);
-    if wanted > crate::MAX_PRECISION {
-        return Err(crate::Error::PrecisionRetryExhausted);
-    }
-    Ok(wanted)
+    let wanted = p
+        .checked_add(crate::WORD_BIT_SIZE)
+        .and_then(|w| errs.iter().try_fold(w, |acc, e| acc.checked_add(*e)))
+        .filter(|w| *w <= crate::defs::MAX_INTERNAL_WORKING_WIDTH);
+    wanted.ok_or(crate::Error::PrecisionRetryExhausted)
 }
 
 /// Checks if the number's exponent is in the given exponent range.
@@ -915,5 +915,25 @@ mod tests {
             "imaginary part should report cancellation"
         );
         Ok(())
+    }
+
+    #[test]
+    fn working_precision_checks_the_caller_precision_and_the_internal_width() {
+        use super::working_precision;
+        use crate::defs::{MAX_INTERNAL_WORKING_WIDTH, MAX_PRECISION};
+        use crate::Error;
+        assert_eq!(working_precision(0, &[]), Err(Error::InvalidArgument));
+        assert_eq!(working_precision(MAX_PRECISION + 1, &[]), Err(Error::InvalidArgument));
+        assert_eq!(working_precision(usize::MAX, &[]), Err(Error::InvalidArgument));
+        assert_eq!(working_precision(1, &[]), Ok(1 + WORD_BIT_SIZE));
+        assert_eq!(working_precision(1, &[3, 4]), Ok(1 + WORD_BIT_SIZE + 7));
+        // The ceiling itself is accepted; its guard width lies above the ceiling.
+        assert_eq!(working_precision(MAX_PRECISION, &[]), Ok(MAX_PRECISION + WORD_BIT_SIZE));
+        // The budget decides the internal bound, exactly at it and one past it, and an overflow is past it.
+        let room = MAX_INTERNAL_WORKING_WIDTH - 1 - WORD_BIT_SIZE;
+        assert_eq!(working_precision(1, &[room]), Ok(MAX_INTERNAL_WORKING_WIDTH));
+        assert_eq!(working_precision(1, &[room + 1]), Err(Error::PrecisionRetryExhausted));
+        assert_eq!(working_precision(1, &[usize::MAX]), Err(Error::PrecisionRetryExhausted));
+        assert_eq!(working_precision(1, &[usize::MAX, 1]), Err(Error::PrecisionRetryExhausted));
     }
 }
