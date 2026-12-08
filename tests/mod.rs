@@ -1306,3 +1306,6 @@ fn cexpr_erf_uses_p_wrk() -> Result<(), Box<dyn std::error::Error>> {
     assert!(got.im().err().is_none());
     Ok(())
 }
+
+#[path = "ceiling/macros.rs"]
+mod ceiling_macros;

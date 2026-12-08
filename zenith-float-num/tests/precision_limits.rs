@@ -76,3 +76,6 @@ fn max_precision_is_fixed_2_pow_24() {
 
 #[path = "ceiling/precision_ceiling.rs"]
 mod precision_ceiling;
+
+#[path = "ceiling/contracts.rs"]
+mod ceiling_contracts;

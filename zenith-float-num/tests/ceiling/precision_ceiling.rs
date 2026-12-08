@@ -84,7 +84,9 @@ fn run_child(job: &Job) -> Result<(String, u128), String> {
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&out.stdout);
     for line in text.lines() {
-        let mut f = line.split('\t');
+        // libtest prints `test name ... ` before the child's own text, on the same line.
+        let Some(at) = line.find("ZFCEIL\t") else { continue };
+        let mut f = line[at..].split('\t');
         if let (Some("ZFCEIL"), Some(class), Some(us)) = (f.next(), f.next(), f.next()) {
             return Ok((class.to_string(), us.parse().map_err(|e| format!("{us}: {e}"))?));
         }
