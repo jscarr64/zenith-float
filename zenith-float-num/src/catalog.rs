@@ -890,7 +890,7 @@ where
             return cat_nan();
         }
         let s = good.div_euclid(w).saturating_mul(w);
-        if !v.is_zero() && s > p as i64 && v.try_set_precision(p, rm, s as usize) {
+        if !v.is_zero() && s > p as i64 && v.try_set_precision_body(p, rm, s as usize) {
             return v;
         }
         let short = (p as i64).saturating_add(2 * w).saturating_sub(good).max(w);
@@ -1871,7 +1871,7 @@ fn kelvin_1061(
         if !finite(&v) {
             return v;
         }
-        if v.try_set_precision(p, rm, p_wrk) {
+        if v.try_set_precision_body(p, rm, p_wrk) {
             return v;
         }
         if bump_prec_retry(&mut p_wrk, &mut p_inc, p).is_err() {
@@ -3439,6 +3439,38 @@ fn barnes_ln_g_plus1(z: &ExactNum, p: usize, cc: &mut Consts) -> ExactNum {
 mod tests {
     use super::*;
     use crate::test_must::Must;
+
+    /// The 10.61 Kelvin Ziv loop at a working width above the public ceiling rounds through the body:
+    /// ber_0(0) = 1 exactly (J_0(0) = 1 is returned before any series).
+    #[test]
+    fn kelvin_1061_rounds_at_a_working_width_above_the_ceiling() -> Result<(), crate::Error> {
+        let p = crate::defs::MAX_PRECISION + WORD_BIT_SIZE;
+        let mut cc = Consts::new()?;
+        let zero = ExactNum::new_body(WORD_BIT_SIZE);
+        let got = kelvin_1061(
+            &zero,
+            &zero,
+            KelvinWhich::Ber,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+            true,
+        );
+        let one = ExactNum::from_word_body(1, WORD_BIT_SIZE);
+        assert_eq!(got.compare(&one), Some(0), "{:?}", got.err());
+        Ok(())
+    }
+
+    /// The catalog Ziv loop at a working width above the public ceiling rounds through the body.
+    #[test]
+    fn catalog_ziv_round_at_a_working_width_above_the_ceiling() {
+        let p = crate::defs::MAX_PRECISION + WORD_BIT_SIZE;
+        let got = ziv_round(p, RoundingMode::ToEven, |wp| {
+            Some((ExactNum::from_word_body(3, wp), i64::try_from(wp).ok()?))
+        });
+        let three = ExactNum::from_word_body(3, WORD_BIT_SIZE);
+        assert_eq!(got.compare(&three), Some(0), "{:?}", got.err());
+    }
 
     #[test]
     fn kelvin_g1g5_helper_boundaries() {

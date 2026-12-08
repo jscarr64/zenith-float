@@ -3145,29 +3145,29 @@ enum InvFn {
 }
 
 macro_rules! impl_cplx_binop {
-    ($trait:ident, $method:ident) => {
+    ($trait:ident, $method:ident, $body:ident) => {
         impl core::ops::$trait<&ExactComplex> for &ExactComplex {
             type Output = ExactComplex;
             fn $method(self, rhs: &ExactComplex) -> ExactComplex {
-                ExactComplex::$method(self, rhs, DEFAULT_P, RoundingMode::ToEven)
+                ExactComplex::$body(self, rhs, DEFAULT_P, RoundingMode::ToEven)
             }
         }
         impl core::ops::$trait<ExactComplex> for &ExactComplex {
             type Output = ExactComplex;
             fn $method(self, rhs: ExactComplex) -> ExactComplex {
-                ExactComplex::$method(self, &rhs, DEFAULT_P, RoundingMode::ToEven)
+                ExactComplex::$body(self, &rhs, DEFAULT_P, RoundingMode::ToEven)
             }
         }
         impl core::ops::$trait<&ExactComplex> for ExactComplex {
             type Output = ExactComplex;
             fn $method(self, rhs: &ExactComplex) -> ExactComplex {
-                ExactComplex::$method(&self, rhs, DEFAULT_P, RoundingMode::ToEven)
+                ExactComplex::$body(&self, rhs, DEFAULT_P, RoundingMode::ToEven)
             }
         }
         impl core::ops::$trait<ExactComplex> for ExactComplex {
             type Output = ExactComplex;
             fn $method(self, rhs: ExactComplex) -> ExactComplex {
-                ExactComplex::$method(&self, &rhs, DEFAULT_P, RoundingMode::ToEven)
+                ExactComplex::$body(&self, &rhs, DEFAULT_P, RoundingMode::ToEven)
             }
         }
     };
@@ -3211,8 +3211,8 @@ impl core::ops::Sub<ExactComplex> for &ExactComplex {
         ExactComplex::add_body(rhs.neg(), self, DEFAULT_P, RoundingMode::ToEven)
     }
 }
-impl_cplx_binop!(Mul, mul);
-impl_cplx_binop!(Div, div);
+impl_cplx_binop!(Mul, mul, mul_body);
+impl_cplx_binop!(Div, div, div_body);
 
 impl crate::FromExt<ExactComplex> for ExactComplex {
     fn from_ext(mut v: ExactComplex, p: usize, rm: RoundingMode, _cc: &mut Consts) -> Self {
@@ -3357,6 +3357,22 @@ fn trig_exact_x2(num: i64, den: i64) -> Option<i64> {
 mod tests {
     use super::*;
     use crate::test_must::Must;
+
+    /// The std `*` and `/` impls run at the fixed, in-range `DEFAULT_P` and call the bodies directly
+    /// (no internal door call). A fixed in-range precision is never refused, so no red state exists
+    /// for this site: the test pins the value against the named operations.
+    #[test]
+    fn std_mul_div_operators_equal_the_named_ops() {
+        let rm = RoundingMode::ToEven;
+        let a = ExactComplex::new(ExactNum::from(3), ExactNum::from(4));
+        let b = ExactComplex::new(ExactNum::from(1), ExactNum::from(-2));
+        for (name, op, named) in [
+            ("mul", &a * &b, a.mul(&b, DEFAULT_P, rm)),
+            ("div", &a / &b, a.div(&b, DEFAULT_P, rm)),
+        ] {
+            assert!(op.re() == named.re() && op.im() == named.im(), "{name}");
+        }
+    }
     use crate::Error;
     use crate::NAN;
 

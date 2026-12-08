@@ -626,7 +626,7 @@ where
     };
     loop {
         let mut v = compute(p_wrk);
-        if v.try_set_precision(p, rm, p_wrk) {
+        if v.try_set_precision_body(p, rm, p_wrk) {
             return v;
         }
         if bump_prec_retry(&mut p_wrk, &mut p_inc, p).is_err() {
@@ -677,7 +677,7 @@ where
             xs.push(y);
         }
         let mut v = compute(p_wrk, &xs);
-        if v.try_set_precision(p, rm, p_wrk) {
+        if v.try_set_precision_body(p, rm, p_wrk) {
             return v;
         }
         if bump_prec_retry(&mut p_wrk, &mut p_inc, p).is_err() {
@@ -689,6 +689,29 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A kernel's Ziv loop runs at a working width above the public ceiling (the bodies accept up to
+    /// `MAX_INTERNAL_WORKING_WIDTH`); the final rounding there must not go back through a door.
+    #[test]
+    fn ziv_loops_round_at_a_working_width_above_the_ceiling() {
+        let p = crate::defs::MAX_PRECISION + WORD_BIT_SIZE;
+        let rm = RoundingMode::ToEven;
+        let three = ExactNum::from_word_body(3, WORD_BIT_SIZE);
+        let got = ziv_round_body(p, rm, |pw| ExactNum::from_word_body(3, pw));
+        assert_eq!(
+            got.compare(&three),
+            Some(0),
+            "ziv_round_body: {:?}",
+            got.err()
+        );
+        let got = ziv_round_vec_body(p, rm, &[], |pw, _| ExactNum::from_word_body(3, pw));
+        assert_eq!(
+            got.compare(&three),
+            Some(0),
+            "ziv_round_vec_body: {:?}",
+            got.err()
+        );
+    }
 
     #[test]
     fn ball_add_contains_true_sum() {

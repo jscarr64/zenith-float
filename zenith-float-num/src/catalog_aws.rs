@@ -3263,7 +3263,7 @@ where
             return cat_nan();
         }
         let s = good.div_euclid(w).saturating_mul(w);
-        if !v.is_zero() && s > p as i64 && v.try_set_precision(p, rm, s as usize) {
+        if !v.is_zero() && s > p as i64 && v.try_set_precision_body(p, rm, s as usize) {
             return v;
         }
         let short = (p as i64).saturating_add(2 * w).saturating_sub(good).max(w);
@@ -3391,6 +3391,17 @@ mod aws_bounds {
     use crate::Error;
     use crate::ExactNum;
     use crate::RoundingMode;
+
+    /// `ziv_round_from` at a working width above the public ceiling rounds through the body.
+    #[test]
+    fn ziv_round_from_at_a_working_width_above_the_ceiling() {
+        let p = crate::defs::MAX_PRECISION + WORD_BIT_SIZE;
+        let got = ziv_round_from(p, RoundingMode::ToEven, work_p(p), |wp| {
+            Some((ExactNum::from_word_body(3, wp), i64::try_from(wp).ok()?))
+        });
+        let three = ExactNum::from_word_body(3, WORD_BIT_SIZE);
+        assert_eq!(got.compare(&three), Some(0), "{:?}", got.err());
+    }
 
     fn rel_closer_than(a: &ExactNum, b: &ExactNum, bits: i64, wp: usize) -> bool {
         if !finite(a) || !finite(b) {

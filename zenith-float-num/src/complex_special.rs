@@ -428,8 +428,8 @@ where
         let z = compute(p_x);
         let mut re = z.re().clone();
         let mut im = z.im().clone();
-        let ok_re = re.try_set_precision(p, rm, p_wrk);
-        let ok_im = im.try_set_precision(p, rm, p_wrk);
+        let ok_re = re.try_set_precision_body(p, rm, p_wrk);
+        let ok_im = im.try_set_precision_body(p, rm, p_wrk);
         if ok_re && ok_im {
             return ExactComplex::new(re, im);
         }
@@ -2000,6 +2000,22 @@ mod tests {
     use crate::Sign;
     use core::ops::Neg;
     use core::str::FromStr;
+
+    /// The complex Ziv loop at a working width above the public ceiling rounds both parts through the body.
+    #[test]
+    fn ziv_complex_at_a_working_width_above_the_ceiling() {
+        let p = crate::defs::MAX_PRECISION + WORD_BIT_SIZE;
+        let got = ziv_complex(p, RoundingMode::ToEven, |q| {
+            ExactComplex::new(
+                ExactNum::from_word_body(3, q),
+                ExactNum::from_word_body(4, q),
+            )
+        });
+        let three = ExactNum::from_word_body(3, WORD_BIT_SIZE);
+        let four = ExactNum::from_word_body(4, WORD_BIT_SIZE);
+        assert_eq!(got.re().compare(&three), Some(0), "re {:?}", got.re().err());
+        assert_eq!(got.im().compare(&four), Some(0), "im {:?}", got.im().err());
+    }
 
     /// Minimum shift target: raise \(z\) by integers until \(\mathrm{exponent}(\lvert z\rvert)\)
     /// is at least this (\(\lvert z\rvert\ge 2^{k-1}\)) so Stirling terms decay. The actual target

@@ -386,11 +386,11 @@ impl_ieee_array!(Ieee32Array, Ieee32, u32);
 impl_ieee_array!(Ieee64Array, Ieee64, u64);
 
 macro_rules! ieee_unary_exact {
-    ($p:expr, $($name:ident),+ $(,)?) => {
+    ($p:expr, $($name:ident => $body:ident),+ $(,)?) => {
         $(
             #[doc = concat!("Elementwise `", stringify!($name), "` via `ExactNum`.")]
             pub fn $name(&self, cc: &mut Consts) -> Self {
-                self.map_exact($p, |x| x.$name($p, RoundingMode::ToEven, cc))
+                self.map_exact($p, |x| x.$body($p, RoundingMode::ToEven, cc))
             }
         )+
     };
@@ -400,9 +400,42 @@ macro_rules! ieee_array_specials {
     ($arr:ident, $scalar:ident, $p:expr) => {
         impl $arr {
             ieee_unary_exact!(
-                $p, exp, exp2, exp10, expm1, ln, log2, log10, log1p, sin, cos, tan, asin, acos,
-                atan, sinh, cosh, tanh, asinh, acosh, atanh, erf, erfc, gamma, ln_gamma, digamma,
-                ei, si, ci, li, fresnel_s, fresnel_c, ai, bi, elliptic_k, rem_pi,
+                $p,
+                exp => exp_body,
+                exp2 => exp2_body,
+                exp10 => exp10_body,
+                expm1 => expm1_body,
+                ln => ln_body,
+                log2 => log2_body,
+                log10 => log10_body,
+                log1p => log1p_body,
+                sin => sin_body,
+                cos => cos_body,
+                tan => tan_body,
+                asin => asin_body,
+                acos => acos_body,
+                atan => atan_body,
+                sinh => sinh_body,
+                cosh => cosh_body,
+                tanh => tanh_body,
+                asinh => asinh_body,
+                acosh => acosh_body,
+                atanh => atanh_body,
+                erf => erf_body,
+                erfc => erfc_body,
+                gamma => gamma_body,
+                ln_gamma => ln_gamma_body,
+                digamma => digamma_body,
+                ei => ei_body,
+                si => si_body,
+                ci => ci_body,
+                li => li_body,
+                fresnel_s => fresnel_s_body,
+                fresnel_c => fresnel_c_body,
+                ai => ai_body,
+                bi => bi_body,
+                elliptic_k => elliptic_k_body,
+                rem_pi => rem_pi_body,
             );
 
             /// Elementwise complete `E(m)` via `ExactNum`.
@@ -645,11 +678,17 @@ impl Ieee64Array {
 }
 
 macro_rules! exact_arr_p_rm_cc {
-    ($($name:ident),+ $(,)?) => {
+    ($($name:ident => $body:ident),+ $(,)?) => {
         $(
             #[doc = concat!("Elementwise [`ExactNum::", stringify!($name), "`]. `cc` is the constants cache, not a global.")]
+            ///
+            /// A precision outside `MIN_PRECISION..=MAX_PRECISION` gives the refused array at once: 1×1,
+            /// its one element NaN(InvalidArgument), precision 0.
             pub fn $name(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-                self.map_at(p, |x| x.$name(p, rm, cc))
+                if !crate::defs::precision_in_range(p) {
+                    return crate::defs::Refuse::refused();
+                }
+                self.map_at(p, |x| x.$body(p, rm, cc))
             }
         )+
     };
@@ -1121,42 +1160,42 @@ impl ExactNumArray {
     }
 
     exact_arr_p_rm_cc!(
-        sin,
-        cos,
-        tan,
-        asin,
-        acos,
-        atan,
-        sinh,
-        cosh,
-        tanh,
-        asinh,
-        acosh,
-        atanh,
-        exp,
-        exp2,
-        exp10,
-        expm1,
-        ln,
-        log2,
-        log10,
-        log1p,
-        erf,
-        erfc,
-        gamma,
-        ln_gamma,
-        digamma,
-        ei,
-        si,
-        ci,
-        li,
-        fresnel_s,
-        fresnel_c,
-        ai,
-        bi,
-        elliptic_k,
-        elliptic_e_complete,
-        rem_pi,
+        sin => sin_body,
+        cos => cos_body,
+        tan => tan_body,
+        asin => asin_body,
+        acos => acos_body,
+        atan => atan_body,
+        sinh => sinh_body,
+        cosh => cosh_body,
+        tanh => tanh_body,
+        asinh => asinh_body,
+        acosh => acosh_body,
+        atanh => atanh_body,
+        exp => exp_body,
+        exp2 => exp2_body,
+        exp10 => exp10_body,
+        expm1 => expm1_body,
+        ln => ln_body,
+        log2 => log2_body,
+        log10 => log10_body,
+        log1p => log1p_body,
+        erf => erf_body,
+        erfc => erfc_body,
+        gamma => gamma_body,
+        ln_gamma => ln_gamma_body,
+        digamma => digamma_body,
+        ei => ei_body,
+        si => si_body,
+        ci => ci_body,
+        li => li_body,
+        fresnel_s => fresnel_s_body,
+        fresnel_c => fresnel_c_body,
+        ai => ai_body,
+        bi => bi_body,
+        elliptic_k => elliptic_k_body,
+        elliptic_e_complete => elliptic_e_complete_body,
+        rem_pi => rem_pi_body,
     );
 
     /// Elementwise `(sin, cos)` with a shared argument reduction.
@@ -3235,6 +3274,42 @@ fn fft_dit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Ieee elementwise specials run at the format's fixed, in-range precision (64 / 128) and
+    /// call the `ExactNum` bodies directly. A fixed in-range precision is never refused, so no red
+    /// state exists for this site: the test pins the value against the scalar route.
+    #[test]
+    fn ieee_array_specials_equal_the_scalar_route() -> Result<(), crate::Error> {
+        let mut cc = Consts::new()?;
+        let x = Ieee64::from_i32(2);
+        let arr = Ieee64Array::from_values(&[x]).sin(&mut cc);
+        let want = Ieee64::from_exact(&x.to_exact(128).sin(128, RoundingMode::ToEven, &mut cc));
+        assert_eq!(arr.get(0).map(|v| v.to_bits()), Some(want.to_bits()));
+        Ok(())
+    }
+
+    /// The macro-generated elementwise functions are doors too: above the ceiling they give the
+    /// documented refused array (1×1 NaN(InvalidArgument), p 0) at once, not one NaN per element.
+    #[test]
+    fn macro_elementwise_functions_refuse_above_the_ceiling() -> Result<(), crate::Error> {
+        let mut cc = Consts::new()?;
+        let x = ExactNumArray::from_values(64, &[ExactNum::from(1), ExactNum::from(2)]);
+        let p = crate::defs::MAX_PRECISION + 1;
+        let rm = RoundingMode::ToEven;
+        for (name, r) in [
+            ("sin", x.sin(p, rm, &mut cc)),
+            ("exp", x.exp(p, rm, &mut cc)),
+            ("rem_pi", x.rem_pi(p, rm, &mut cc)),
+        ] {
+            assert_eq!((r.shape(), r.precision()), ((1, 1), 0), "{name}");
+            assert_eq!(
+                r.get(0).and_then(|v| v.err()),
+                Some(crate::Error::InvalidArgument),
+                "{name}"
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn bin64_array_add_dot() -> Result<(), crate::Error> {

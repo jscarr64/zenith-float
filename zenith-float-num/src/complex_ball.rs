@@ -650,7 +650,7 @@ fn round_part(b: &RB, p: usize, rm: RoundingMode) -> Option<ExactNum> {
         return None;
     }
     v.set_inexact(true);
-    if v.try_set_precision(p, rm, s) {
+    if v.try_set_precision_body(p, rm, s) {
         Some(v)
     } else {
         None
@@ -695,6 +695,28 @@ where
 mod tests {
     use super::*;
     use crate::test_must::Must;
+
+    /// A ball part rounded at a working width above the public ceiling goes through the body.
+    #[test]
+    fn round_part_at_a_working_width_above_the_ceiling() {
+        let p = crate::defs::MAX_PRECISION + WORD_BIT_SIZE;
+        let wide = p + 4 * WORD_BIT_SIZE;
+        let Ok(w) = Exponent::try_from(wide) else {
+            panic!("radius exponent {wide}");
+        };
+        let b = RB {
+            v: ExactNum::from_word_body(3, wide),
+            r: Mag::pow2(-w),
+        };
+        let got = round_part(&b, p, RoundingMode::ToEven);
+        let three = ExactNum::from_word_body(3, WORD_BIT_SIZE);
+        assert_eq!(
+            got.as_ref().and_then(|v| v.compare(&three)),
+            Some(0),
+            "{:?}",
+            got.map(|v| v.err())
+        );
+    }
 
     #[test]
     fn mag_rounds_up() {
