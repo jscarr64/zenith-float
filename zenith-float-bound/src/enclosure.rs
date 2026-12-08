@@ -3,11 +3,12 @@
 //! Implemented by [`Ball`]; `ComplexBall` implements it when it lands (L2a). The trait is sealed:
 //! no type outside zenith-float-bound can implement it, so methods may be added in a minor release.
 
+use zenith_float_num::working_width::WorkingWidth;
 use zenith_float_num::{ExactNum, RoundingMode};
 
 use crate::ball::Ball;
 use crate::mag::Mag;
-use crate::precision::{Precision, MAX_PRECISION};
+use crate::precision::Precision;
 use crate::tri::Tri;
 
 mod sealed {
@@ -61,13 +62,15 @@ impl Enclosure for Ball {
             None => return Tri::Unknown,
         };
         // d = mid - x, enclosed by [lo, hi]: both steps round in one direction and are monotone.
-        let hi = ExactNum::new(p)
-            .sub(x, p, RoundingMode::Up)
-            .add(self.mid(), p, RoundingMode::Up);
-        let lo =
-            ExactNum::new(p)
-                .sub(x, p, RoundingMode::Down)
-                .add(self.mid(), p, RoundingMode::Down);
+        let hi =
+            ExactNum::new_w(p)
+                .sub_w(x, p, RoundingMode::Up)
+                .add_w(self.mid(), p, RoundingMode::Up);
+        let lo = ExactNum::new_w(p).sub_w(x, p, RoundingMode::Down).add_w(
+            self.mid(),
+            p,
+            RoundingMode::Down,
+        );
         both_within(within(&hi, self.rad()), within(&lo, self.rad()), self.rad())
     }
 }
@@ -106,11 +109,7 @@ fn both_within(hi: Tri, lo: Tri, rad: &Mag) -> Tri {
 fn working_prec(a: &ExactNum, b: &ExactNum) -> Option<usize> {
     let pa = a.precision().map_or(MIN_PREC, |p| p.max(MIN_PREC));
     let pb = b.precision().map_or(MIN_PREC, |p| p.max(MIN_PREC));
-    // The width the public operations take is at most `MAX_PRECISION`; both endpoints round in a fixed direction, so a
-    // capped width keeps the enclosure sound (it may be looser, so a verdict may be `Unknown` where a wider one decides).
-    pa.max(pb)
-        .checked_add(GUARD_BITS)
-        .map(|w| w.min(MAX_PRECISION))
+    pa.max(pb).checked_add(GUARD_BITS)
 }
 
 /// Rusty (2026-11-10): every endpoint verdict and every pair of them. A one-sided failure (one endpoint

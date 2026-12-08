@@ -9,6 +9,7 @@
 use core::cmp::Ordering;
 use core::ops::Neg;
 
+use zenith_float_num::working_width::{WorkingWidth, MAX_WORKING_WIDTH};
 use zenith_float_num::{Error, ExactNum, RoundingMode, EXPONENT_MAX, EXPONENT_MIN};
 
 use crate::array::{BallArray, BallMat, BallVec};
@@ -55,15 +56,15 @@ fn element_count(shape: &[usize]) -> Option<usize> {
     shape.iter().try_fold(1usize, |acc, d| acc.checked_mul(*d))
 }
 
-/// `w = prec + ceil(log2(K + 1)) + 2`, capped at `MAX_PRECISION` (16.S6.7). `ceil(log2(K + 1))` is the bit length of `K`.
+/// `w = prec + ceil(log2(K + 1)) + 2`, capped at `MAX_WORKING_WIDTH` (16.S6.7). `ceil(log2(K + 1))` is the bit length of `K`.
 fn work_prec(prec: Precision, k: usize) -> Precision {
     let bits = usize::BITS.checked_sub(k.leading_zeros());
     let guard = bits
         .and_then(|b| Precision::try_from(b).ok())
         .and_then(|b| b.checked_add(GUARD_EXTRA));
     match guard.and_then(|g| prec.checked_add(g)) {
-        Some(w) => w.min(MAX_PRECISION),
-        None => MAX_PRECISION,
+        Some(w) => w.min(MAX_WORKING_WIDTH),
+        None => MAX_WORKING_WIDTH,
     }
 }
 
@@ -146,14 +147,14 @@ where
     if let Some(b) = base {
         rad = rad.add_up(b.rad());
         if rad.is_infinity() {
-            return Ball::all_reals(prec);
+            return Ball::all_reals_w(prec);
         }
-        s = match rounded(op, ExactNum::from(0i64).add(b.mid(), w, MID_RM), w)? {
+        s = match rounded(op, ExactNum::from(0i64).add_w(b.mid(), w, MID_RM), w)? {
             Step::Value(v, e) => {
                 rad = rad.add_up(&e);
                 v
             }
-            Step::Overflow => return Ball::all_reals(prec),
+            Step::Overflow => return Ball::all_reals_w(prec),
         };
     }
     for (ma, ra, mb, rb) in terms {
@@ -164,31 +165,31 @@ where
             .add_up(&ra.mul_up(&mb_up.add_up(rb)));
         rad = rad.add_up(&first);
         if rad.is_infinity() {
-            return Ball::all_reals(prec);
+            return Ball::all_reals_w(prec);
         }
-        let p = match rounded(op, ma.mul_full_prec(mb).ldexp(0, w, MID_RM), w)? {
+        let p = match rounded(op, ma.mul_full_prec(mb).ldexp_w(0, w, MID_RM), w)? {
             Step::Value(v, e) => {
                 rad = rad.add_up(&e);
                 v
             }
-            Step::Overflow => return Ball::all_reals(prec),
+            Step::Overflow => return Ball::all_reals_w(prec),
         };
         let next = if subtract {
-            s.sub(&p, w, MID_RM)
+            s.sub_w(&p, w, MID_RM)
         } else {
-            s.add(&p, w, MID_RM)
+            s.add_w(&p, w, MID_RM)
         };
         s = match rounded(op, next, w)? {
             Step::Value(v, e) => {
                 rad = rad.add_up(&e);
                 v
             }
-            Step::Overflow => return Ball::all_reals(prec),
+            Step::Overflow => return Ball::all_reals_w(prec),
         };
     }
-    match rounded(op, s.ldexp(0, prec, MID_RM), prec)? {
-        Step::Value(m, e) => Ball::from_mid_rad(m, rad.add_up(&e), prec),
-        Step::Overflow => Ball::all_reals(prec),
+    match rounded(op, s.ldexp_w(0, prec, MID_RM), prec)? {
+        Step::Value(m, e) => Ball::from_mid_rad_w(m, rad.add_up(&e), prec),
+        Step::Overflow => Ball::all_reals_w(prec),
     }
 }
 
@@ -231,11 +232,11 @@ where
 pub(crate) fn round_out(op: &'static str, b: Ball, prec: Precision) -> BoundResult<Ball> {
     let (mid, rad, _) = b.into_parts();
     if rad.is_infinity() {
-        return Ball::all_reals(prec);
+        return Ball::all_reals_w(prec);
     }
-    match rounded(op, mid.ldexp(0, prec, MID_RM), prec)? {
-        Step::Value(m, e) => Ball::from_mid_rad(m, rad.add_up(&e), prec),
-        Step::Overflow => Ball::all_reals(prec),
+    match rounded(op, mid.ldexp_w(0, prec, MID_RM), prec)? {
+        Step::Value(m, e) => Ball::from_mid_rad_w(m, rad.add_up(&e), prec),
+        Step::Overflow => Ball::all_reals_w(prec),
     }
 }
 
@@ -249,7 +250,7 @@ pub(crate) fn is_exact_zero(b: &Ball) -> bool {
     b.rad().is_zero() && b.mid().is_zero()
 }
 
-/// 16.LA.6: `w = prec + 64 + 2·⌈log2(n + 1)⌉`, capped at `MAX_PRECISION`; `⌈log2(n + 1)⌉` is the bit length of `n`.
+/// 16.LA.6: `w = prec + 64 + 2·⌈log2(n + 1)⌉`, capped at `MAX_WORKING_WIDTH`; `⌈log2(n + 1)⌉` is the bit length of `n`.
 pub(crate) fn la_work_prec(prec: Precision, n: usize) -> Precision {
     let bits = usize::BITS.checked_sub(n.leading_zeros());
     let guard = bits
@@ -257,8 +258,8 @@ pub(crate) fn la_work_prec(prec: Precision, n: usize) -> Precision {
         .and_then(|b| b.checked_mul(2))
         .and_then(|b| b.checked_add(64));
     match guard.and_then(|g| prec.checked_add(g)) {
-        Some(w) => w.min(MAX_PRECISION),
-        None => MAX_PRECISION,
+        Some(w) => w.min(MAX_WORKING_WIDTH),
+        None => MAX_WORKING_WIDTH,
     }
 }
 
@@ -378,7 +379,7 @@ impl BallArray {
         let (shape, data) = self.into_parts();
         let mut out = reserve(OP, data.len())?;
         for (x, y) in IntoIterator::into_iter(data).zip(other.as_slice()) {
-            out.push(x.add(y, prec)?);
+            out.push(x.add_w(y, prec)?);
         }
         BallArray::from_balls(shape, out)
     }
@@ -396,7 +397,7 @@ impl BallArray {
         let (shape, data) = self.into_parts();
         let mut out = reserve(OP, data.len())?;
         for (x, y) in IntoIterator::into_iter(data).zip(other.as_slice()) {
-            out.push(x.sub(y, prec)?);
+            out.push(x.sub_w(y, prec)?);
         }
         BallArray::from_balls(shape, out)
     }
@@ -441,7 +442,7 @@ impl BallArray {
         let mut out = reserve(OP, data.len())?;
         for (b, r) in IntoIterator::into_iter(data).zip(rads.as_slice()) {
             let (m, s, _) = b.into_parts();
-            out.push(Ball::from_mid_rad(m, s.add_up(r), prec)?.mul_2exp(0, prec)?);
+            out.push(Ball::from_mid_rad_w(m, s.add_up(r), prec)?.mul_2exp_w(0, prec)?);
         }
         BallArray::from_balls(shape, out)
     }
@@ -737,19 +738,19 @@ where
         let x = if unit_diag {
             u
         } else {
-            u.div(row.get(i).ok_or_else(range)?, w)?
+            u.div_w(row.get(i).ok_or_else(range)?, w)?
         };
         xw.push(x);
     }
     match side {
         Triangle::Lower => {
             for x in xw.drain(..) {
-                out.push(x.mul_2exp(0, prec)?);
+                out.push(x.mul_2exp_w(0, prec)?);
             }
         }
         Triangle::Upper => {
             for x in xw.drain(..).rev() {
-                out.push(x.mul_2exp(0, prec)?);
+                out.push(x.mul_2exp_w(0, prec)?);
             }
         }
     }
@@ -765,7 +766,6 @@ fn tri_solve_vec(
     unit_diag: bool,
     prec: Precision,
 ) -> BoundResult<BallVec> {
-    check_prec(op, prec)?;
     let n = tri_shape(op, t, b.len())?;
     let mut xw = reserve(op, n)?;
     let mut out = reserve(op, n)?;
@@ -854,6 +854,18 @@ impl BallMat {
         unit_diag: bool,
         prec: Precision,
     ) -> BoundResult<BallVec> {
+        check_prec("BallMat::solve_lower", prec)?;
+        self.solve_lower_w(b, unit_diag, prec)
+    }
+
+    /// [`Self::solve_lower`] at a working width, which may lie above `MAX_PRECISION` (`BallLu::solve`); the public entry
+    /// that reached it checked its caller's `prec`.
+    pub(crate) fn solve_lower_w(
+        &self,
+        b: &BallVec,
+        unit_diag: bool,
+        prec: Precision,
+    ) -> BoundResult<BallVec> {
         tri_solve_vec(
             "BallMat::solve_lower",
             self,
@@ -870,6 +882,18 @@ impl BallMat {
     /// # Errors
     /// As [`Self::solve_lower`].
     pub fn solve_upper(
+        &self,
+        b: &BallVec,
+        unit_diag: bool,
+        prec: Precision,
+    ) -> BoundResult<BallVec> {
+        check_prec("BallMat::solve_upper", prec)?;
+        self.solve_upper_w(b, unit_diag, prec)
+    }
+
+    /// [`Self::solve_upper`] at a working width, which may lie above `MAX_PRECISION` (`BallLu::solve`); the public entry
+    /// that reached it checked its caller's `prec`.
+    pub(crate) fn solve_upper_w(
         &self,
         b: &BallVec,
         unit_diag: bool,
@@ -973,6 +997,7 @@ mod la_helpers {
     use crate::ball::Ball;
     use crate::mag::Mag;
     use crate::precision::MAX_PRECISION;
+    use zenith_float_num::working_width::MAX_WORKING_WIDTH;
     use zenith_float_num::ExactNum;
 
     fn pt(v: i64) -> Result<Ball, String> {
@@ -991,8 +1016,15 @@ mod la_helpers {
                 return Err(format!("w(53, {n}) = {}, want {want}", la_work_prec(53, n)));
             }
         }
-        if la_work_prec(MAX_PRECISION, 5) != MAX_PRECISION {
-            return Err("w is not capped at MAX_PRECISION".to_string());
+        // Above the ceiling too (lead 2026-12-08): never capped at MAX_PRECISION, only at the widest working width.
+        if la_work_prec(MAX_PRECISION, 5) != MAX_PRECISION + 70 {
+            return Err(format!(
+                "w(MAX_PRECISION, 5) = {}",
+                la_work_prec(MAX_PRECISION, 5)
+            ));
+        }
+        if la_work_prec(MAX_WORKING_WIDTH, 5) != MAX_WORKING_WIDTH {
+            return Err("w is not capped at MAX_WORKING_WIDTH".to_string());
         }
         Ok(())
     }

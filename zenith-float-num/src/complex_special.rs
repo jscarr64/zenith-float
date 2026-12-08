@@ -2003,7 +2003,7 @@ mod tests {
 
     /// The complex Ziv loop at a working width above the public ceiling rounds both parts through the body.
     #[test]
-    fn ziv_complex_at_a_working_width_above_the_ceiling() {
+    fn ziv_complex_above_the_ceiling() {
         let p = crate::defs::MAX_PRECISION + WORD_BIT_SIZE;
         let got = ziv_complex(p, RoundingMode::ToEven, |q| {
             ExactComplex::new(

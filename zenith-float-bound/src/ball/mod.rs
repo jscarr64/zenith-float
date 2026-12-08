@@ -29,7 +29,13 @@ impl Ball {
     /// `InvalidArgument` when `prec == 0`; `Representation` when `mid` is NaN or infinite.
     pub fn exact(mid: ExactNum, prec: Precision) -> BoundResult<Ball> {
         check_prec("Ball::exact", prec)?;
-        Ball::from_mid_rad(mid, Mag::zero(), prec)
+        Ball::exact_w(mid, prec)
+    }
+
+    /// [`Ball::exact`] at a working width, which may lie above `MAX_PRECISION`; the public entry that reached it checked
+    /// its caller's `prec`.
+    pub(crate) fn exact_w(mid: ExactNum, prec: Precision) -> BoundResult<Ball> {
+        Ball::from_mid_rad_w(mid, Mag::zero(), prec)
     }
 
     /// The ball `mid ± rad`; an `Infinity` radius gives the all-reals ball (`mid = +0`).
@@ -38,6 +44,12 @@ impl Ball {
     /// `InvalidArgument` when `prec == 0`; `Representation` when `mid` is NaN or infinite.
     pub fn from_mid_rad(mid: ExactNum, rad: Mag, prec: Precision) -> BoundResult<Ball> {
         check_prec("Ball::from_mid_rad", prec)?;
+        Ball::from_mid_rad_w(mid, rad, prec)
+    }
+
+    /// [`Ball::from_mid_rad`] at a working width, which may lie above `MAX_PRECISION`; the public entry that reached it checked
+    /// its caller's `prec`.
+    pub(crate) fn from_mid_rad_w(mid: ExactNum, rad: Mag, prec: Precision) -> BoundResult<Ball> {
         if mid.is_nan() || mid.is_inf() {
             return Err(BoundError::Representation {
                 op: "Ball::from_mid_rad",
@@ -45,7 +57,7 @@ impl Ball {
             });
         }
         if rad.is_infinity() {
-            return Ball::all_reals(prec);
+            return Ball::all_reals_w(prec);
         }
         Ok(Ball {
             mid: positive_zero(mid),
@@ -60,6 +72,12 @@ impl Ball {
     /// `InvalidArgument` when `prec == 0`.
     pub fn all_reals(prec: Precision) -> BoundResult<Ball> {
         check_prec("Ball::all_reals", prec)?;
+        Ball::all_reals_w(prec)
+    }
+
+    /// [`Ball::all_reals`] at a working width, which may lie above `MAX_PRECISION`; the public entry that reached it checked
+    /// its caller's `prec`.
+    pub(crate) fn all_reals_w(prec: Precision) -> BoundResult<Ball> {
         Ok(Ball {
             mid: ExactNum::new(ZERO_PREC),
             rad: Mag::infinity(),

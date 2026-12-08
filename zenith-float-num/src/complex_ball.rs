@@ -698,12 +698,10 @@ mod tests {
 
     /// A ball part rounded at a working width above the public ceiling goes through the body.
     #[test]
-    fn round_part_at_a_working_width_above_the_ceiling() {
+    fn round_part_at_a_working_width_above_the_ceiling() -> Result<(), String> {
         let p = crate::defs::MAX_PRECISION + WORD_BIT_SIZE;
         let wide = p + 4 * WORD_BIT_SIZE;
-        let Ok(w) = Exponent::try_from(wide) else {
-            panic!("radius exponent {wide}");
-        };
+        let w = Exponent::try_from(wide).map_err(|e| format!("radius exponent {wide}: {e}"))?;
         let b = RB {
             v: ExactNum::from_word_body(3, wide),
             r: Mag::pow2(-w),
@@ -716,6 +714,7 @@ mod tests {
             "{:?}",
             got.map(|v| v.err())
         );
+        Ok(())
     }
 
     #[test]

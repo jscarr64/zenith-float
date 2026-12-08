@@ -693,7 +693,7 @@ mod tests {
     /// A kernel's Ziv loop runs at a working width above the public ceiling (the bodies accept up to
     /// `MAX_INTERNAL_WORKING_WIDTH`); the final rounding there must not go back through a door.
     #[test]
-    fn ziv_loops_round_at_a_working_width_above_the_ceiling() {
+    fn ziv_loops_round_above_the_ceiling() {
         let p = crate::defs::MAX_PRECISION + WORD_BIT_SIZE;
         let rm = RoundingMode::ToEven;
         let three = ExactNum::from_word_body(3, WORD_BIT_SIZE);

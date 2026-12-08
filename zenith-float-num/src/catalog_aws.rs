@@ -3394,7 +3394,7 @@ mod aws_bounds {
 
     /// `ziv_round_from` at a working width above the public ceiling rounds through the body.
     #[test]
-    fn ziv_round_from_at_a_working_width_above_the_ceiling() {
+    fn ziv_round_from_above_the_ceiling() {
         let p = crate::defs::MAX_PRECISION + WORD_BIT_SIZE;
         let got = ziv_round_from(p, RoundingMode::ToEven, work_p(p), |wp| {
             Some((ExactNum::from_word_body(3, wp), i64::try_from(wp).ok()?))

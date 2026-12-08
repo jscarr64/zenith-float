@@ -3463,7 +3463,7 @@ mod tests {
 
     /// The catalog Ziv loop at a working width above the public ceiling rounds through the body.
     #[test]
-    fn catalog_ziv_round_at_a_working_width_above_the_ceiling() {
+    fn catalog_ziv_round_above_the_ceiling() {
         let p = crate::defs::MAX_PRECISION + WORD_BIT_SIZE;
         let got = ziv_round(p, RoundingMode::ToEven, |wp| {
             Some((ExactNum::from_word_body(3, wp), i64::try_from(wp).ok()?))

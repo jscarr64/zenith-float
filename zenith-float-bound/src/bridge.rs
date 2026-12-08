@@ -7,6 +7,7 @@
 
 use core::cmp::Ordering;
 
+use zenith_float_num::working_width::WorkingWidth;
 use zenith_float_num::{ConstantId, Consts, Error, ExactNum, RoundingMode, EXPONENT_MAX};
 
 use crate::ball::Ball;
@@ -334,7 +335,7 @@ pub fn constant_ball(cc: &mut Consts, c: &Constant, prec: Precision) -> BoundRes
         op: OP,
         detail: "precision + 1 overflows",
     })?;
-    let mid = down.add(&half, wide, RoundingMode::Down);
+    let mid = down.add_w(&half, wide, RoundingMode::Down);
     if mid.inexact() || !mid.is_positive() {
         return Err(not_one_ulp);
     }

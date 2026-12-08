@@ -4,9 +4,9 @@
 //! `Precision` is `usize`, `MIN_PRECISION` is 1 and `MAX_PRECISION` is `2^24`, the library-wide precision ceiling (Jeff's
 //! ruling 2026-12-07 23:56 CT), so an exponent plus or minus a precision stays far inside `±2^62`.
 //!
-//! The ball operations work a few guard bits above their operands' precision, capped at `MAX_PRECISION` (the widest
-//! precision a public zenith-float operation accepts). Near the ceiling, enclosures may be wider than on main; never wrong:
-//! both endpoints still round outward, so a ball computed with fewer bits only gets wider, and a verdict that needs the
-//! extra bits is `Unknown` rather than wrong. That is the enclosure guarantee, not an accuracy one.
+//! A public ball operation checks its `prec` against this range once, at entry. It then works some guard bits wider,
+//! which near the ceiling lies above `MAX_PRECISION`; those internal widths are never refused or capped at the ceiling.
+//! They go through the crate's `*_w` bodies and zenith-float's doc-hidden `working_width` forms, so every result at or
+//! below the ceiling is bit-identical to the one before the ceiling was lowered.
 
 pub use zenith_float_num::{Precision, MAX_PRECISION, MIN_PRECISION};
