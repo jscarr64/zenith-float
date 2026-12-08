@@ -664,7 +664,7 @@ pub(crate) fn ziv_complex_ball<F>(p: usize, rm: RoundingMode, mut compute: F) ->
 where
     F: FnMut(usize) -> Option<CB>,
 {
-    if p == 0 {
+    if !crate::defs::precision_in_range(p) {
         return crate::complex_special::nan_pair(Error::InvalidArgument);
     }
     let p = round_p(p);

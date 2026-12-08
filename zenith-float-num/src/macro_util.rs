@@ -225,6 +225,28 @@ pub fn compute_added_err(algo: ErrAlgo<'_>) -> usize {
     }
 }
 
+/// The working precision of `expr!` / `cexpr!`: the context precision `p` rounded up by one word plus the summed error
+/// budget `errs` of the expression's leaves.
+///
+/// `p` is the caller's precision, so one outside `MIN_PRECISION..=MAX_PRECISION` is `InvalidArgument`. A working precision
+/// that the budget pushes above `MAX_PRECISION` cannot be computed at the width the error budget asks for, and a narrower
+/// one would not be correctly rounded: that is [`Error::PrecisionRetryExhausted`], not the caller's fault.
+///
+/// # Errors
+///
+/// `InvalidArgument` or `PrecisionRetryExhausted` as above.
+pub fn working_precision(p: usize, errs: &[usize]) -> Result<usize, crate::Error> {
+    if !crate::defs::precision_in_range(p) {
+        return Err(crate::Error::InvalidArgument);
+    }
+    let budget = errs.iter().fold(0usize, |a, e| a.saturating_add(*e));
+    let wanted = p.saturating_add(crate::WORD_BIT_SIZE).saturating_add(budget);
+    if wanted > crate::MAX_PRECISION {
+        return Err(crate::Error::PrecisionRetryExhausted);
+    }
+    Ok(wanted)
+}
+
 /// Checks if the number's exponent is in the given exponent range.
 /// Returns Inf if the exponent of `n` is larger than `emax`.
 /// The sign of the infinity is determined by the sign of `n`.

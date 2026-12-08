@@ -7,7 +7,7 @@ use super::simd::{
 };
 use super::{Ieee32, Ieee64};
 use crate::defs::Exponent;
-use crate::defs::RoundingMode;
+use crate::defs::{precision_in_range, RoundingMode};
 use crate::Consts;
 use crate::Error;
 use crate::ExactNum;
@@ -679,6 +679,16 @@ impl core::ops::Neg for ExactNumArray {
     }
 }
 
+/// `x` rounded to the caller's precision `p`, or NaN(`InvalidArgument`) when `p` is outside
+/// `MIN_PRECISION..=MAX_PRECISION`, before anything is allocated at that width.
+fn round_checked(x: &ExactNum, p: usize) -> ExactNum {
+    if precision_in_range(p) {
+        x.rounded_to(p, RoundingMode::ToEven)
+    } else {
+        ExactNum::nan(Some(Error::InvalidArgument))
+    }
+}
+
 impl ExactNumArray {
     /// Empty 0×0 array at precision `p`.
     pub fn new(p: usize) -> Self {
@@ -692,10 +702,7 @@ impl ExactNumArray {
 
     /// Row vector: `n` copies of `fill` (rounded to `p`).
     pub fn filled(p: usize, n: usize, fill: &ExactNum) -> Self {
-        let mut v = fill.rounded_to(p, RoundingMode::ToEven);
-        if p < crate::defs::MIN_PRECISION {
-            v = ExactNum::nan(Some(Error::InvalidArgument));
-        }
+        let v = round_checked(fill, p);
         Self {
             p,
             vals: alloc::vec![v; n],
@@ -707,10 +714,7 @@ impl ExactNumArray {
     /// `rows×cols` filled with `fill` (rounded to `p`).
     pub fn filled_2d(p: usize, rows: usize, cols: usize, fill: &ExactNum) -> Option<Self> {
         let n = rows.checked_mul(cols)?;
-        let mut v = fill.rounded_to(p, RoundingMode::ToEven);
-        if p < crate::defs::MIN_PRECISION {
-            v = ExactNum::nan(Some(Error::InvalidArgument));
-        }
+        let v = round_checked(fill, p);
         Some(Self {
             p,
             vals: alloc::vec![v; n],
@@ -726,11 +730,7 @@ impl ExactNumArray {
             vals: vals
                 .iter()
                 .map(|x| {
-                    let mut y = x.rounded_to(p, RoundingMode::ToEven);
-                    if p < crate::defs::MIN_PRECISION {
-                        y = ExactNum::nan(Some(Error::InvalidArgument));
-                    }
-                    y
+                    round_checked(x, p)
                 })
                 .collect(),
             rows: 1,
@@ -749,11 +749,7 @@ impl ExactNumArray {
             vals: vals
                 .iter()
                 .map(|x| {
-                    let mut y = x.rounded_to(p, RoundingMode::ToEven);
-                    if p < crate::defs::MIN_PRECISION {
-                        y = ExactNum::nan(Some(Error::InvalidArgument));
-                    }
-                    y
+                    round_checked(x, p)
                 })
                 .collect(),
             rows,
@@ -1305,7 +1301,7 @@ impl ExactNumArray {
     /// `L` is unit lower (`n×n`). `U` is upper (`n×m`). A zero pivot
     /// (singular) or a failed heap reserve (`MemoryAllocation`) returns `None`.
     pub fn lu_decomp(&self, p: usize, rm: RoundingMode) -> Option<(Self, Self, Vec<usize>)> {
-        if p < crate::defs::MIN_PRECISION {
+        if !precision_in_range(p) {
             return None;
         }
         let n = self.rows;
@@ -2455,7 +2451,7 @@ pub(crate) fn fft_complex(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Option<(Vec<ExactNum>, Vec<ExactNum>)> {
-    if p == 0 {
+    if !precision_in_range(p) {
         return None;
     }
     let wp = fft_work_p(p, re.len())?;
@@ -2475,7 +2471,7 @@ fn fft_dit(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Option<ExactNumArray> {
-    if p == 0 {
+    if !precision_in_range(p) {
         return None;
     }
     let n = fft_len(a, max_points)?;

@@ -2176,7 +2176,7 @@ impl ExactNum {
     ///
     /// ## Errors
     ///
-    ///  - InvalidArgument: `precision` is 0 or differs from `words.len() * WORD_BIT_SIZE`;
+    ///  - InvalidArgument: `precision` is 0, above `MAX_PRECISION`, or differs from `words.len() * WORD_BIT_SIZE`;
     ///    `op_inexact` is set without `inexact`; `exponent` is outside `[EXPONENT_MIN, EXPONENT_MAX]` = `±(2^62 − 1)`; a `Finite`
     ///    mantissa is all zero, or is not normalized (top bit of the last word clear) while
     ///    `exponent != EXPONENT_MIN`; a `Zero` has a non-zero word, no words or a non-zero
@@ -2208,7 +2208,7 @@ impl ExactNum {
             .len()
             .checked_mul(WORD_BIT_SIZE)
             .ok_or(Error::InvalidArgument)?;
-        if parts.precision == 0 || parts.precision != width {
+        if !crate::defs::precision_in_range(parts.precision) || parts.precision != width {
             return Err(Error::InvalidArgument);
         }
         if parts.op_inexact && !parts.inexact {
@@ -2240,9 +2240,15 @@ impl ExactNum {
     ///  - `s` is the sign.
     ///  - `e` is the exponent.
     ///
-    /// The function returns NaN if `e` is less than EXPONENT_MIN or greater than EXPONENT_MAX.
+    /// The function returns NaN (`InvalidArgument`) if `e` is less than EXPONENT_MIN or greater than EXPONENT_MAX, or if `m`
+    /// is wider than `MAX_PRECISION` bits.
     pub fn from_words(m: &[Word], s: Sign, e: Exponent) -> Self {
-        Self::result_to_ext(ExactNumNumber::from_words(m, s, e), false, true)
+        let width = m.len().saturating_mul(WORD_BIT_SIZE);
+        Self::result_to_ext(
+            with_prec(width, || ExactNumNumber::from_words(m, s, e)),
+            false,
+            true,
+        )
     }
 
     /// Returns the sign of `self`, or None if `self` is NaN.

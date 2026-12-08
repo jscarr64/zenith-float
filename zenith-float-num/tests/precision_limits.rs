@@ -72,3 +72,6 @@ fn max_precision_is_fixed_2_pow_60_minus_1() {
     assert_eq!(MAX_PRECISION, 1_152_921_504_606_846_975);
     assert_eq!(MAX_PRECISION.checked_add(1), Some(1usize << 60));
 }
+
+#[path = "ceiling/precision_ceiling.rs"]
+mod precision_ceiling;

@@ -1252,11 +1252,13 @@ pub fn expr(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
         let emax = ctx.emax();
         let cc = ctx.consts();
 
-        let mut p_rnd = p + zenith_float::WORD_BIT_SIZE;
         let mut errs: [usize; #err_sz] = [#(#err, )*];
 
         loop {
-            let p_wrk = p_rnd.saturating_add(errs.iter().sum());
+            let p_wrk = match zenith_float::macro_util::working_precision(p, &errs) {
+                Ok(w) => w,
+                Err(err) => break zenith_float::ExactNum::nan(Some(err)),
+            };
 
             let mut ret: zenith_float::ExactNum = (#expr).into();
 

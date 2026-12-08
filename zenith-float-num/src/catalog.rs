@@ -5,7 +5,7 @@
 //! Meijer \(G\), Fox \(H\), and Heun live in `heun_fox`.
 
 use crate::common::util::{bump_prec_retry, invert_rm_for_sign};
-use crate::defs::{MAX_PRECISION, WORD_BIT_SIZE};
+use crate::defs::{MAX_INTERNAL_WORKING_WIDTH, WORD_BIT_SIZE};
 use crate::heun_fox::MeijerParams;
 use crate::Consts;
 use crate::Error;
@@ -1382,12 +1382,12 @@ fn kelvin_asymp_trig_neg(
 ) -> Option<bool> {
     let xe = x.exponent().unwrap_or(0).max(0) as usize;
     // Sign of cos(x/√2 + ·) at |x| ~ 2^{EXPONENT_MAX} needs ~2^62 bits of 1/π,
-    // which is not feasible (and `word_p(xe+256)` would exceed MAX_PRECISION).
-    if xe > 200_000 || xe.saturating_add(256) > MAX_PRECISION {
+    // which is not feasible (and `word_p(xe+256)` would exceed MAX_INTERNAL_WORKING_WIDTH).
+    if xe > 200_000 || xe.saturating_add(256) > MAX_INTERNAL_WORKING_WIDTH {
         return None;
     }
     let wrk = word_p(xe.saturating_add(256).max(256));
-    if wrk > MAX_PRECISION {
+    if wrk > MAX_INTERNAL_WORKING_WIDTH {
         return None;
     }
     let sqrt2 = ExactNum::from_u8(2, wrk).sqrt(wrk, RoundingMode::None);

@@ -1215,7 +1215,7 @@ impl ExactComplex {
         let n = n.unsigned_abs();
         let guard = re_pair_cancel_bits(self).saturating_add(48);
         let acc = work_p.saturating_add(guard);
-        if acc > crate::defs::MAX_PRECISION {
+        if acc > crate::defs::MAX_INTERNAL_WORKING_WIDTH {
             return None;
         }
         let k0 = self.k0_series_c(acc, cc)?;
@@ -1327,7 +1327,7 @@ impl ExactComplex {
             .saturating_add(48);
         loop {
             let acc = work_p.saturating_add(guard);
-            if acc > crate::defs::MAX_PRECISION {
+            if acc > crate::defs::MAX_INTERNAL_WORKING_WIDTH {
                 return None;
             }
             let (k, loss) = self.k_i_diff(nu, acc, cc)?;

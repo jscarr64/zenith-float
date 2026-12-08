@@ -67,17 +67,38 @@ pub type Precision = usize;
 /// `Error::InvalidArgument` (a NaN from the `ExactNum` API). Precision is rounded up to whole words.
 pub const MIN_PRECISION: Precision = 1;
 
-/// Largest accepted precision in bits; anything above it is rejected with `Error::InvalidArgument`.
+/// Largest accepted precision in bits: `2^24` (16,777,216 bits, about 2 MiB per number). A larger precision is rejected
+/// with `Error::InvalidArgument` at the entry point, before anything is allocated.
 ///
-/// The fixed value `2^60 - 1`, so that an exponent plus or minus twice a precision stays inside `i64`
-/// (see [`crate::defs`] exponent helpers). It is not derived from the width of `usize`. This is the one
-/// definition: `zenith_float::bound` re-exports it. Allocating a mantissa this large still fails with
-/// `Error::MemoryAllocation` on real hardware.
-pub const MAX_PRECISION: Precision = (1 << 60) - 1;
+/// This is a guardrail, not a law of nature. A request for a huge precision (`2^32 - 1` bits, say) otherwise runs on
+/// until the machine is out of memory, with no answer and no error; the ceiling is set far above any precision the
+/// library is used or tested at, so it never limits real work, and it can be raised on purpose (change this one
+/// constant and the tests that pin it) if a real use needs more. It is not derived from the width of `usize`. This is
+/// the one definition: `zenith_float::bound` re-exports it.
+///
+/// It bounds the precision a caller asks for. Inside the library a kernel still works a few words wider than that, and
+/// a width may lie above this ceiling; the crate-private `MAX_INTERNAL_WORKING_WIDTH` bounds those.
+pub const MAX_PRECISION: Precision = 1 << 24;
 
-// Two exponents add without overflow, and so do an exponent and twice a precision.
+/// Crate-private, not a precision a caller can ask for (that is [`MAX_PRECISION`]): the widest mantissa width the
+/// internal kernels reason about, `2^60 - 1`, so that an exponent plus or minus twice a width stays inside `i64`.
+/// Working widths (a precision rounded up to whole words plus guard words, a subnormal widening, a cancellation guard)
+/// are checked against this, never against the ceiling, so a request at or near [`MAX_PRECISION`] computes exactly as
+/// it did when the ceiling was `2^60 - 1`.
+pub(crate) const MAX_INTERNAL_WORKING_WIDTH: Precision = (1 << 60) - 1;
+
+// Two exponents add without overflow, and so do an exponent and twice a working width.
 const _: () = assert!(EXPONENT_MAX as i128 * 2 <= i64::MAX as i128);
-const _: () = assert!(EXPONENT_MAX as i128 + MAX_PRECISION as i128 * 2 <= i64::MAX as i128);
+const _: () = assert!(EXPONENT_MAX as i128 + MAX_INTERNAL_WORKING_WIDTH as i128 * 2 <= i64::MAX as i128);
+// The ceiling is a public precision: it sits below the internal width limit.
+const _: () = assert!(MAX_PRECISION <= MAX_INTERNAL_WORKING_WIDTH);
+
+/// Whether `p` is a precision a caller may ask for: `MIN_PRECISION..=MAX_PRECISION`. The one predicate every public entry
+/// point that accepts a precision checks, before any allocation.
+#[must_use]
+pub(crate) const fn precision_in_range(p: Precision) -> bool {
+    p >= MIN_PRECISION && p <= MAX_PRECISION
+}
 
 /// Maximum value of a word.
 pub const WORD_MAX: Word = Word::MAX;

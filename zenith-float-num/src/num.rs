@@ -14,7 +14,7 @@ use crate::defs::SignedWord;
 use crate::defs::Word;
 use crate::defs::EXPONENT_MAX;
 use crate::defs::EXPONENT_MIN;
-use crate::defs::MAX_PRECISION;
+use crate::defs::MAX_INTERNAL_WORKING_WIDTH;
 use crate::defs::WORD_BIT_SIZE;
 use crate::defs::WORD_SIGNIFICANT_BIT;
 use crate::exp;
@@ -56,19 +56,20 @@ impl ExactNumNumber {
     /// A precision passed to the public API: `MIN_PRECISION..=MAX_PRECISION`, `InvalidArgument` otherwise.
     /// The public entry points (`ExactNum`) check the caller's precision with this, before any rounding.
     pub(crate) fn prec_assertion(p: usize) -> Result<(), Error> {
-        if p == 0 || p > crate::defs::MAX_PRECISION {
-            Err(Error::InvalidArgument)
-        } else {
+        if crate::defs::precision_in_range(p) {
             Ok(())
+        } else {
+            Err(Error::InvalidArgument)
         }
     }
 
     /// A working width: the precision a kernel of this type computes at. It is not the caller's precision
     /// (that one is checked by [`Self::prec_assertion`] at the public entry): a kernel works at that precision
     /// rounded up to whole words, or some words wider for one correct rounding, so near the top of the public
-    /// range a working width lies above `MAX_PRECISION`, and it must be accepted there. What a width must keep
-    /// is the exponent arithmetic: an exponent plus or minus twice a width stays inside `i64`. A wider mantissa
-    /// is more memory than any machine has, so it is `MemoryAllocation`; only a width of 0 is `InvalidArgument`.
+    /// range a working width lies above `MAX_PRECISION`, and it must be accepted there. The bound on a width is
+    /// `MAX_INTERNAL_WORKING_WIDTH`, which keeps the exponent arithmetic safe: an exponent plus or minus twice a width
+    /// stays inside `i64`. A wider mantissa is more memory than any machine has, so it is `MemoryAllocation`; only a
+    /// width of 0 is `InvalidArgument`.
     pub(super) fn p_assertion(p: usize) -> Result<(), Error> {
         if p == 0 {
             return Err(Error::InvalidArgument);
@@ -501,7 +502,7 @@ impl ExactNumNumber {
             return Ok(t);
         }
         let w = usize::try_from(min - e + 1).map_err(|_| Error::InvalidArgument)?;
-        if w > MAX_PRECISION {
+        if w > MAX_INTERNAL_WORKING_WIDTH {
             return Err(Error::InvalidArgument);
         }
         let m = Mantissa::min(round_p(w))?;
@@ -597,7 +598,7 @@ impl ExactNumNumber {
         let use_wide = !full_prec && Self::product_may_underflow(self, d2);
         let (e_shift, m3) = if use_wide {
             let wp = p.saturating_add(WORD_BIT_SIZE);
-            let wp = if wp > MAX_PRECISION { p } else { wp };
+            let wp = if wp > MAX_INTERNAL_WORKING_WIDTH { p } else { wp };
             self.m.mul(
                 &d2.m,
                 wp,
@@ -713,7 +714,7 @@ impl ExactNumNumber {
         // again by `subnormalize` can treat a value just above half of minpos as a tie.
         if Self::quot_may_underflow(self, d2) {
             let wp = p.saturating_add(WORD_BIT_SIZE);
-            let wp = if wp > MAX_PRECISION { p } else { wp };
+            let wp = if wp > MAX_INTERNAL_WORKING_WIDTH { p } else { wp };
             let (e_shift, m3) = self.m.div(
                 &d2.m,
                 wp,
@@ -900,7 +901,7 @@ impl ExactNumNumber {
             #[cfg(not(target_pointer_width = "32"))]
             {
                 // A shift is at most the mantissa length (< 2^60), so the result stays far inside i64.
-                debug_assert!(shift <= MAX_PRECISION);
+                debug_assert!(shift <= MAX_INTERNAL_WORKING_WIDTH);
             }
 
             Ok((
@@ -968,7 +969,7 @@ impl ExactNumNumber {
         let (ker_p, ker_rm) = if place {
             let wp = p.saturating_add(WORD_BIT_SIZE);
             (
-                if wp > MAX_PRECISION { p } else { wp },
+                if wp > MAX_INTERNAL_WORKING_WIDTH { p } else { wp },
                 RoundingMode::ToZero,
             )
         } else {
@@ -1167,12 +1168,12 @@ impl ExactNumNumber {
 
     /// A full-precision result below the normal range keeps every bit: the mantissa grows by the
     /// subnormal shift `EXPONENT_MIN - e` before `subnormalize`, which then drops only zeros. A shift
-    /// past `MAX_PRECISION` cannot be kept and is rounded by `subnormalize` as before.
+    /// past `MAX_INTERNAL_WORKING_WIDTH` cannot be kept and is rounded by `subnormalize` as before.
     fn widen_for_subnormal(&mut self, e: i64) -> Result<(), Error> {
         let sh = i128::from(EXPONENT_MIN) - i128::from(e);
         if let Ok(sh) = usize::try_from(sh) {
             let p2 = self.mantissa_max_bit_len().saturating_add(sh);
-            if sh > 0 && p2 <= MAX_PRECISION {
+            if sh > 0 && p2 <= MAX_INTERNAL_WORKING_WIDTH {
                 self.set_precision(p2, RoundingMode::None)?;
             }
         }
@@ -1691,9 +1692,9 @@ impl ExactNumNumber {
     ///  - ExponentOverflow: rounding causes exponent overflow.
     ///  - InvalidArgument: `n` is too large.
     pub fn round(mut self, n: usize, rm: RoundingMode) -> Result<Self, Error> {
-        // `n` reaches `|EXPONENT_MIN| + p` when rounding onto the subnormal grid; `EXPONENT_MAX + 2 * MAX_PRECISION`
+        // `n` reaches `|EXPONENT_MIN| + p` when rounding onto the subnormal grid; `EXPONENT_MAX + 2 * MAX_INTERNAL_WORKING_WIDTH`
         // fits `i64`, so `-(n - 1)` below cannot wrap. The old `i64::MAX / 2` cap rejected those `n` at the i64 exponent.
-        if n as u64 > EXPONENT_MAX as u64 + 2 * MAX_PRECISION as u64 {
+        if n as u64 > EXPONENT_MAX as u64 + 2 * MAX_INTERNAL_WORKING_WIDTH as u64 {
             return Err(Error::InvalidArgument);
         }
         let mut rounded = false;
@@ -2275,7 +2276,7 @@ impl_int_conv!(i64, u64, from_i64, from_u64);
 #[cfg(test)]
 mod tests {
 
-    use crate::{common::util::random_subnormal, defs::WORD_MAX, Consts};
+    use crate::{common::util::random_subnormal, defs::{MAX_PRECISION, WORD_MAX}, Consts};
 
     use super::*;
     use crate::common::test_rng::random;
