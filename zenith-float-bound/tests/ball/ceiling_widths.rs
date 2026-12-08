@@ -372,10 +372,61 @@ const PINS_CDIV_WIDE: [(&str, &str); 6] = [
     ("cdiv_wide.re@16777200", "ecda53993fb9c49a"),
     ("cdiv_wide.im@16777200", "a1ca3338fe082792"),
 ];
-/// Pinned from main. Red on 61389002? No: a regression pin that also kills the `||` -> `&&` mutant of `lost`.
+/// The two ways `acb_inv_scaled`'s `inexact` is set: `lost = aa.inexact() || bb.inexact()` (a factor's flag, which
+/// `mul_full_prec` reports accumulated) and `raw.inexact()` (the sum `aa + bb` rounded at `prec + 3`, per operation).
+/// Case A: both squares exact and small, but `Im w` is `1/3` rounded at 8 bits, so only `lost` is set (kills `||` -> `&&`
+/// on `lost`). Case B: two exact flag-clear 60-bit parts whose squares do not fit `prec + 3 = 67`, so only `raw` is set
+/// (kills `||` -> `&&` on `lost || raw.inexact()`). Regression pins; each mutant is checked by mutants run 5.
+#[test]
+fn complex_div_flag_sources_match_main() -> Result<(), String> {
+    let mut got = Vec::new();
+    let z = |p: usize| -> Result<CBall, String> {
+        CBall::new(exact(1, 3, p)?, exact(2, 7, p)?).map_err(|e| format!("{e:?}"))
+    };
+    for p in [64usize, 256] {
+        let w = CBall::new(
+            Ball::exact(ExactNum::from_u8(3, p).ldexp(-2, p, RoundingMode::None), p)
+                .map_err(|e| format!("{e:?}"))?,
+            Ball::exact(q(1, 3, 8), p).map_err(|e| format!("{e:?}"))?,
+        )
+        .map_err(|e| format!("{e:?}"))?;
+        match z(p)?.div(&w, p) {
+            Ok(c) => {
+                got.push((format!("cdiv_lost.re@{p}"), digest_of(c.re())));
+                got.push((format!("cdiv_lost.im@{p}"), digest_of(c.im())));
+            }
+            Err(e) => got.push((format!("cdiv_lost@{p}"), format!("ERR {e:?}"))),
+        }
+    }
+    let p = 64usize;
+    let big = |n: i64| ExactNum::from_i64(n, p);
+    let w = CBall::new(
+        Ball::exact(big(0x0FFF_FFFF_FFFF_FFF1), p).map_err(|e| format!("{e:?}"))?,
+        Ball::exact(big(0x0EDC_BA98_7654_3211), p).map_err(|e| format!("{e:?}"))?,
+    )
+    .map_err(|e| format!("{e:?}"))?;
+    match z(p)?.div(&w, p) {
+        Ok(c) => {
+            got.push((format!("cdiv_raw.re@{p}"), digest_of(c.re())));
+            got.push((format!("cdiv_raw.im@{p}"), digest_of(c.im())));
+        }
+        Err(e) => got.push((format!("cdiv_raw@{p}"), format!("ERR {e:?}"))),
+    }
+    check(&got, &PINS_CDIV_SRC)
+}
+
+/// Pinned from main: a regression pin (61389002 computes the same values), and the input that kills the `||` -> `&&` mutant of `lost`.
 const PINS_CDIV_FLAG: [(&str, &str); 4] = [
     ("cdiv_flag.re@64", "c0f3a9a41bebc855"),
     ("cdiv_flag.im@64", "592834001bfa49f9"),
     ("cdiv_flag.re@256", "772672cb62ec0e12"),
     ("cdiv_flag.im@256", "4252db8cf85ab713"),
+];
+const PINS_CDIV_SRC: [(&str, &str); 6] = [
+    ("cdiv_lost.re@64", "b1674f466327b8dc"),
+    ("cdiv_lost.im@64", "b64f96435597e441"),
+    ("cdiv_lost.re@256", "34783241c99071c6"),
+    ("cdiv_lost.im@256", "dc3b563fb99323d0"),
+    ("cdiv_raw.re@64", "9c453b3f0febea9a"),
+    ("cdiv_raw.im@64", "3bc1d5a12494959b"),
 ];
