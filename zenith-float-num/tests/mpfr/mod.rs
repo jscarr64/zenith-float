@@ -24,6 +24,7 @@ pub mod fuzz_round_modes;
 pub mod i64_edges;
 pub mod mag_parts;
 pub mod mp12_dim_mpfr;
+pub mod none_underflow_pins;
 pub mod overflow_modes;
 pub mod pow_none_p2;
 pub mod pow_specials;
