@@ -7,7 +7,7 @@ use zenith_float_num::{ExactNum, RoundingMode};
 
 use crate::ball::Ball;
 use crate::mag::Mag;
-use crate::precision::Precision;
+use crate::precision::{Precision, MAX_PRECISION};
 use crate::tri::Tri;
 
 mod sealed {
@@ -106,7 +106,9 @@ fn both_within(hi: Tri, lo: Tri, rad: &Mag) -> Tri {
 fn working_prec(a: &ExactNum, b: &ExactNum) -> Option<usize> {
     let pa = a.precision().map_or(MIN_PREC, |p| p.max(MIN_PREC));
     let pb = b.precision().map_or(MIN_PREC, |p| p.max(MIN_PREC));
-    pa.max(pb).checked_add(GUARD_BITS)
+    // The width the public operations take is at most `MAX_PRECISION`; both endpoints round in a fixed direction, so a
+    // capped width keeps the enclosure sound (it may be looser, so a verdict may be `Unknown` where a wider one decides).
+    pa.max(pb).checked_add(GUARD_BITS).map(|w| w.min(MAX_PRECISION))
 }
 
 /// Rusty (2026-11-10): every endpoint verdict and every pair of them. A one-sided failure (one endpoint

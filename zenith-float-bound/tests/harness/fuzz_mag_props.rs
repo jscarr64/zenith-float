@@ -1019,10 +1019,10 @@ fn draw_prec_wide(src: &mut Src) -> Result<usize, String> {
     match src.below(8) {
         0..=2 => draw_precision(src.rng, &PrecSource::Schedule).map(api_prec),
         3 => Ok(0),
-        4 => Ok(usize::MAX),
-        5 => Ok(1 << 31),
-        6 => Ok((1 << 31) - 1),
-        _ => usize::try_from(src.below(1 << 32)).map_err(|_| String::from("precision draw")),
+        4 => Ok(zenith_float_bound::MAX_PRECISION),
+        5 => Ok(1 << 23),
+        6 => Ok((1 << 23) - 1),
+        _ => usize::try_from(src.below(1 << 24)).map_err(|_| String::from("precision draw")),
     }
 }
 

@@ -1,5 +1,5 @@
 //! API-freeze unit 5 (Paul/Rusty 2026-10-23): every public prec is `Precision` (= zf's `usize` alias), validated
-//! at the constructors against `MIN_PRECISION..=MAX_PRECISION` (the fixed `2^60 - 1`, zf defs.rs, re-exported).
+//! at the constructors against `MIN_PRECISION..=MAX_PRECISION` (the fixed ceiling `2^24`, zf defs.rs, re-exported; Jeff's ruling 2026-12-07).
 //! COVERS: Ball::exact, Ball::all_reals, Ball::from_mid_rad, BallArray::zeros
 //! (Precision, MIN_PRECISION and MAX_PRECISION are a type alias and consts, which pubfn_coverage does not list.)
 
@@ -24,7 +24,7 @@ fn precision_limits_match_zf() -> Result<(), String> {
     if MIN_PRECISION != one {
         return Err(format!("MIN_PRECISION {}", MIN_PRECISION));
     }
-    let want = (1usize << 60) - 1;
+    let want = 1usize << 24;
     if MAX_PRECISION != want {
         return Err(format!("MAX_PRECISION {} want {}", MAX_PRECISION, want));
     }
@@ -32,9 +32,9 @@ fn precision_limits_match_zf() -> Result<(), String> {
 }
 
 #[test]
-fn constructors_accept_precisions_past_u32() -> Result<(), String> {
-    let big: Precision = 1usize << 40;
-    for p in [1, 53, 16384, 65536, big, MAX_PRECISION] {
+fn constructors_accept_every_precision_up_to_the_ceiling() -> Result<(), String> {
+    let big: Precision = 1usize << 20;
+    for p in [1, 53, 16384, 65536, big, MAX_PRECISION - 1, MAX_PRECISION] {
         let b =
             Ball::exact(ExactNum::from(3i64), p).map_err(|e| format!("exact {}: {:?}", p, e))?;
         if b.prec() != p {
