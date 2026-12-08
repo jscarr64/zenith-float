@@ -987,12 +987,12 @@ fn refused(v: &ExactNum) -> bool {
     v.is_nan() && v.err() == Some(zenith_float_num::Error::PrecisionRetryExhausted)
 }
 
-/// `ber_nu` / `bei_nu` at `p = 64` for the refused `|nu| >= 2^29` cases, each quick.
-/// Cells of [`nu_refusals`] that the Debye path (Dunster 2020 bound) now answers, with the library's answer: held
-/// pending the two-source ruling, like `RULING_ROWS` in `kelvin/large_nu_rows.rs` (`x = 2^61` is two of those rows).
-/// A quick refusal or exactly this answer passes; the steepest-descent quadrature (oracle/kelvin_saddle_quad.py,
-/// log 0315-zfuf-saddle-g3window.log) gives the same 64-bit value in both modes for all 20. No PR while listed.
-const NU_REFUSAL_RULING: [(&str, &str); 20] = [
+/// The `|nu| >= 2^29` cells of the large-x window (`x = T_old + 4ulp`, `2^61`, `T_old - ulp`) that the Debye path
+/// (Dunster 2020 bound) answers, with the required `p = 64` result as [`show`] prints it. Non-Debye source (Jeff's
+/// ruling 2026-12-08 05:24 CT: one non-Debye source per cell): the steepest-descent quadrature
+/// `contract/gen_kelvin_held_oracle.py quad` (driver `contract/gen_kelvin_held_rows.sh`, log
+/// 0527-zfuf-held53-quad.log), its `(P, degree 6)` and `(2P, degree 8)` passes rounding alike. A refusal fails.
+const NU_LARGE_ORDER_VALUES: [(&str, &str); 20] = [
     (
         "ber_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=T_old+4ulp ToEven",
         "Finite neg=true e=4611686018427251467 words=[f02230709206f7e1] inexact=true",
@@ -1075,7 +1075,7 @@ const NU_REFUSAL_RULING: [(&str, &str); 20] = [
     ),
 ];
 
-fn nu_refusals() -> Result<(), String> {
+fn nu_large_order_values() -> Result<(), String> {
     let mut cc = cc()?;
     let cases = [
         // nu = +-2^29 at T_old+4ulp, nu = +-3 2^31, 2^32 at 2^61 and nu = 2^33 at T_old-ulp are served by the large-order Hankel path
@@ -1092,52 +1092,50 @@ fn nu_refusals() -> Result<(), String> {
             vec![num(3, 32).neg(), num(3, 32), num(1, 40)],
         ),
     ];
-    let mut answered: Vec<String> = Vec::new();
-    // MODE-SUBSET mode-specific: refusal is independent of rm; nearest and a directed mode suffice
+    let mut served = 0usize;
+    // MODE-SUBSET mode-specific: the 20 sourced cells are ToEven and Down
     for rm in [RoundingMode::ToEven, RoundingMode::Down] {
         for (xn, xv, nus) in &cases {
             for nu in nus {
                 for ber in [true, false] {
-                    let t0 = Instant::now();
                     let v = if ber {
                         xv.kelvin_ber_nu(nu, 64, rm, &mut cc)
                     } else {
                         xv.kelvin_bei_nu(nu, 64, rm, &mut cc)
                     };
-                    let dt = t0.elapsed();
                     let what = format!(
                         "{}_nu({}) x={xn} {rm:?}",
                         if ber { "ber" } else { "bei" },
                         show(nu)
                     );
-                    if !refused(&v) {
-                        let got = show(&v);
-                        if NU_REFUSAL_RULING.contains(&(what.as_str(), got.as_str())) {
-                            eprintln!("PENDING-RULING {what}: {got}");
-                            answered.push(what);
-                            continue;
-                        }
-                        return Err(format!("{what}: {got}"));
+                    let got = show(&v);
+                    let want = NU_LARGE_ORDER_VALUES
+                        .iter()
+                        .find(|(w, _)| *w == what)
+                        .map(|(_, g)| *g)
+                        .ok_or_else(|| format!("{what}: no sourced value listed"))?;
+                    if got != want {
+                        return Err(format!("{what}: got {got}, want {want}"));
                     }
-                    if !test_time::within(dt, Duration::from_millis(200)) {
-                        return Err(format!("{what}: refusal took {dt:?}"));
-                    }
+                    served += 1;
                 }
             }
         }
     }
-    eprintln!(
-        "{} of {} pending-ruling cells answered",
-        answered.len(),
-        NU_REFUSAL_RULING.len()
-    );
+    if served != NU_LARGE_ORDER_VALUES.len() {
+        return Err(format!(
+            "{served} cells served, {} listed",
+            NU_LARGE_ORDER_VALUES.len()
+        ));
+    }
     Ok(())
 }
 
 /// EXTRA-1 refusals. In the window past the 10.61 range the expansion serves `p <= 2^16` and `|nu| < 2^29`; above
-/// `p = 2^16` the window answers `NaN(PrecisionRetryExhausted)`, never a guess. `|nu| >= 2^29` is refused quickly in
-/// `[T_old, thr)` and, below `T_old`, where the 10.61 path's Hankel expansion gives up and that path would fall back to
-/// an `I_nu` power series of about `x/2` terms (review finding 1, fix-check at fc4b7dc7).
+/// `p = 2^16` the window answers `NaN(PrecisionRetryExhausted)`, never a guess. `|nu| >= 2^29` in `[T_old, thr)` and
+/// below `T_old`, where the 10.61 path's Hankel expansion gives up and that path would fall back to an `I_nu` power
+/// series of about `x/2` terms (review finding 1, fix-check at fc4b7dc7), used to be refused quickly; since Unit B the
+/// large-order paths serve those cells, and [`nu_large_order_values`] requires their sourced values.
 #[test]
 fn g3_window_refuses_past_its_precision_cap() -> Result<(), String> {
     let mut cc = cc()?;
@@ -1149,17 +1147,17 @@ fn g3_window_refuses_past_its_precision_cap() -> Result<(), String> {
             return Err(format!("ber(T+4ulp) p=2^16+1 {rm:?}: {}", show(&v)));
         }
     }
-    // Review finding 1 (fix-check at fc4b7dc7): |nu| >= 2^29 is refused in [T_old, thr) and, below T_old, where the
-    // 10.61 path's Hankel expansion gives up (the cells next to it are served: g3_nu_band_values_against_golden).
+    // Review finding 1 (fix-check at fc4b7dc7): |nu| >= 2^29 in [T_old, thr) and below T_old, where the 10.61 path's
+    // Hankel expansion gives up (the cells next to it: g3_nu_band_values_against_golden), now the sourced values.
     // 34e05aa3 did not finish these in 60 s (fixpass sweep); the watchdog reports a case that runs into the I_nu
     // series instead of failing on it.
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(nu_refusals());
+        let _ = tx.send(nu_large_order_values());
     });
     match test_time::wait_row(&rx, Duration::from_secs(10)) {
         Ok(r) => r?,
-        Err(w) => return Err(format!("|nu| refusals did not return: {w:?}")),
+        Err(w) => return Err(format!("|nu| >= 2^29 cells did not return: {w:?}")),
     }
     // Certain overflow (just below 2^62) is answered at any precision, also past the cap.
     let top = num(0xffff_ffff_ffff_fff0, -2);

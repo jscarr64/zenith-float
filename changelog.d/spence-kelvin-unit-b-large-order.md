@@ -12,3 +12,8 @@
   or the guard limit) it returns `NaN(PrecisionRetryExhausted)` instead of the uncertified sum. No row changes.
 - tests: 10 `nu_refusals` cells (x 2 modes) of `g3_window_refuses_past_its_precision_cap` that the Debye path now
   answers are held pending the two-source ruling with their exact answers (`NU_REFUSAL_RULING`).
+- tests: the 53 large-order cells held pending the two-source ruling (33 `refuse_pending_ruling` rows of
+  `kelvin_large_nu_rows.tsv`, 20 `NU_REFUSAL_RULING` cells of `audit_g1g5`) are required values now, sourced by the
+  non-Debye steepest-descent quadrature (`gen_kelvin_held_oracle.py`, driver `gen_kelvin_held_rows.sh`); the 6 past
+  the exponent range require the signed ToEven Inf/Zero with the quadrature's sign. The pending-ruling test path is
+  removed. The oracle's `spec` now reads its argument exactly (it rounded `2^61 - 1` to 53 bits).

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Non-Debye oracles for the large-order Kelvin cells held pending the two-source ruling
-(kelvin_large_nu_rows.tsv kind refuse_pending_ruling, audit_g1g5 NU_REFUSAL_RULING) and for the p = 1..16 enum.
+"""Non-Debye oracles for the large-order Kelvin cells the Debye path serves (the 33 quad-sourced value rows of
+kelvin_large_nu_rows.tsv and audit_g1g5 NU_LARGE_ORDER_VALUES, once held pending the two-source ruling; driver
+gen_kelvin_held_rows.sh) and for the p = 1..16 enum.
 Run with the pinned team env: ~/team-env/oracle-2026-10-30/bin/python3 gen_kelvin_held_oracle.py <cmd> ...
 (the script exits 2 unless mpmath 1.3.0 and gmpy2 2.3.2 are imported from that env).
 
@@ -62,6 +63,8 @@ EMAX = (1 << 62) - 1
 
 
 def spec(m, e):
+    # exact: mpf(int) rounds to the working precision (53 bits by default), which turned 2^61 - 1 into 2^61
+    mp.prec = max(mp.prec, abs(int(m)).bit_length() + 8)
     return mpmath.ldexp(mpf(int(m)), int(e))
 
 
