@@ -40,7 +40,7 @@
   does not stop within `KELVIN_SIGN_MAX_TERMS = 512` terms (the remainder bound assumes `K <= 512`), `kelvin_hankel_sum`
   gives `None`, and `ziv_round` turned that into `cat_nan()` = `NaN(InvalidArgument)`. This happened well below the `2^16`
   cap: from `p = 1728` (`|nu| = 2^32`, `x = 2^60`) to `p = 5760` (`|nu| = 2^29`, `x = 2^61`, ker/kei). Now that case returns
-  `None` and the later methods decide: at `|nu| = 2^29, 2^30` they answer (Debye first), correctly rounded on all `p` bits
+  `None` and the later methods decide: at `|nu| = 2^29, 2^30` they answer (`kelvin_ber_bei_large_x` for ber at 2^29 and `kelvin_1061` for ker/bei/kei, not Debye; instrumented run), correctly rounded on all `p` bits
   against Arb (`p + 400` bits); at `|nu| = 2^32` they refuse with `NaN(PrecisionRetryExhausted)`. New rows in
   `kelvin_hankel_q_gate_and_precision_cap` sit at the first capped `p` and 64 bits below it for ber/bei/ker/kei and at
   `p = 2^16` (red on the old source: `p = 5504` gave `NaN(InvalidArgument)`; green with the fix). `2031:7` (`+ -> -`) is still
@@ -78,3 +78,7 @@
   `i_series_guard_bits` (`199-205`, `>= I_SERIES_PAD = 32` on both branches, `74`) and only grows (`1179`, `next > guard`). So
   `wp >= 256 + 32 = 288` at `1218`. No caller outside `complex_bessel.rs` reaches these functions (`rg` over `src`). So `lg + 9 <= 41`, `lg - 9 <= 23` and `9 lg <= 288` all stay `<= wp`. (A NaN here would not be retried in any case:
   `try_set_precision` on a NaN returns `true`, so `ziv_complex` returns it as is.)
+- num (I-series) test: `i_series_estimated_peak_is_b_bits_above_the_sum` (`complex_bessel.rs:1225:44`, `se + b -> se - b`, the peak
+  estimate off the rigorous path): at `z = 1 + 30 i`, `nu = 0` (`b = 47`, flag false) the returned peak is the sum exponent plus
+  `b`; red under the mutant (`-49` against `45`), green on HEAD. Under the mutant `bessel_i_series` computes `measured = 0` and
+  never widens the guard, which no output value shows by itself, so the helper's result is pinned.

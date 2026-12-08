@@ -2239,6 +2239,25 @@ mod tests {
         assert_eq!(i_series_cancel_bits(&z, &nu), (1_512_776, true));
     }
 
+    /// Off the rigorous path the peak term is estimated `b` bits above the sum: `peak = sum_exp + b`, `b` the
+    /// `(|z| - Re z)/ln 2` cancellation estimate (cargo-mutants `complex_bessel.rs:1225:44`, `+ -> -`). At `z = 1 + 30 i`,
+    /// `nu = 0` the `nu`-sum bound is not the smaller one, so `b = e` and the flag is false; the returned peak must be
+    /// `b` above the exponent of the sum (the mutant puts it `b` below, and `bessel_i_series` then never widens).
+    #[test]
+    fn i_series_estimated_peak_is_b_bits_above_the_sum() -> Result<(), Error> {
+        let mut cc = Consts::new()?;
+        let z = ExactComplex::new(ExactNum::from_u8(1, 64), ExactNum::from_u8(30, 64));
+        let nu = real(ExactNum::new(64));
+        let (b, rigorous) = i_series_cancel_bits(&z, &nu);
+        assert!(!rigorous && b > 1, "b {b} rigorous {rigorous}");
+        let wp = 64 + i_series_guard_bits(&z, &nu);
+        let (_, peak, sum_exp) =
+            z.sum_bessel_i_series(&nu, wp, i_series_prefix_bits(&nu, 64), &mut cc);
+        let se = sum_exp.ok_or(Error::InvalidArgument)?;
+        assert_eq!(peak, Some(se + b as i64), "sum exponent {se}, b {b}");
+        Ok(())
+    }
+
     fn near(a: &ExactNum, b: &ExactNum, p: usize) -> bool {
         let d = ExactNum::sub_ref(a, b, p, RoundingMode::None).abs();
         d.is_zero() || d.exponent().is_some_and(|e| e < -((p as Exponent) / 4))
