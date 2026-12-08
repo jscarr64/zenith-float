@@ -41,10 +41,9 @@
   (`ν = 2^32, 2^33`, `x ≈ 2^61`, relative distance `2^-150 … 2^-270`, expected values from Arb `Re J_ν(x e^{3πi/4})`,
   relative radius `< 2^-1100`; the library agrees bit for bit). It kills cargo-mutants `catalog.rs:2031:7` (`+ -> -`, returns
   `NaN(InvalidArgument)`), `2031:12` (`- -> /`, wrong digits at the `2^-240` row) and `2063:67` (`53 - wi - f -> 53 - wi + f`,
-  wrong digits at the `2^-270` row). `2031:12` (`- -> +`) and `2031:24` (`- 74 -> / 74`) are open: they over-claim the good bits by `2 el` / `el <= 48` / `24`
-  (`el <= 24` under `KELVIN_HANKEL_MAX_Q = 32`), but the Ziv loop only accepts at `s >= p + 64` (seen at p = 63, 64, 127), and 108
-  near-zero scan rows (`ν = 2^32, 2^33`, `d = 150 … 440`, p = 63, 64, 127) give the same value as HEAD; they differ only for a
-  hard-to-round input within `2^-(p+16)` of a rounding boundary (NOTES).
+  wrong digits at the `2^-270` row). `2031:12` (`- -> +`) and `2031:24` (`- 74 -> / 74`) need `ker` rows: at `ν = 2^33`, `x` next to a zero (`2^-324` for ker, `2^-325`
+  for ber, tuned to within `2^-126 … 2^-128` of a 64-bit rounding boundary) they return the last bits wrong (`ker`: `0x8b0d40372a3c32a1`,
+  Arb) because the real error of the first working width is far above the claimed `el`-bit margin; the `ber` scan at `d = 170 … 440` never showed it.
 - num (I-series) tests: `i_series_nu_sum_bits_refuses_only_past_2_pow_40` (`complex_bessel.rs:133:10`, `> -> ==` and `> -> >=`; `z =
   25469 2^20`, `ν + 1 = 9186 · 25469` makes the bound exactly `2^40`), `i_series_tail_exp_refuses_complex_negative_and_empty`
   (`150:27` and `150:52`, `|| -> &&`) and `i_series_tail_exp_zero_argument_has_no_tail` (`177:35`, `/ -> %`); all red under their mutant, green on HEAD.

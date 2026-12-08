@@ -663,28 +663,34 @@ fn kelvin_hankel_q_gate_and_precision_cap() -> Result<(), String> {
     Ok(())
 }
 
-/// `ber_ν(x)` at `x` within `2^-150 … 2^-270` (relative) of a zero of the Hankel sum, `|ν| ≥ 2^29`, `x ≈ 2^61`
-/// (inside the `kelvin_hankel_q` gate). The sum `t` cancels to `2^-150 … 2^-290` there, so the first working
-/// width of the Ziv loop in `kelvin_hankel_q` is not enough and `kelvin_hankel_q_good(w, et, el) = w + et -
-/// el.max(1) - 74` decides whether to widen (cargo-mutants `catalog.rs:2031:7` `+ -> -`, `2031:12` `- -> /`,
-/// `2031:24`, and `2063:67` `53 - wi - f -> 53 - wi + f` in the stop exponent of the Hankel sum). `x` is a 512-bit
-/// number (a root of `t` found by Newton at 900 bits, plus `2^-d`); the expected values are `Arb`
-/// `Re J_ν(x e^{3πi/4})` (python-flint 0.9, relative radius below `2^-1100`, the 64-bit ToEven rounding is the same
-/// at both ends of the ball) and equal the library's value bit for bit. `+ -> -` returns `NaN(InvalidArgument)`
-/// at all three rows, `- -> /` a wrong value at the `2^-240` row, `53 - wi + f` a wrong value at the `2^-270` row.
+/// `ber_ν(x)` / `ker_ν(x)` at `x` next to a zero of the Hankel sum, `|ν| ≥ 2^29`, `x ≈ 2^61` (inside the
+/// `kelvin_hankel_q` gate). There the sum `t` cancels to `2^-150 … 2^-340`, so the first working width of the Ziv loop
+/// in `kelvin_hankel_q` is not enough and `kelvin_hankel_q_good(w, et, el) = w + et - el.max(1) - 74` decides whether
+/// to widen (cargo-mutants `catalog.rs:2031:7` `+ -> -`, `2031:12` `- -> /` and `- -> +`, `2031:24` `- 74 -> / 74`, and
+/// `2063:67` `53 - wi - f -> 53 - wi + f` in the stop exponent of the Hankel sum). `x` is a 512-bit number (a root of
+/// `t` found by Newton at 900 bits, plus `2^-d`; the last two rows tuned to `2^-126 … 2^-128` of a 64-bit rounding
+/// boundary); the expected values are `Arb` `Re J_ν(x e^{3πi/4})` and `Re K_ν(x e^{πi/4})` (python-flint 0.9, relative
+/// radius below `2^-1100`, the 64-bit ToEven rounding is the same at the ends of the ball) and equal the library's value
+/// bit for bit. `+ -> -` returns `NaN(InvalidArgument)` at the `ber` rows, `- -> /` a wrong value at the `2^-240` row,
+/// `53 - wi + f` a wrong value at the `2^-270` row, and `- -> +` / `/ 74` a wrong last bits at the `ker` `2^-324` and
+/// `ber` `2^-325` rows (the `ber` and `ker` series cancel differently: `el` is the same, the actual error is not).
 #[test]
 fn kelvin_hankel_q_near_zero_rows() -> Result<(), String> {
     memory_watchdog();
-    const ROWS: [(u64, &str, i64, u8, u128, i64); 3] = [
+    const ROWS: [(&str, u64, &str, i64, u8, u128, i64); 5] = [
         // nu = 2^32, x = t + 2^-150 (t the zero of the Hankel sum)
-        (0x100000000, "800000000000001f843d0a8b7aabc4128bdf074747f8a336a5bf21b0e62426bcac7405b02282fea83c2cd8b8d8b0c829353ed887edba510725e754f2cc497ab2", -450, 1, 0xeed615ac8dc24a19, 2352281411358333256),
+        ("ber", 0x100000000, "800000000000001f843d0a8b7aabc4128bdf074747f8a336a5bf21b0e62426bcac7405b02282fea83c2cd8b8d8b0c829353ed887edba510725e754f2cc497ab2", -450, 1, 0xeed615ac8dc24a19, 2352281411358333256),
         // nu = 2^32, x = t + 2^-240 (t the zero of the Hankel sum)
-        (0x100000000, "800000000000001f843d0a8b7aabc4128bdf074747f8a336a5bf11b0e62426bcac7405b02286fea83c2cd8b8d8b0c829353ed887edba510725e754f2cc497ab2", -450, 1, 0xeed615ac8dc24a19, 2352281411358333166),
+        ("ber", 0x100000000, "800000000000001f843d0a8b7aabc4128bdf074747f8a336a5bf11b0e62426bcac7405b02286fea83c2cd8b8d8b0c829353ed887edba510725e754f2cc497ab2", -450, 1, 0xeed615ac8dc24a19, 2352281411358333166),
         // nu = 2^33, x = t + 2^-270 (t the zero of the Hankel sum)
-        (0x200000000, "8000000000000024d4c65b23a35854108bad9c3e94cfc48e7edf730cf316fb6cee7dcb600aed1b43b348f12ac67bfa54cb1c9f5063cd853580b0632b1e8120b1", -450, 0, 0x8136a11335af4c51, 2352281411358333126),
+        ("ber", 0x200000000, "8000000000000024d4c65b23a35854108bad9c3e94cfc48e7edf730cf316fb6cee7dcb600aed1b43b348f12ac67bfa54cb1c9f5063cd853580b0632b1e8120b1", -450, 0, 0x8136a11335af4c51, 2352281411358333126),
+        // ker nu = 2^33, x = zero of t + 2^-324, tuned within 2^-128 of a 64-bit rounding boundary
+        ("ker", 0x200000000, "80000000000000206365946c4a9f4a34f61dcd98b6e23a26edc493a7751262d37e57b96fe2dc09d32b6fe323b462204bfa9236e5211d8b3e7122a75b438c1206", -450, 0, 0x8b0d40372a3c32a1, -2352281411358333908),
+        // ber nu = 2^33, x = zero of t + 2^-325, tuned within 2^-126 of a 64-bit rounding boundary
+        ("ber", 0x200000000, "8000000000000024d4c65b23a35854108bad9c3e94cfc48e7edf730cf316fb6cee7dcb600aed1b43b338f12ac67bfa54eb1c9f5063cd85359cd6c76a563bef2f", -450, 0, 0x409b50899ad7a629, 2352281411358333072),
     ];
     let limit = test_time::budget(Duration::from_secs(30))?;
-    for (nu, hex, e, neg, m, ex) in ROWS {
+    for (func, nu, hex, e, neg, m, ex) in ROWS {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let res = cc().and_then(|mut c| {
@@ -696,18 +702,23 @@ fn kelvin_hankel_q_near_zero_rows() -> Result<(), String> {
                         .add(&ExactNum::from_word(w, 512), 512, RoundingMode::None);
                 }
                 let x = x.ldexp(e, 512, RoundingMode::None);
-                let v = x.kelvin_ber_nu(&ExactNum::from_word(nu, 64), 64, RoundingMode::ToEven, &mut c);
+                let nu = ExactNum::from_word(nu, 64);
+                let v = if func == "ber" {
+                    x.kelvin_ber_nu(&nu, 64, RoundingMode::ToEven, &mut c)
+                } else {
+                    x.kelvin_ker_nu(&nu, 64, RoundingMode::ToEven, &mut c)
+                };
                 Ok(got_of(&v))
             });
             let _ = tx.send(res);
         });
         let got = match test_time::wait_row(&rx, limit) {
             Ok(r) => r?,
-            Err(w) => return Err(format!("nu = {nu}, x = {hex}p{e} did not return within {limit:?} ({w:?})")),
+            Err(w) => return Err(format!("{func} nu = {nu}, x = {hex}p{e} did not return within {limit:?} ({w:?})")),
         };
         let want = Got::Finite(neg == 1, m, ex, true);
         if got != want {
-            return Err(format!("nu = {nu}, x = {hex}p{e}: got {got:?}, want {want:?}"));
+            return Err(format!("{func} nu = {nu}, x = {hex}p{e}: got {got:?}, want {want:?}"));
         }
     }
     Ok(())
