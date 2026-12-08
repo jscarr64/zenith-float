@@ -98,7 +98,9 @@ impl ExactNumNumber {
         rm: RoundingMode,
         cc: &mut Consts,
     ) -> Result<Self, Error> {
-        self.jacobi_ziv(m, p, rm, cc, |_am, sn, _cn, _dn, px| rec_nz(&sn, px))
+        self.jacobi_ziv(m, p, rm, cc, |_am, sn, _cn, _dn, px| {
+            pole_at_zero(&one_at(px)?, &sn, px)
+        })
     }
 
     /// \(\operatorname{nc}(u|m)=1/\operatorname{cn}(u|m)\).
@@ -153,7 +155,9 @@ impl ExactNumNumber {
         rm: RoundingMode,
         cc: &mut Consts,
     ) -> Result<Self, Error> {
-        self.jacobi_ziv(m, p, rm, cc, |_am, sn, cn, _dn, px| div_nz(&cn, &sn, px))
+        self.jacobi_ziv(m, p, rm, cc, |_am, sn, cn, _dn, px| {
+            pole_at_zero(&cn, &sn, px)
+        })
     }
 
     /// \(\operatorname{ds}(u|m)=\operatorname{dn}/\operatorname{sn}\).
@@ -164,7 +168,9 @@ impl ExactNumNumber {
         rm: RoundingMode,
         cc: &mut Consts,
     ) -> Result<Self, Error> {
-        self.jacobi_ziv(m, p, rm, cc, |_am, sn, _cn, dn, px| div_nz(&dn, &sn, px))
+        self.jacobi_ziv(m, p, rm, cc, |_am, sn, _cn, dn, px| {
+            pole_at_zero(&dn, &sn, px)
+        })
     }
 
     /// \(\operatorname{dc}(u|m)=\operatorname{dn}/\operatorname{cn}\).
@@ -246,13 +252,12 @@ impl ExactNumNumber {
     ) -> Result<(Self, Self, Self, Self, usize), Error> {
         // Correctly rounded building blocks (sin, cos, tanh, ...) at p bits: a few ulps.
         let direct = p.saturating_sub(8);
-        let zero = Self::new2(p, Sign::Pos, false)?;
         let one = Self::from_word(1, p)?;
         if self.is_zero() {
-            // rebuilt from the literals, one owner each
+            // am and sn are odd: they keep the sign of the zero (audit c-ruling R1); cn = dn = 1.
             return Ok((
-                zero,
-                Self::new2(p, Sign::Pos, false)?,
+                Self::new2(p, self.sign(), false)?,
+                Self::new2(p, self.sign(), false)?,
                 Self::from_word(1, p)?,
                 one,
                 p,
@@ -442,6 +447,24 @@ fn div_nz(n: &ExactNumNumber, d: &ExactNumNumber, p: usize) -> Result<ExactNumNu
         return Err(Error::InvalidArgument);
     }
     n.div(d, p, RoundingMode::None)
+}
+
+fn one_at(p: usize) -> Result<ExactNumNumber, Error> {
+    ExactNumNumber::from_word(1, p)
+}
+
+/// `n / sn` for ns, cs and ds: `sn` is exactly zero only at `u = +-0` (the exact zero of `jacobi_sncndn_at`), where
+/// the quotient is the pole `+-Inf` with the sign of the zero (audit c-ruling R1); the caller maps `DivisionByZero`
+/// with that sign.
+fn pole_at_zero(
+    n: &ExactNumNumber,
+    sn: &ExactNumNumber,
+    p: usize,
+) -> Result<ExactNumNumber, Error> {
+    if sn.is_zero() {
+        return Err(Error::DivisionByZero);
+    }
+    n.div(sn, p, RoundingMode::None)
 }
 
 fn rec_nz(d: &ExactNumNumber, p: usize) -> Result<ExactNumNumber, Error> {

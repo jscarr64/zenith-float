@@ -1,0 +1,281 @@
+# id	func	p	args	part	sign	mant	exp  (gen_cruling_golden.py; see its docstring)
+r2-ei--1p-1-p	c.ei	53	-1p-1,0	re	-	11e9aa50574b81b751af26db12487eda5cf6771	-153
+r2-ei--1p-1-p	c.ei	53	-1p-1,0	im	+	1921fb54442d18469898cc51701b839a252049d	-151
+r2-ei--1p-1-p	c.ei	64	-1p-1,0	re	-	8f4d5282ba5c0dba8d7936d89243f6d2e7b3b80e7	-164
+r2-ei--1p-1-p	c.ei	64	-1p-1,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e089	-162
+r2-ei--1p-1-p	c.ei	128	-1p-1,0	re	-	8f4d5282ba5c0dba8d7936d89243f6d2e7b3b80e7ec8009ed7299aaed	-228
+r2-ei--1p-1-p	c.ei	128	-1p-1,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63	-226
+r2-ei--1p-1-p	c.ei	256	-1p-1,0	re	-	8f4d5282ba5c0dba8d7936d89243f6d2e7b3b80e7ec8009ed7299aaece89215437134f7635bbe7d653b66f96d	-356
+r2-ei--1p-1-p	c.ei	256	-1p-1,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3d	-354
+r2-ei--1p0-p	c.ei	53	-1p0,0	re	-	1c14c5d3bf8f938fb0aeebee59e4ac8bb9a5a97	-155
+r2-ei--1p0-p	c.ei	53	-1p0,0	im	+	1921fb54442d18469898cc51701b839a252049d	-151
+r2-ei--1p0-p	c.ei	64	-1p0,0	re	-	e0a62e9dfc7c9c7d85775f72cf25645dcd2d4bc17	-166
+r2-ei--1p0-p	c.ei	64	-1p0,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e089	-162
+r2-ei--1p0-p	c.ei	128	-1p0,0	re	-	e0a62e9dfc7c9c7d85775f72cf25645dcd2d4bc170fd8b0c64d1cf735	-230
+r2-ei--1p0-p	c.ei	128	-1p0,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63	-226
+r2-ei--1p0-p	c.ei	256	-1p0,0	re	-	e0a62e9dfc7c9c7d85775f72cf25645dcd2d4bc170fd8b0c64d1cf73441caa8d88e795fe555196aa33c50663f	-358
+r2-ei--1p0-p	c.ei	256	-1p0,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3d	-354
+r2-ei--1p1-p	c.ei	53	-1p1,0	re	-	19097cdc7f65603e3090f16645a1dfd995d936d	-157
+r2-ei--1p1-p	c.ei	53	-1p1,0	im	+	1921fb54442d18469898cc51701b839a252049d	-151
+r2-ei--1p1-p	c.ei	64	-1p1,0	re	-	c84be6e3fb2b01f184878b322d0efeccaec9b6561	-168
+r2-ei--1p1-p	c.ei	64	-1p1,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e089	-162
+r2-ei--1p1-p	c.ei	128	-1p1,0	re	-	c84be6e3fb2b01f184878b322d0efeccaec9b6560323b8a806091d099	-232
+r2-ei--1p1-p	c.ei	128	-1p1,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63	-226
+r2-ei--1p1-p	c.ei	256	-1p1,0	re	-	c84be6e3fb2b01f184878b322d0efeccaec9b6560323b8a806091d0998e3256408ec731d5383a704d6d8521cd	-360
+r2-ei--1p1-p	c.ei	256	-1p1,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3d	-354
+r2-ei--5p-1-p	c.ei	53	-5p-1,0	re	-	19834bd5bdc852b99c46099c49e5c97ab45f5bf	-158
+r2-ei--5p-1-p	c.ei	53	-5p-1,0	im	+	1921fb54442d18469898cc51701b839a252049d	-151
+r2-ei--5p-1-p	c.ei	64	-5p-1,0	re	-	cc1a5eadee4295cce2304ce24f2e4bd5a2fadfedb	-169
+r2-ei--5p-1-p	c.ei	64	-5p-1,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e089	-162
+r2-ei--5p-1-p	c.ei	128	-5p-1,0	re	-	cc1a5eadee4295cce2304ce24f2e4bd5a2fadfedafd4c610fad0f33e1	-233
+r2-ei--5p-1-p	c.ei	128	-5p-1,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63	-226
+r2-ei--5p-1-p	c.ei	256	-5p-1,0	re	-	cc1a5eadee4295cce2304ce24f2e4bd5a2fadfedafd4c610fad0f33e0981b7c0d56fe20259416ac50a503eef3	-361
+r2-ei--5p-1-p	c.ei	256	-5p-1,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3d	-354
+r2-ei--13p2-p	c.ei	53	-13p2,0	re	-	110383e8a7887d24abf42bc2a249e6ff754d9ad	-268
+r2-ei--13p2-p	c.ei	53	-13p2,0	im	+	1921fb54442d18469898cc51701b839a252049d	-151
+r2-ei--13p2-p	c.ei	64	-13p2,0	re	-	881c1f453c43e9255fa15e15124f37fbaa6cd6e01	-279
+r2-ei--13p2-p	c.ei	64	-13p2,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e089	-162
+r2-ei--13p2-p	c.ei	128	-13p2,0	re	-	881c1f453c43e9255fa15e15124f37fbaa6cd6e00dd7d8ce6e3f2983b	-343
+r2-ei--13p2-p	c.ei	128	-13p2,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63	-226
+r2-ei--13p2-p	c.ei	256	-13p2,0	re	-	881c1f453c43e9255fa15e15124f37fbaa6cd6e00dd7d8ce6e3f2983a08907d0e74e6affb9e609496cd422157	-471
+r2-ei--13p2-p	c.ei	256	-13p2,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3d	-354
+r2-li-1p-1-p	c.li	53	1p-1,0	re	-	183c257878eee36d8a46ce3ca4763cbf041d1df	-154
+r2-li-1p-1-p	c.li	53	1p-1,0	im	+	1921fb54442d18469898cc51701b839a252049d	-151
+r2-li-1p-1-p	c.li	64	1p-1,0	re	-	c1e12bc3c7771b6c523671e523b1e5f820e8efdc7	-165
+r2-li-1p-1-p	c.li	64	1p-1,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e089	-162
+r2-li-1p-1-p	c.li	128	1p-1,0	re	-	c1e12bc3c7771b6c523671e523b1e5f820e8efdc70931f2fe1974b4bf	-229
+r2-li-1p-1-p	c.li	128	1p-1,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63	-226
+r2-li-1p-1-p	c.li	256	1p-1,0	re	-	c1e12bc3c7771b6c523671e523b1e5f820e8efdc70931f2fe1974b4bf9e6c45cb1928166aaea27896b88e9b5d	-357
+r2-li-1p-1-p	c.li	256	1p-1,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3d	-354
+r2-li-1p-60-p	c.li	53	1p-60,0	re	-	180e7a68c3827026447658c2ac9d7644d63e0dd	-218
+r2-li-1p-60-p	c.li	53	1p-60,0	im	+	1921fb54442d18469898cc51701b839a252049d	-151
+r2-li-1p-60-p	c.li	64	1p-60,0	re	-	c073d3461c13813223b2c61564ebb226b1f06e313	-229
+r2-li-1p-60-p	c.li	64	1p-60,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e089	-162
+r2-li-1p-60-p	c.li	128	1p-60,0	re	-	c073d3461c13813223b2c61564ebb226b1f06e31328896d190307ec2f	-293
+r2-li-1p-60-p	c.li	128	1p-60,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63	-226
+r2-li-1p-60-p	c.li	256	1p-60,0	re	-	c073d3461c13813223b2c61564ebb226b1f06e31328896d190307ec2e432ad96c57c3a86d7484a74e88f0f6f3	-421
+r2-li-1p-60-p	c.li	256	1p-60,0	im	+	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3d	-354
+r2b-f-0,0-p	c.elliptic_f	53	-1p1,-0 0,0	re	-	1921fb54442d18469898cc51701b839a252049d	-152
+r2b-f-0,0-p	c.elliptic_f	53	-1p1,-0 0,0	im	-	151242719804349be684bd0188d52cecca6fe0b	-152
+r2b-f-0,0-p	c.elliptic_f	64	-1p1,-0 0,0	re	-	c90fdaa22168c234c4c6628b80dc1cd129024e089	-163
+r2b-f-0,0-p	c.elliptic_f	64	-1p1,-0 0,0	im	-	a892138cc021a4df3425e80c46a96766537f05ad9	-163
+r2b-f-0,0-p	c.elliptic_f	128	-1p1,-0 0,0	re	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63	-227
+r2b-f-0,0-p	c.elliptic_f	128	-1p1,-0 0,0	im	-	a892138cc021a4df3425e80c46a96766537f05ad94638cbb74c85677b	-227
+r2b-f-0,0-p	c.elliptic_f	256	-1p1,-0 0,0	re	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3d	-355
+r2b-f-0,0-p	c.elliptic_f	256	-1p1,-0 0,0	im	-	a892138cc021a4df3425e80c46a96766537f05ad94638cbb74c85677a755e8d6ece820aee942c3cebdebf13db	-355
+r2b-e-0,0-p	c.elliptic_e	53	-1p1,-0 0,0	re	-	1921fb54442d18469898cc51701b839a252049d	-152
+r2b-e-0,0-p	c.elliptic_e	53	-1p1,-0 0,0	im	-	151242719804349be684bd0188d52cecca6fe0b	-152
+r2b-e-0,0-p	c.elliptic_e	64	-1p1,-0 0,0	re	-	c90fdaa22168c234c4c6628b80dc1cd129024e089	-163
+r2b-e-0,0-p	c.elliptic_e	64	-1p1,-0 0,0	im	-	a892138cc021a4df3425e80c46a96766537f05ad9	-163
+r2b-e-0,0-p	c.elliptic_e	128	-1p1,-0 0,0	re	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63	-227
+r2b-e-0,0-p	c.elliptic_e	128	-1p1,-0 0,0	im	-	a892138cc021a4df3425e80c46a96766537f05ad94638cbb74c85677b	-227
+r2b-e-0,0-p	c.elliptic_e	256	-1p1,-0 0,0	re	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3d	-355
+r2b-e-0,0-p	c.elliptic_e	256	-1p1,-0 0,0	im	-	a892138cc021a4df3425e80c46a96766537f05ad94638cbb74c85677a755e8d6ece820aee942c3cebdebf13db	-355
+r2b-f-1p0,0-p	c.elliptic_f	53	-1p1,-0 1p0,0	re	-	1193ea7aad030a976a4198d55053b7cb5be1443	-153
+r2b-f-1p0,0-p	c.elliptic_f	53	-1p1,-0 1p0,0	im	-	1921fb54442d18469898cc51701b839a252049d	-152
+r2b-f-1p0,0-p	c.elliptic_f	64	-1p1,-0 1p0,0	re	-	8c9f53d5681854bb520cc6aa829dbe5adf0a216cd	-164
+r2b-f-1p0,0-p	c.elliptic_f	64	-1p1,-0 1p0,0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e089	-163
+r2b-f-1p0,0-p	c.elliptic_f	128	-1p1,-0 1p0,0	re	-	8c9f53d5681854bb520cc6aa829dbe5adf0a216cdbf046f81ecbf7753	-228
+r2b-f-1p0,0-p	c.elliptic_f	128	-1p1,-0 1p0,0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63	-227
+r2b-f-1p0,0-p	c.elliptic_f	256	-1p1,-0 1p0,0	re	-	8c9f53d5681854bb520cc6aa829dbe5adf0a216cdbf046f81ecbf77528a49ac6554bc16906634c282838fb999	-356
+r2b-f-1p0,0-p	c.elliptic_f	256	-1p1,-0 1p0,0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3d	-355
+r2b-f--1p0,0-p	c.elliptic_f	53	-1p1,-0 -1p0,0	re	-	14f9f94f9f50b06e798776bac08d9e17b6b8b97	-152
+r2b-f--1p0,0-p	c.elliptic_f	53	-1p1,-0 -1p0,0	im	-	19d9a7ee8f1c348995aed867a603ad86132b3cb	-153
+r2b-f--1p0,0-p	c.elliptic_f	64	-1p1,-0 -1p0,0	re	-	a7cfca7cfa858373cc3bb5d6046cf0bdb5c5cb923	-163
+r2b-f--1p0,0-p	c.elliptic_f	64	-1p1,-0 -1p0,0	im	-	cecd3f7478e1a44cad76c33d301d6c309959e5d77	-164
+r2b-f--1p0,0-p	c.elliptic_f	128	-1p1,-0 -1p0,0	re	-	a7cfca7cfa858373cc3bb5d6046cf0bdb5c5cb92390dcd6bdad1b1ebf	-227
+r2b-f--1p0,0-p	c.elliptic_f	128	-1p1,-0 -1p0,0	im	-	cecd3f7478e1a44cad76c33d301d6c309959e5d77f3a53c84e54bff2b	-228
+r2b-f--1p0,0-p	c.elliptic_f	256	-1p1,-0 -1p0,0	re	-	a7cfca7cfa858373cc3bb5d6046cf0bdb5c5cb92390dcd6bdad1b1ebe44b4439c005ed13dac4308399d57a077	-355
+r2b-f--1p0,0-p	c.elliptic_f	256	-1p1,-0 -1p0,0	im	-	cecd3f7478e1a44cad76c33d301d6c309959e5d77f3a53c84e54bff2bdf2d7bc76d845688819b979c4c8050e9	-356
+r2b-e--1p0,0-p	c.elliptic_e	53	-1p1,-0 -1p0,0	re	-	1e8fc3dbc1011644ad703078469421b56076e7b	-152
+r2b-e--1p0,0-p	c.elliptic_e	53	-1p1,-0 -1p0,0	im	-	117ff7093a2dcd17cdc1338f337188008cacc0d	-151
+r2b-e--1p0,0-p	c.elliptic_e	64	-1p1,-0 -1p0,0	re	-	f47e1ede0808b2256b8183c234a10dab03b73d72d	-163
+r2b-e--1p0,0-p	c.elliptic_e	64	-1p1,-0 -1p0,0	im	-	8bffb849d16e68be6e099c799b8c400465660621b	-162
+r2b-e--1p0,0-p	c.elliptic_e	128	-1p1,-0 -1p0,0	re	-	f47e1ede0808b2256b8183c234a10dab03b73d72cde04a9ce963e74f9	-227
+r2b-e--1p0,0-p	c.elliptic_e	128	-1p1,-0 -1p0,0	im	-	8bffb849d16e68be6e099c799b8c400465660621a117afbec37161e5f	-226
+r2b-e--1p0,0-p	c.elliptic_e	256	-1p1,-0 -1p0,0	re	-	f47e1ede0808b2256b8183c234a10dab03b73d72cde04a9ce963e74f964b68608fbe44b7bd2b72bceb76ba271	-355
+r2b-e--1p0,0-p	c.elliptic_e	256	-1p1,-0 -1p0,0	im	-	8bffb849d16e68be6e099c799b8c400465660621a117afbec37161e5e7feb2c50ebeeea14a690eb1ffa8f9f3d	-354
+r2b-f-1p-1,1p-1-p	c.elliptic_f	53	-1p1,-0 1p-1,1p-1	re	-	1d105dcd75131bc1776aff2a16542c92aa86181	-153
+r2b-f-1p-1,1p-1-p	c.elliptic_f	53	-1p1,-0 1p-1,1p-1	im	-	16aa063a0454284c75debbd1220fabcaac0e23d	-152
+r2b-f-1p-1,1p-1-p	c.elliptic_f	64	-1p1,-0 1p-1,1p-1	re	-	e882ee6ba898de0bbb57f950b2a164955430c0bd1	-164
+r2b-f-1p-1,1p-1-p	c.elliptic_f	64	-1p1,-0 1p-1,1p-1	im	-	b55031d022a14263aef5de89107d5e5560711e8a7	-163
+r2b-f-1p-1,1p-1-p	c.elliptic_f	128	-1p1,-0 1p-1,1p-1	re	-	e882ee6ba898de0bbb57f950b2a164955430c0bd17fd889abb0d9a84d	-228
+r2b-f-1p-1,1p-1-p	c.elliptic_f	128	-1p1,-0 1p-1,1p-1	im	-	b55031d022a14263aef5de89107d5e5560711e8a7a51a5fe1bb45ef6f	-227
+r2b-f-1p-1,1p-1-p	c.elliptic_f	256	-1p1,-0 1p-1,1p-1	re	-	e882ee6ba898de0bbb57f950b2a164955430c0bd17fd889abb0d9a84df5ad5c3d09446d8e827e556c016f87c3	-356
+r2b-f-1p-1,1p-1-p	c.elliptic_f	256	-1p1,-0 1p-1,1p-1	im	-	b55031d022a14263aef5de89107d5e5560711e8a7a51a5fe1bb45ef6e73d0fbc199ef28d2f381829b39115bb5	-355
+r2b-e-1p-1,1p-1-p	c.elliptic_e	53	-1p1,-0 1p-1,1p-1	re	-	11939011e88860f8d2d863cd223253f4d3baf0b	-151
+r2b-e-1p-1,1p-1-p	c.elliptic_e	53	-1p1,-0 1p-1,1p-1	im	-	17989cbb4bb32a5ad3e64f51bc791e0bc4fbb13	-153
+r2b-e-1p-1,1p-1-p	c.elliptic_e	64	-1p1,-0 1p-1,1p-1	re	-	8c9c808f444307c696c31e6911929fa69dd785509	-162
+r2b-e-1p-1,1p-1-p	c.elliptic_e	64	-1p1,-0 1p-1,1p-1	im	-	bcc4e5da5d9952d69f327a8de3c8f05e27dd890bd	-164
+r2b-e-1p-1,1p-1-p	c.elliptic_e	128	-1p1,-0 1p-1,1p-1	re	-	8c9c808f444307c696c31e6911929fa69dd7855095b5de5228faa8fbb	-226
+r2b-e-1p-1,1p-1-p	c.elliptic_e	128	-1p1,-0 1p-1,1p-1	im	-	bcc4e5da5d9952d69f327a8de3c8f05e27dd890bcbb511cc4d2fe7495	-228
+r2b-e-1p-1,1p-1-p	c.elliptic_e	256	-1p1,-0 1p-1,1p-1	re	-	8c9c808f444307c696c31e6911929fa69dd7855095b5de5228faa8fbb1c1a91629fbaf965c8089ab26712c831	-354
+r2b-e-1p-1,1p-1-p	c.elliptic_e	256	-1p1,-0 1p-1,1p-1	im	-	bcc4e5da5d9952d69f327a8de3c8f05e27dd890bcbb511cc4d2fe74956ab8da1cddc20bc4571d605d3ec845fb	-356
+r2b-ec-10-p	c.elliptic_e_complete	53	5p1,0	re	+	101a15f45f9b80c3d52bc212399097e0027527b	-154
+r2b-ec-10-p	c.elliptic_e_complete	53	5p1,0	im	-	156d3d995ce39dff8a45da4ae14e40e0cf029eb	-151
+r2b-ec-10-p	c.elliptic_e_complete	64	5p1,0	re	+	80d0afa2fcdc061ea95e1091cc84bf0013a93dc3f	-165
+r2b-ec-10-p	c.elliptic_e_complete	64	5p1,0	im	-	ab69eccae71ceffc522ed2570a7207067814f572b	-162
+r2b-ec-10-p	c.elliptic_e_complete	128	5p1,0	re	+	80d0afa2fcdc061ea95e1091cc84bf0013a93dc3fb4b7ea207b0d0129	-229
+r2b-ec-10-p	c.elliptic_e_complete	128	5p1,0	im	-	ab69eccae71ceffc522ed2570a7207067814f572a4b79c348e4aba563	-226
+r2b-ec-10-p	c.elliptic_e_complete	256	5p1,0	re	+	80d0afa2fcdc061ea95e1091cc84bf0013a93dc3fb4b7ea207b0d0129cdf4ef61c6952210f95dc2008a614fcd	-357
+r2b-ec-10-p	c.elliptic_e_complete	256	5p1,0	im	-	ab69eccae71ceffc522ed2570a7207067814f572a4b79c348e4aba562f60be926e44625a277905f2f1af02867	-354
+r2b-pic-0-2-p	c.elliptic_pi_complete	53	0,0 1p1,0	re	+	14f9f94f9f50b06e798776bac08d9e17b6b8b97	-152
+r2b-pic-0-2-p	c.elliptic_pi_complete	53	0,0 1p1,0	im	+	14f9f94f9f50b06e798776bac08d9e17b6b8b97	-152
+r2b-pic-0-2-p	c.elliptic_pi_complete	64	0,0 1p1,0	re	+	a7cfca7cfa858373cc3bb5d6046cf0bdb5c5cb923	-163
+r2b-pic-0-2-p	c.elliptic_pi_complete	64	0,0 1p1,0	im	+	a7cfca7cfa858373cc3bb5d6046cf0bdb5c5cb923	-163
+r2b-pic-0-2-p	c.elliptic_pi_complete	128	0,0 1p1,0	re	+	a7cfca7cfa858373cc3bb5d6046cf0bdb5c5cb92390dcd6bdad1b1ebf	-227
+r2b-pic-0-2-p	c.elliptic_pi_complete	128	0,0 1p1,0	im	+	a7cfca7cfa858373cc3bb5d6046cf0bdb5c5cb92390dcd6bdad1b1ebf	-227
+r2b-pic-0-2-p	c.elliptic_pi_complete	256	0,0 1p1,0	re	+	a7cfca7cfa858373cc3bb5d6046cf0bdb5c5cb92390dcd6bdad1b1ebe44b4439c005ed13dac4308399d57a077	-355
+r2b-pic-0-2-p	c.elliptic_pi_complete	256	0,0 1p1,0	im	+	a7cfca7cfa858373cc3bb5d6046cf0bdb5c5cb92390dcd6bdad1b1ebe44b4439c005ed13dac4308399d57a077	-355
+r4-5b-1p1-p	c.elliptic_pi_complete	53	1p1,0 1p0,0	im	+	11c5831add62e429dbe3e50b83ebeba0756936b	-151
+r4-5b-1p1-p	c.elliptic_pi_complete	64	1p1,0 1p0,0	im	+	8e2c18d6eb17214edf1f285c1f5f5d03ab49b5743	-162
+r4-5b-1p1-p	c.elliptic_pi_complete	128	1p1,0 1p0,0	im	+	8e2c18d6eb17214edf1f285c1f5f5d03ab49b57436ab3fcf6fbf42ad3	-226
+r4-5b-1p1-p	c.elliptic_pi_complete	256	1p1,0 1p0,0	im	+	8e2c18d6eb17214edf1f285c1f5f5d03ab49b57436ab3fcf6fbf42ad3979feb0f18e68be1d98bb69196e641df	-354
+r4-5b-3p0-p	c.elliptic_pi_complete	53	3p0,0 1p0,0	im	+	15c3fddc92b2dd8bdec054cf03c920f58b7b22d	-152
+r4-5b-3p0-p	c.elliptic_pi_complete	64	3p0,0 1p0,0	im	+	ae1feee49596ec5ef602a6781e4907ac5bd916a6d	-163
+r4-5b-3p0-p	c.elliptic_pi_complete	128	3p0,0 1p0,0	im	+	ae1feee49596ec5ef602a6781e4907ac5bd916a6d2adda0d433f686ff	-227
+r4-5b-3p0-p	c.elliptic_pi_complete	256	3p0,0 1p0,0	im	+	ae1feee49596ec5ef602a6781e4907ac5bd916a6d2adda0d433f686feeca5c3304e0baf4801a8132281b43da9	-355
+r4-5b-9p-2-p	c.elliptic_pi_complete	53	9p-2,0 1p0,0	im	+	1e28c731eb695054b71dc1fb53543785c626bef	-152
+r4-5b-9p-2-p	c.elliptic_pi_complete	64	9p-2,0 1p0,0	im	+	f146398f5b4a82a5b8ee0fda9aa1bc2e3135f73d7	-163
+r4-5b-9p-2-p	c.elliptic_pi_complete	128	9p-2,0 1p0,0	im	+	f146398f5b4a82a5b8ee0fda9aa1bc2e3135f73d72e2f55802747e611	-227
+r4-5b-9p-2-p	c.elliptic_pi_complete	256	9p-2,0 1p0,0	im	+	f146398f5b4a82a5b8ee0fda9aa1bc2e3135f73d72e2f55802747e6113b1208f94bf3d5eaaa4d2a3ec4c853e3	-355
+r2-ei--1p-1-m	c.ei	53	-1p-1,-0	re	-	11e9aa50574b81b751af26db12487eda5cf6771	-153
+r2-ei--1p-1-m	c.ei	53	-1p-1,-0	im	-	1921fb54442d18469898cc51701b839a252049d	-151
+r2-ei--1p-1-m	c.ei	64	-1p-1,-0	re	-	8f4d5282ba5c0dba8d7936d89243f6d2e7b3b80e7	-164
+r2-ei--1p-1-m	c.ei	64	-1p-1,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e089	-162
+r2-ei--1p-1-m	c.ei	128	-1p-1,-0	re	-	8f4d5282ba5c0dba8d7936d89243f6d2e7b3b80e7ec8009ed7299aaed	-228
+r2-ei--1p-1-m	c.ei	128	-1p-1,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63	-226
+r2-ei--1p-1-m	c.ei	256	-1p-1,-0	re	-	8f4d5282ba5c0dba8d7936d89243f6d2e7b3b80e7ec8009ed7299aaece89215437134f7635bbe7d653b66f96d	-356
+r2-ei--1p-1-m	c.ei	256	-1p-1,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3d	-354
+r2-ei--1p0-m	c.ei	53	-1p0,-0	re	-	1c14c5d3bf8f938fb0aeebee59e4ac8bb9a5a97	-155
+r2-ei--1p0-m	c.ei	53	-1p0,-0	im	-	1921fb54442d18469898cc51701b839a252049d	-151
+r2-ei--1p0-m	c.ei	64	-1p0,-0	re	-	e0a62e9dfc7c9c7d85775f72cf25645dcd2d4bc17	-166
+r2-ei--1p0-m	c.ei	64	-1p0,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e089	-162
+r2-ei--1p0-m	c.ei	128	-1p0,-0	re	-	e0a62e9dfc7c9c7d85775f72cf25645dcd2d4bc170fd8b0c64d1cf735	-230
+r2-ei--1p0-m	c.ei	128	-1p0,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63	-226
+r2-ei--1p0-m	c.ei	256	-1p0,-0	re	-	e0a62e9dfc7c9c7d85775f72cf25645dcd2d4bc170fd8b0c64d1cf73441caa8d88e795fe555196aa33c50663f	-358
+r2-ei--1p0-m	c.ei	256	-1p0,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3d	-354
+r2-ei--1p1-m	c.ei	53	-1p1,-0	re	-	19097cdc7f65603e3090f16645a1dfd995d936d	-157
+r2-ei--1p1-m	c.ei	53	-1p1,-0	im	-	1921fb54442d18469898cc51701b839a252049d	-151
+r2-ei--1p1-m	c.ei	64	-1p1,-0	re	-	c84be6e3fb2b01f184878b322d0efeccaec9b6561	-168
+r2-ei--1p1-m	c.ei	64	-1p1,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e089	-162
+r2-ei--1p1-m	c.ei	128	-1p1,-0	re	-	c84be6e3fb2b01f184878b322d0efeccaec9b6560323b8a806091d099	-232
+r2-ei--1p1-m	c.ei	128	-1p1,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63	-226
+r2-ei--1p1-m	c.ei	256	-1p1,-0	re	-	c84be6e3fb2b01f184878b322d0efeccaec9b6560323b8a806091d0998e3256408ec731d5383a704d6d8521cd	-360
+r2-ei--1p1-m	c.ei	256	-1p1,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3d	-354
+r2-ei--5p-1-m	c.ei	53	-5p-1,-0	re	-	19834bd5bdc852b99c46099c49e5c97ab45f5bf	-158
+r2-ei--5p-1-m	c.ei	53	-5p-1,-0	im	-	1921fb54442d18469898cc51701b839a252049d	-151
+r2-ei--5p-1-m	c.ei	64	-5p-1,-0	re	-	cc1a5eadee4295cce2304ce24f2e4bd5a2fadfedb	-169
+r2-ei--5p-1-m	c.ei	64	-5p-1,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e089	-162
+r2-ei--5p-1-m	c.ei	128	-5p-1,-0	re	-	cc1a5eadee4295cce2304ce24f2e4bd5a2fadfedafd4c610fad0f33e1	-233
+r2-ei--5p-1-m	c.ei	128	-5p-1,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63	-226
+r2-ei--5p-1-m	c.ei	256	-5p-1,-0	re	-	cc1a5eadee4295cce2304ce24f2e4bd5a2fadfedafd4c610fad0f33e0981b7c0d56fe20259416ac50a503eef3	-361
+r2-ei--5p-1-m	c.ei	256	-5p-1,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3d	-354
+r2-ei--13p2-m	c.ei	53	-13p2,-0	re	-	110383e8a7887d24abf42bc2a249e6ff754d9ad	-268
+r2-ei--13p2-m	c.ei	53	-13p2,-0	im	-	1921fb54442d18469898cc51701b839a252049d	-151
+r2-ei--13p2-m	c.ei	64	-13p2,-0	re	-	881c1f453c43e9255fa15e15124f37fbaa6cd6e01	-279
+r2-ei--13p2-m	c.ei	64	-13p2,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e089	-162
+r2-ei--13p2-m	c.ei	128	-13p2,-0	re	-	881c1f453c43e9255fa15e15124f37fbaa6cd6e00dd7d8ce6e3f2983b	-343
+r2-ei--13p2-m	c.ei	128	-13p2,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63	-226
+r2-ei--13p2-m	c.ei	256	-13p2,-0	re	-	881c1f453c43e9255fa15e15124f37fbaa6cd6e00dd7d8ce6e3f2983a08907d0e74e6affb9e609496cd422157	-471
+r2-ei--13p2-m	c.ei	256	-13p2,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3d	-354
+r2-li-1p-1-m	c.li	53	1p-1,-0	re	-	183c257878eee36d8a46ce3ca4763cbf041d1df	-154
+r2-li-1p-1-m	c.li	53	1p-1,-0	im	-	1921fb54442d18469898cc51701b839a252049d	-151
+r2-li-1p-1-m	c.li	64	1p-1,-0	re	-	c1e12bc3c7771b6c523671e523b1e5f820e8efdc7	-165
+r2-li-1p-1-m	c.li	64	1p-1,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e089	-162
+r2-li-1p-1-m	c.li	128	1p-1,-0	re	-	c1e12bc3c7771b6c523671e523b1e5f820e8efdc70931f2fe1974b4bf	-229
+r2-li-1p-1-m	c.li	128	1p-1,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63	-226
+r2-li-1p-1-m	c.li	256	1p-1,-0	re	-	c1e12bc3c7771b6c523671e523b1e5f820e8efdc70931f2fe1974b4bf9e6c45cb1928166aaea27896b88e9b5d	-357
+r2-li-1p-1-m	c.li	256	1p-1,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3d	-354
+r2-li-1p-60-m	c.li	53	1p-60,-0	re	-	180e7a68c3827026447658c2ac9d7644d63e0dd	-218
+r2-li-1p-60-m	c.li	53	1p-60,-0	im	-	1921fb54442d18469898cc51701b839a252049d	-151
+r2-li-1p-60-m	c.li	64	1p-60,-0	re	-	c073d3461c13813223b2c61564ebb226b1f06e313	-229
+r2-li-1p-60-m	c.li	64	1p-60,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e089	-162
+r2-li-1p-60-m	c.li	128	1p-60,-0	re	-	c073d3461c13813223b2c61564ebb226b1f06e31328896d190307ec2f	-293
+r2-li-1p-60-m	c.li	128	1p-60,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63	-226
+r2-li-1p-60-m	c.li	256	1p-60,-0	re	-	c073d3461c13813223b2c61564ebb226b1f06e31328896d190307ec2e432ad96c57c3a86d7484a74e88f0f6f3	-421
+r2-li-1p-60-m	c.li	256	1p-60,-0	im	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3d	-354
+r2b-f-0,0-m	c.elliptic_f	53	-1p1,0 0,0	re	-	1921fb54442d18469898cc51701b839a252049d	-152
+r2b-f-0,0-m	c.elliptic_f	53	-1p1,0 0,0	im	+	151242719804349be684bd0188d52cecca6fe0b	-152
+r2b-f-0,0-m	c.elliptic_f	64	-1p1,0 0,0	re	-	c90fdaa22168c234c4c6628b80dc1cd129024e089	-163
+r2b-f-0,0-m	c.elliptic_f	64	-1p1,0 0,0	im	+	a892138cc021a4df3425e80c46a96766537f05ad9	-163
+r2b-f-0,0-m	c.elliptic_f	128	-1p1,0 0,0	re	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63	-227
+r2b-f-0,0-m	c.elliptic_f	128	-1p1,0 0,0	im	+	a892138cc021a4df3425e80c46a96766537f05ad94638cbb74c85677b	-227
+r2b-f-0,0-m	c.elliptic_f	256	-1p1,0 0,0	re	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3d	-355
+r2b-f-0,0-m	c.elliptic_f	256	-1p1,0 0,0	im	+	a892138cc021a4df3425e80c46a96766537f05ad94638cbb74c85677a755e8d6ece820aee942c3cebdebf13db	-355
+r2b-e-0,0-m	c.elliptic_e	53	-1p1,0 0,0	re	-	1921fb54442d18469898cc51701b839a252049d	-152
+r2b-e-0,0-m	c.elliptic_e	53	-1p1,0 0,0	im	+	151242719804349be684bd0188d52cecca6fe0b	-152
+r2b-e-0,0-m	c.elliptic_e	64	-1p1,0 0,0	re	-	c90fdaa22168c234c4c6628b80dc1cd129024e089	-163
+r2b-e-0,0-m	c.elliptic_e	64	-1p1,0 0,0	im	+	a892138cc021a4df3425e80c46a96766537f05ad9	-163
+r2b-e-0,0-m	c.elliptic_e	128	-1p1,0 0,0	re	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63	-227
+r2b-e-0,0-m	c.elliptic_e	128	-1p1,0 0,0	im	+	a892138cc021a4df3425e80c46a96766537f05ad94638cbb74c85677b	-227
+r2b-e-0,0-m	c.elliptic_e	256	-1p1,0 0,0	re	-	c90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3d	-355
+r2b-e-0,0-m	c.elliptic_e	256	-1p1,0 0,0	im	+	a892138cc021a4df3425e80c46a96766537f05ad94638cbb74c85677a755e8d6ece820aee942c3cebdebf13db	-355
+r2b-f--1p0,0-m	c.elliptic_f	53	-1p1,0 -1p0,0	re	-	14f9f94f9f50b06e798776bac08d9e17b6b8b97	-152
+r2b-f--1p0,0-m	c.elliptic_f	53	-1p1,0 -1p0,0	im	+	19d9a7ee8f1c348995aed867a603ad86132b3cb	-153
+r2b-f--1p0,0-m	c.elliptic_f	64	-1p1,0 -1p0,0	re	-	a7cfca7cfa858373cc3bb5d6046cf0bdb5c5cb923	-163
+r2b-f--1p0,0-m	c.elliptic_f	64	-1p1,0 -1p0,0	im	+	cecd3f7478e1a44cad76c33d301d6c309959e5d77	-164
+r2b-f--1p0,0-m	c.elliptic_f	128	-1p1,0 -1p0,0	re	-	a7cfca7cfa858373cc3bb5d6046cf0bdb5c5cb92390dcd6bdad1b1ebf	-227
+r2b-f--1p0,0-m	c.elliptic_f	128	-1p1,0 -1p0,0	im	+	cecd3f7478e1a44cad76c33d301d6c309959e5d77f3a53c84e54bff2b	-228
+r2b-f--1p0,0-m	c.elliptic_f	256	-1p1,0 -1p0,0	re	-	a7cfca7cfa858373cc3bb5d6046cf0bdb5c5cb92390dcd6bdad1b1ebe44b4439c005ed13dac4308399d57a077	-355
+r2b-f--1p0,0-m	c.elliptic_f	256	-1p1,0 -1p0,0	im	+	cecd3f7478e1a44cad76c33d301d6c309959e5d77f3a53c84e54bff2bdf2d7bc76d845688819b979c4c8050e9	-356
+r2b-e--1p0,0-m	c.elliptic_e	53	-1p1,0 -1p0,0	re	-	1e8fc3dbc1011644ad703078469421b56076e7b	-152
+r2b-e--1p0,0-m	c.elliptic_e	53	-1p1,0 -1p0,0	im	+	117ff7093a2dcd17cdc1338f337188008cacc0d	-151
+r2b-e--1p0,0-m	c.elliptic_e	64	-1p1,0 -1p0,0	re	-	f47e1ede0808b2256b8183c234a10dab03b73d72d	-163
+r2b-e--1p0,0-m	c.elliptic_e	64	-1p1,0 -1p0,0	im	+	8bffb849d16e68be6e099c799b8c400465660621b	-162
+r2b-e--1p0,0-m	c.elliptic_e	128	-1p1,0 -1p0,0	re	-	f47e1ede0808b2256b8183c234a10dab03b73d72cde04a9ce963e74f9	-227
+r2b-e--1p0,0-m	c.elliptic_e	128	-1p1,0 -1p0,0	im	+	8bffb849d16e68be6e099c799b8c400465660621a117afbec37161e5f	-226
+r2b-e--1p0,0-m	c.elliptic_e	256	-1p1,0 -1p0,0	re	-	f47e1ede0808b2256b8183c234a10dab03b73d72cde04a9ce963e74f964b68608fbe44b7bd2b72bceb76ba271	-355
+r2b-e--1p0,0-m	c.elliptic_e	256	-1p1,0 -1p0,0	im	+	8bffb849d16e68be6e099c799b8c400465660621a117afbec37161e5e7feb2c50ebeeea14a690eb1ffa8f9f3d	-354
+r2b-f-1p-1,1p-1-m	c.elliptic_f	53	-1p1,0 1p-1,1p-1	re	-	13de890d4cca658d7a98232597bcd376607a299	-151
+r2b-f-1p-1,1p-1-m	c.elliptic_f	53	-1p1,0 1p-1,1p-1	im	+	18b3dcd54d6aafb5a90a611e0618e56c08ffa7b	-153
+r2b-f-1p-1,1p-1-m	c.elliptic_f	64	-1p1,0 1p-1,1p-1	re	-	9ef4486a66532c6bd4c1192cbde69bb303d14cf4f	-162
+r2b-f-1p-1,1p-1-m	c.elliptic_f	64	-1p1,0 1p-1,1p-1	im	+	c59ee6aa6b557dad485308f030c72b6047fd3d363	-164
+r2b-f-1p-1,1p-1-m	c.elliptic_f	128	-1p1,0 1p-1,1p-1	re	-	9ef4486a66532c6bd4c1192cbde69bb303d14cf4e6f2f841749411e7f	-226
+r2b-f-1p-1,1p-1-m	c.elliptic_f	128	-1p1,0 1p-1,1p-1	im	+	c59ee6aa6b557dad485308f030c72b6047fd3d3637d88f6273e834bcf	-228
+r2b-f-1p-1,1p-1-m	c.elliptic_f	256	-1p1,0 1p-1,1p-1	re	-	9ef4486a66532c6bd4c1192cbde69bb303d14cf4e6f2f841749411e7f993e351a0cb9873fd138a586bf75efab	-354
+r2b-f-1p-1,1p-1-m	c.elliptic_f	256	-1p1,0 1p-1,1p-1	im	+	c59ee6aa6b557dad485308f030c72b6047fd3d3637d88f6273e834bce4de36031b7a99d22780e5237d0816a51	-356
+r2b-e-1p-1,1p-1-m	c.elliptic_e	53	-1p1,0 1p-1,1p-1	re	-	127692e8e19699d168ae434725544caa092056b	-153
+r2b-e-1p-1,1p-1-m	c.elliptic_e	53	-1p1,0 1p-1,1p-1	im	+	136dccc8d9ee0339d9b26edb93d5cb05eae796d	-152
+r2b-e-1p-1,1p-1-m	c.elliptic_e	64	-1p1,0 1p-1,1p-1	re	-	93b497470cb4ce8b45721a392aa265504902b591d	-164
+r2b-e-1p-1,1p-1-m	c.elliptic_e	64	-1p1,0 1p-1,1p-1	im	+	9b6e6646cf7019cecd9376dc9eae582f573cb6921	-163
+r2b-e-1p-1,1p-1-m	c.elliptic_e	128	-1p1,0 1p-1,1p-1	re	-	93b497470cb4ce8b45721a392aa265504902b591dd7ae72b7ffa7ff41	-228
+r2b-e-1p-1,1p-1-m	c.elliptic_e	128	-1p1,0 1p-1,1p-1	im	+	9b6e6646cf7019cecd9376dc9eae582f573cb6921cd9a6107b3e7cd65	-227
+r2b-e-1p-1,1p-1-m	c.elliptic_e	256	-1p1,0 1p-1,1p-1	re	-	93b497470cb4ce8b45721a392aa265504902b591dd7ae72b7ffa7ff4061aa6d377f83b0365741253fb496f517	-356
+r2b-e-1p-1,1p-1-m	c.elliptic_e	256	-1p1,0 1p-1,1p-1	im	+	9b6e6646cf7019cecd9376dc9eae582f573cb6921cd9a6107b3e7cd6549655504c28a4efa7fc709e0e5e0608d	-355
+r2b-ec-10-m	c.elliptic_e_complete	53	5p1,-0	re	+	101a15f45f9b80c3d52bc212399097e0027527b	-154
+r2b-ec-10-m	c.elliptic_e_complete	53	5p1,-0	im	+	156d3d995ce39dff8a45da4ae14e40e0cf029eb	-151
+r2b-ec-10-m	c.elliptic_e_complete	64	5p1,-0	re	+	80d0afa2fcdc061ea95e1091cc84bf0013a93dc3f	-165
+r2b-ec-10-m	c.elliptic_e_complete	64	5p1,-0	im	+	ab69eccae71ceffc522ed2570a7207067814f572b	-162
+r2b-ec-10-m	c.elliptic_e_complete	128	5p1,-0	re	+	80d0afa2fcdc061ea95e1091cc84bf0013a93dc3fb4b7ea207b0d0129	-229
+r2b-ec-10-m	c.elliptic_e_complete	128	5p1,-0	im	+	ab69eccae71ceffc522ed2570a7207067814f572a4b79c348e4aba563	-226
+r2b-ec-10-m	c.elliptic_e_complete	256	5p1,-0	re	+	80d0afa2fcdc061ea95e1091cc84bf0013a93dc3fb4b7ea207b0d0129cdf4ef61c6952210f95dc2008a614fcd	-357
+r2b-ec-10-m	c.elliptic_e_complete	256	5p1,-0	im	+	ab69eccae71ceffc522ed2570a7207067814f572a4b79c348e4aba562f60be926e44625a277905f2f1af02867	-354
+r2b-pic-0-2-m	c.elliptic_pi_complete	53	0,0 1p1,-0	re	+	14f9f94f9f50b06e798776bac08d9e17b6b8b97	-152
+r2b-pic-0-2-m	c.elliptic_pi_complete	53	0,0 1p1,-0	im	-	14f9f94f9f50b06e798776bac08d9e17b6b8b97	-152
+r2b-pic-0-2-m	c.elliptic_pi_complete	64	0,0 1p1,-0	re	+	a7cfca7cfa858373cc3bb5d6046cf0bdb5c5cb923	-163
+r2b-pic-0-2-m	c.elliptic_pi_complete	64	0,0 1p1,-0	im	-	a7cfca7cfa858373cc3bb5d6046cf0bdb5c5cb923	-163
+r2b-pic-0-2-m	c.elliptic_pi_complete	128	0,0 1p1,-0	re	+	a7cfca7cfa858373cc3bb5d6046cf0bdb5c5cb92390dcd6bdad1b1ebf	-227
+r2b-pic-0-2-m	c.elliptic_pi_complete	128	0,0 1p1,-0	im	-	a7cfca7cfa858373cc3bb5d6046cf0bdb5c5cb92390dcd6bdad1b1ebf	-227
+r2b-pic-0-2-m	c.elliptic_pi_complete	256	0,0 1p1,-0	re	+	a7cfca7cfa858373cc3bb5d6046cf0bdb5c5cb92390dcd6bdad1b1ebe44b4439c005ed13dac4308399d57a077	-355
+r2b-pic-0-2-m	c.elliptic_pi_complete	256	0,0 1p1,-0	im	-	a7cfca7cfa858373cc3bb5d6046cf0bdb5c5cb92390dcd6bdad1b1ebe44b4439c005ed13dac4308399d57a077	-355
+r4-5b-1p1-m	c.elliptic_pi_complete	53	1p1,-0 1p0,0	im	-	11c5831add62e429dbe3e50b83ebeba0756936b	-151
+r4-5b-1p1-m	c.elliptic_pi_complete	64	1p1,-0 1p0,0	im	-	8e2c18d6eb17214edf1f285c1f5f5d03ab49b5743	-162
+r4-5b-1p1-m	c.elliptic_pi_complete	128	1p1,-0 1p0,0	im	-	8e2c18d6eb17214edf1f285c1f5f5d03ab49b57436ab3fcf6fbf42ad3	-226
+r4-5b-1p1-m	c.elliptic_pi_complete	256	1p1,-0 1p0,0	im	-	8e2c18d6eb17214edf1f285c1f5f5d03ab49b57436ab3fcf6fbf42ad3979feb0f18e68be1d98bb69196e641df	-354
+r4-5b-3p0-m	c.elliptic_pi_complete	53	3p0,-0 1p0,0	im	-	15c3fddc92b2dd8bdec054cf03c920f58b7b22d	-152
+r4-5b-3p0-m	c.elliptic_pi_complete	64	3p0,-0 1p0,0	im	-	ae1feee49596ec5ef602a6781e4907ac5bd916a6d	-163
+r4-5b-3p0-m	c.elliptic_pi_complete	128	3p0,-0 1p0,0	im	-	ae1feee49596ec5ef602a6781e4907ac5bd916a6d2adda0d433f686ff	-227
+r4-5b-3p0-m	c.elliptic_pi_complete	256	3p0,-0 1p0,0	im	-	ae1feee49596ec5ef602a6781e4907ac5bd916a6d2adda0d433f686feeca5c3304e0baf4801a8132281b43da9	-355
+r4-5b-9p-2-m	c.elliptic_pi_complete	53	9p-2,-0 1p0,0	im	-	1e28c731eb695054b71dc1fb53543785c626bef	-152
+r4-5b-9p-2-m	c.elliptic_pi_complete	64	9p-2,-0 1p0,0	im	-	f146398f5b4a82a5b8ee0fda9aa1bc2e3135f73d7	-163
+r4-5b-9p-2-m	c.elliptic_pi_complete	128	9p-2,-0 1p0,0	im	-	f146398f5b4a82a5b8ee0fda9aa1bc2e3135f73d72e2f55802747e611	-227
+r4-5b-9p-2-m	c.elliptic_pi_complete	256	9p-2,-0 1p0,0	im	-	f146398f5b4a82a5b8ee0fda9aa1bc2e3135f73d72e2f55802747e6113b1208f94bf3d5eaaa4d2a3ec4c853e3	-355
+r4-5c-1+i	c.elliptic_pi_complete	53	1p0,1p0 1p0,0	re	+	172017e235fc119d5520ffee120634742fd0545	-152
+r4-5c-1+i	c.elliptic_pi_complete	64	1p0,1p0 1p0,0	re	+	b900bf11afe08ceaa907ff709031a3a17e82a2513	-163
+r4-5c-1+i	c.elliptic_pi_complete	128	1p0,1p0 1p0,0	re	+	b900bf11afe08ceaa907ff709031a3a17e82a25123960bb92d0e44217	-227
+r4-5c-1+i	c.elliptic_pi_complete	256	1p0,1p0 1p0,0	re	+	b900bf11afe08ceaa907ff709031a3a17e82a25123960bb92d0e44217a87e0bdb261b3a5b3d277b9e43646965	-355
+r4-5c-1-i	c.elliptic_pi_complete	53	1p0,-1p0 1p0,0	re	+	172017e235fc119d5520ffee120634742fd0545	-152
+r4-5c-1-i	c.elliptic_pi_complete	64	1p0,-1p0 1p0,0	re	+	b900bf11afe08ceaa907ff709031a3a17e82a2513	-163
+r4-5c-1-i	c.elliptic_pi_complete	128	1p0,-1p0 1p0,0	re	+	b900bf11afe08ceaa907ff709031a3a17e82a25123960bb92d0e44217	-227
+r4-5c-1-i	c.elliptic_pi_complete	256	1p0,-1p0 1p0,0	re	+	b900bf11afe08ceaa907ff709031a3a17e82a25123960bb92d0e44217a87e0bdb261b3a5b3d277b9e43646965	-355

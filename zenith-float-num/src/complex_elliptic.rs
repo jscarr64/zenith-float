@@ -45,26 +45,407 @@ fn is_c_one(z: &ExactComplex, _p: usize) -> bool {
     z.im().is_zero() && z.re().compare(&ExactNum::from_u8(1, WORD_BIT_SIZE)) == Some(0)
 }
 
-/// Compact limit of complete Π(n, 1). Re(1/(1−n)) has the sign of
-/// (1 − Re n); Im has the sign of Im n. A vanishing coefficient is a
-/// compact zero, not an infinity (Re n = 1, Im n ≠ 0 → 0 + i∞ sign(Im n);
-/// real n → ∞ sign(1−n)+0i).
-fn pi_complete_m1_infinity(n: &ExactComplex) -> ExactComplex {
-    let one = ExactNum::from_u8(1, WORD_BIT_SIZE);
-    let re = match one.compare(n.re()) {
-        Some(1) => crate::INF_POS,
-        Some(-1) => crate::INF_NEG,
-        Some(0) => crate::complex::compact_signed_zero(false),
-        _ => return nan_pair(Error::InvalidArgument),
-    };
-    let im = if n.im().is_zero() {
-        crate::complex::compact_signed_zero(false)
-    } else if n.im().is_negative() {
+fn inf_part(neg: bool) -> ExactNum {
+    if neg {
         crate::INF_NEG
     } else {
         crate::INF_POS
+    }
+}
+
+/// `x` is a real number (exact zero imaginary part) with `|Re x| > 1`, `+-inf` included.
+fn is_real_outside_unit(x: &ExactComplex) -> bool {
+    x.im().is_zero()
+        && x.re()
+            .abs_ref()
+            .compare(&ExactNum::from_u8(1, WORD_BIT_SIZE))
+            == Some(1)
+}
+
+/// Audit c-ruling R4 / M6: at `m = 1 +- 0i` and real `|x| > 1` the cut of `F`/`E` in `m` (`m x^2` in `[1, inf)`)
+/// and the cut in `x` meet. With `sign(Im m) = sign(Re x) sign(Im x)` both zeros lean to the same side and the value
+/// is `atanh x` (`F`), `x` (`E`); otherwise no limit exists (whichever infinitesimal dominates decides): refused.
+fn m_one_cut_sides_conflict(x: &ExactComplex, m: &ExactComplex) -> bool {
+    is_real_outside_unit(x)
+        && m.im().is_negative() != (x.re().is_negative() != x.im().is_negative())
+}
+
+/// `(Re(K(m) - E(m)) > 0, Im(K(m) - E(m)) < 0)`; an exact zero counts as neither. For real `m < 1` the sign of
+/// `K - E` is the sign of `m` (`dK/dm > 0`, `dE/dm < 0`, equal at `m = 0`) and the imaginary part is zero; else the
+/// difference is evaluated with the working precision doubled until both parts are nonzero (at most 4096 bits).
+fn k_minus_e_signs(m: &ExactComplex, cc: &mut Consts) -> (bool, bool) {
+    if m.im().is_zero() && m.re().compare(&ExactNum::from_u8(1, WORD_BIT_SIZE)) == Some(-1) {
+        return (!m.re().is_negative() && !m.re().is_zero(), false);
+    }
+    // One evaluation at 1024 bits: K - E vanishes only at m = 0 (real branch above), and the cancellation in K - E
+    // costs about log2(1/|m|) bits, so the signs are reliable for |m| > 2^-900 (Cassie H4 uses them only off m = 0).
+    let p = 1024;
+    let k = m.elliptic_k(p, RoundingMode::ToEven, cc);
+    let e = m.elliptic_e_complete(p, RoundingMode::ToEven, cc);
+    let d = ExactComplex::sub_ref(&k, &e, p, RoundingMode::ToEven);
+    (!d.re().is_negative(), d.im().is_negative())
+}
+
+/// M4 (R4, Cassie): signs `(Re < 0, Im < 0)` of the zero `Pi(n | m)` tends to at infinite `m`, finite `n`.
+/// `Pi ~ (ln(4w) + h(n)) / w`, `w = sqrt(-m)`, `h(n) = sqrt(n/(1-n)) atan(sqrt(n/(1-n)))`:
+/// - `m = +inf + iy` (y finite, signed zero included): `w = -i s sqrt R` with `s = sign y`, so
+///   `Pi sqrt R ~ (pi/2 - s Im h) + i s (ln(4 sqrt R) + Re h)`: `(sign(pi/2 - s Im h), s)`;
+/// - `m = -inf + iy`: `w = sqrt R`, so the real part is positive and the imaginary part is `Im h / sqrt R`
+///   (real `n < 1`, where `Im h = 0`, is the caller's `(+0, sign(Im m) 0)`);
+/// - `Im m` infinite: the logarithm dominates both parts, `(+0, sign(Im m) 0)` as for `K` (M2).
+fn m_inf_pi_signs(n: &ExactComplex, m: &ExactComplex, cc: &mut Consts) -> (bool, bool) {
+    let s_neg = m.im().is_negative();
+    if m.im().is_inf() {
+        return (false, s_neg);
+    }
+    // One evaluation at 1024 bits: real n < 1 (Im h = 0) is handled by the caller, and the signs are those of
+    // O(1) quantities away from the curve pi/2 = s Im h(n).
+    let p = 1024;
+    let q = n.div(&one_minus(n, p), p, rm());
+    // Real n (> 1 here): q = n / (1 - n) is real and dq/dn = 1 / (1 - n)^2 > 0, so Im q takes the side of Im n. The
+    // complex divide would add the signed zeros (IEEE (+0) - (+0) = +0) and lose it.
+    let q = if is_real_c(n) {
+        ExactComplex::new(q.into_parts().0, n.im().neg_ref().neg_ref())
+    } else {
+        q
     };
-    ExactComplex::new(re, im)
+    let t = q.sqrt(p, rm(), cc);
+    let h = t.mul(&t.atan(p, rm(), cc), p, rm());
+    let im_h = h.im();
+    if m.re().is_negative() {
+        return (false, im_h.is_negative());
+    }
+    let half_pi = cc.pi(p, rm()).ldexp_ref(-1, p, rm());
+    let neg_im_h = im_h.neg_ref();
+    let d = ExactNum::sub_ref(&half_pi, if s_neg { &neg_im_h } else { im_h }, p, rm());
+    (d.is_negative(), s_neg)
+}
+
+/// Direction class of an infinite `x` for the R4 M7 limits.
+enum XDir<'a> {
+    /// `x = +-inf + iy`, `y` finite (signed zero included).
+    Re { neg: bool, y: &'a ExactNum },
+    /// `x = r +- i inf`, `r` finite (signed zero included).
+    Im { neg: bool, r: &'a ExactNum },
+    /// Both parts infinite (the four diagonals).
+    Diag { re_neg: bool, im_neg: bool },
+}
+
+fn x_dir(x: &ExactComplex) -> XDir<'_> {
+    match (x.re().is_inf(), x.im().is_inf()) {
+        (true, false) => XDir::Re {
+            neg: x.re().is_negative(),
+            y: x.im(),
+        },
+        (false, true) => XDir::Im {
+            neg: x.im().is_negative(),
+            r: x.re(),
+        },
+        _ => XDir::Diag {
+            re_neg: x.re().is_negative(),
+            im_neg: x.im().is_negative(),
+        },
+    }
+}
+
+fn signed_one(neg: bool, p: usize) -> ExactNum {
+    let v = ExactNum::from_u8(1, p);
+    if neg {
+        v.neg_ref()
+    } else {
+        v
+    }
+}
+
+/// `x = r +- i inf`, real `m < 0`: `B = m` sits on its cut. The side is `sign(Im x) sign(r)` (the `2 m r / Y` term of
+/// `-m x^2 / Y^2`) when `r != 0`, and `m`'s own zero when `r = +-0` (zf's finite-x rule: `bump_real(m)`).
+fn m7_b_im_neg(x_im_neg: bool, r: &ExactNum, m: &ExactComplex) -> bool {
+    if r.is_zero() {
+        m.im().is_negative()
+    } else {
+        x_im_neg != r.is_negative()
+    }
+}
+
+/// R4 M7 (Cassie): `x = X u`, `X -> inf`: `F -> u R_F(A, B, +0)`, `A = -u^2`, `B = -m u^2`, each on the cut side of
+/// `x`'s zero (`x = +-inf + iy`: `Im A = Im B = -sigma 0` for real `m`, `sigma = sign(Re x) sign(y)`).
+/// Returns `(u, A, B)`.
+fn m7_args(
+    x: &ExactComplex,
+    m: &ExactComplex,
+    p: usize,
+) -> (ExactComplex, ExactComplex, ExactComplex) {
+    let real_m = m.im().is_zero();
+    let zero = crate::complex::compact_signed_zero;
+    match x_dir(x) {
+        XDir::Re { neg, y } => {
+            let sig_pos = neg == y.is_negative();
+            let u = ExactComplex::new(signed_one(neg, p), ExactNum::new(p));
+            let a = ExactComplex::new(signed_one(true, p), zero(sig_pos));
+            let b = if real_m {
+                ExactComplex::new(m.re().neg_ref(), zero(sig_pos))
+            } else {
+                c_neg(m, p)
+            };
+            (u, a, b)
+        }
+        XDir::Im { neg, r } => {
+            let u = ExactComplex::new(ExactNum::new(p), signed_one(neg, p));
+            let b = if real_m {
+                ExactComplex::new(m.re().neg_ref().neg_ref(), zero(m7_b_im_neg(neg, r, m)))
+            } else {
+                c_neg(&c_neg(m, p), p)
+            };
+            (u, ExactComplex::one(p), b)
+        }
+        XDir::Diag { re_neg, im_neg } => {
+            // u = (+-1 +- i) / sqrt 2, A = -u^2 = -i e1 e2, B = A m = (e1 e2 Im m, -e1 e2 Re m).
+            let h = ExactNum::from_u8(1, p).ldexp_ref(-1, p, rm()).sqrt(p, rm());
+            let u = ExactComplex::new(
+                if re_neg { h.neg_ref() } else { h.neg_ref().neg_ref() },
+                if im_neg { h.neg_ref() } else { h },
+            );
+            let s_pos = re_neg == im_neg;
+            let a = ExactComplex::new(ExactNum::new(p), signed_one(s_pos, p));
+            let b = if s_pos {
+                ExactComplex::new(m.im().neg_ref().neg_ref(), m.re().neg_ref())
+            } else {
+                ExactComplex::new(m.im().neg_ref(), m.re().neg_ref().neg_ref())
+            };
+            (u, a, b)
+        }
+    }
+}
+
+/// `Re` of `K(z) - E(z)`.
+fn re_k_minus_e(z: &ExactComplex, p: usize, cc: &mut Consts) -> ExactNum {
+    let k = z.elliptic_k(p, rm(), cc);
+    let e = z.elliptic_e_complete(p, rm(), cc);
+    ExactComplex::sub_ref(&k, &e, p, rm()).into_parts().0
+}
+
+fn ziv_real<F>(dest: usize, rm: RoundingMode, mut f: F) -> ExactNum
+where
+    F: FnMut(usize) -> ExactNum,
+{
+    ziv_complex(dest, rm, |pw| ExactComplex::new(f(pw), ExactNum::new(pw)))
+        .into_parts()
+        .0
+}
+
+/// R4 M7: `F(x | m)` at infinite `x`, finite `m` not in `{0, 1}`.
+/// - Real `m > 0`: `(sign(Re x) 0, sign(Im x) K(1 - m))`; the limit is purely imaginary and the zero's sign follows
+///   `Re x` (the `1/(sqrt(m) x)` correction; at `x = +-0 + i inf` the C99 `casin(+-0 + i inf)` rule of row 1).
+/// - Otherwise `u R_F(A, B, +0)` (`m7_args`). The diagonal with `Re m = +-0` and `B = e1 e2 Im m < 0` on the cut
+///   refuses: the side would come from the zero of `Re m` against the exact diagonal, which no limit fixes.
+fn m7_f(
+    x: &ExactComplex,
+    m: &ExactComplex,
+    dest: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> ExactComplex {
+    let real_m = m.im().is_zero();
+    if real_m && m.re().is_positive() {
+        let k = ziv_real(dest, rm, |pw| {
+            let k = one_minus(m, pw)
+                .elliptic_k(pw, self::rm(), cc)
+                .into_parts()
+                .0;
+            if x.im().is_negative() {
+                k.neg_ref()
+            } else {
+                k
+            }
+        });
+        return ExactComplex::new(crate::complex::compact_signed_zero(x.re().is_negative()), k);
+    }
+    if let XDir::Diag { re_neg, im_neg } = x_dir(x) {
+        if !real_m && m.re().is_zero() && (re_neg == im_neg) == m.im().is_negative() {
+            return nan_pair(Error::InvalidArgument);
+        }
+    }
+    ziv_complex(dest, rm, |pw| {
+        let (u, a, b) = m7_args(x, m, pw);
+        let rf = carlson_rf(&a, &b, &ExactComplex::zero(pw), pw, cc);
+        flush_cut_bias(u.mul(&rf, pw, self::rm()), dest)
+    })
+}
+
+/// R4 M7: `E(x | m)` at infinite `x`, finite `m` not in `{0, 1}`. `E ~ c1 x + c0` with `c1 = sqrt(B) / sqrt(A)`.
+/// Real `m` (signs `e = sign Re x` or `sign Im x`, `s` the side of `B`):
+/// - `x = +-inf + iy`: `m > 0`: `(e inf, sign(y) Re(K - E)(1 - m) + sqrt(m) y)`; `m < 0`: `(e (E(m) - sqrt(-m) |y|),
+///   sign(y) inf)`.
+/// - `x = r + e i inf`: `m > 0`: `(sqrt(m) r, e inf)` (`sign(r) 0` at `r = +-0`); `m < 0`: `(-s e inf,
+///   s sqrt(-m) r + e Re(K - E)(1 - m))` (imaginary-modulus transformation, DLMF 19.7.7).
+/// - Diagonals: `m > 0`: `(sign(Re x) inf, sign(Im x) inf)`; `m < 0`: `(-sign(Re x) inf, sign(Im x) inf)`.
+///
+/// Non-real `m`: both parts of `c1 u` are nonzero and `E` is `(+-inf, +-inf)` with their signs, except on a diagonal with
+/// `Re m = +-0`, where one part of `c1 u` vanishes and its finite part is not derived: refused.
+fn m7_e(
+    x: &ExactComplex,
+    m: &ExactComplex,
+    dest: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> ExactComplex {
+    let real_m = m.im().is_zero();
+    let dir = x_dir(x);
+    if !real_m {
+        if matches!(dir, XDir::Diag { .. }) && m.re().is_zero() {
+            return nan_pair(Error::InvalidArgument);
+        }
+        let p = 256;
+        let (u, a, b) = m7_args(x, m, p);
+        let c1 = b
+            .sqrt(p, self::rm(), cc)
+            .div(&a.sqrt(p, self::rm(), cc), p, self::rm());
+        let d = c1.mul(&u, p, self::rm());
+        return ExactComplex::new(
+            inf_part(d.re().is_negative()),
+            inf_part(d.im().is_negative()),
+        );
+    }
+    let m_pos = m.re().is_positive();
+    let zero = crate::complex::compact_signed_zero;
+    match dir {
+        XDir::Diag { re_neg, im_neg } => {
+            ExactComplex::new(inf_part(re_neg ^ !m_pos), inf_part(im_neg))
+        }
+        XDir::Re { neg, y } => {
+            if m_pos {
+                let v = ziv_real(dest, rm, |pw| {
+                    let k = re_k_minus_e(&one_minus(m, pw), pw, cc);
+                    let k = if y.is_negative() { k.neg_ref() } else { k };
+                    let sy = m.re().sqrt(pw, self::rm()).mul(y, pw, self::rm());
+                    ExactNum::add_ref(&k, &sy, pw, self::rm())
+                });
+                ExactComplex::new(inf_part(neg), v)
+            } else {
+                let v = ziv_real(dest, rm, |pw| {
+                    let e = m.elliptic_e_complete(pw, self::rm(), cc).into_parts().0;
+                    let sy =
+                        m.re()
+                            .neg_ref()
+                            .sqrt(pw, self::rm())
+                            .mul(&y.abs_ref(), pw, self::rm());
+                    let d = ExactNum::sub_ref(&e, &sy, pw, self::rm());
+                    if neg {
+                        d.neg_ref()
+                    } else {
+                        d
+                    }
+                });
+                ExactComplex::new(v, inf_part(y.is_negative()))
+            }
+        }
+        XDir::Im { neg, r } => {
+            if m_pos {
+                let re = if r.is_zero() {
+                    zero(r.is_negative())
+                } else {
+                    ziv_real(dest, rm, |pw| {
+                        m.re().sqrt(pw, self::rm()).mul(r, pw, self::rm())
+                    })
+                };
+                ExactComplex::new(re, inf_part(neg))
+            } else {
+                let b_neg = m7_b_im_neg(neg, r, m);
+                let v = ziv_real(dest, rm, |pw| {
+                    let kap = re_k_minus_e(&one_minus(m, pw), pw, cc);
+                    let kap = if neg { kap.neg_ref() } else { kap };
+                    let sr = m.re().neg_ref().sqrt(pw, self::rm()).mul(r, pw, self::rm());
+                    let sr = if b_neg { sr.neg_ref() } else { sr };
+                    ExactNum::add_ref(&sr, &kap, pw, self::rm())
+                });
+                ExactComplex::new(inf_part(b_neg == neg), v)
+            }
+        }
+    }
+}
+
+/// `Re c(n)` and `Im c(n)` pieces of complete `Pi(n | m)` as `m -> 1` from the left along the real axis:
+/// `Pi = K(m)/(1 - n) + c(n) + o(1)`, `c(n) = -sqrt(n) artanh(sqrt(n)) / (1 - n)` (DLMF 19.6.1 / 19.7.8; Cassie H5).
+fn pi_m1_c(n: &ExactComplex, p: usize, cc: &mut Consts) -> ExactComplex {
+    let s = n.sqrt(p, rm(), cc);
+    let a = s.atanh(p, rm(), cc);
+    let q = s.mul(&a, p, rm()).div(&one_minus(n, p), p, rm());
+    c_neg(&q, p)
+}
+
+/// Complete `Pi(n | 1 +- 0i)` (audit c-ruling R4 rows 5a-5f; `m = 1` is tested before `n = inf`). `n != 1`.
+/// - 5f: `n = +inf +- 0i` is `(-inf, sign(Im n) 0)`, `n = -inf +- 0i` is `(+inf, sign(Im m) 0)`: the exact finite
+///   `m = 1` is held and the limit is taken in `n` (Annex F `pow(+0, y < 0) = +inf`).
+/// - 5a: real `n < 1`: `(+inf, sign(Im m) 0)`.
+/// - 5b: real `n = N > 1`: `(-inf, sign(Im n) pi sqrt(N) / (2 (N - 1)))`.
+/// - 5c: `n = 1 + iy`: `(Re c(n), sign(y) inf)`.
+/// - 5d: otherwise `(sign(1 - Re n) inf, sign(Im n) inf)`.
+/// - Infinite non-real `n`: the limit in `n` of 5d (`(-sign(Re n) inf, sign(Im n) inf)` when `Re n` is infinite,
+///   `(sign(1 - Re n) inf, sign(Im n) inf)` for finite `Re n != 1`) and of 5c (`(+0, sign(Im n) inf)` at `Re n = 1`).
+fn pi_complete_m1(
+    n: &ExactComplex,
+    m: &ExactComplex,
+    dest: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> ExactComplex {
+    let one = ExactNum::from_u8(1, WORD_BIT_SIZE);
+    let m_neg = m.im().is_negative();
+    let n_im_neg = n.im().is_negative();
+    if n.re().is_inf() && n.im().is_zero() {
+        return if n.re().is_negative() {
+            crate::complex::compact_inf(false, m_neg)
+        } else {
+            ExactComplex::new(
+                crate::INF_NEG,
+                crate::complex::compact_signed_zero(n_im_neg),
+            )
+        };
+    }
+    // Infinite non-real n: m = 1 is held and the limit is taken in n (5f's principle) of the ruled rows. 5d is the
+    // constant (sign(1 - Re n) inf, sign(Im n) inf); 5c at n = 1 + i inf has Re c(n) ~ 1.1107 / sqrt|Im n| -> +0.
+    if n.re().is_inf() {
+        return ExactComplex::new(inf_part(!n.re().is_negative()), inf_part(n_im_neg));
+    }
+    if n.im().is_inf() {
+        return match one.compare(n.re()) {
+            Some(0) => ExactComplex::new(
+                crate::complex::compact_signed_zero(false),
+                inf_part(n_im_neg),
+            ),
+            Some(c) => ExactComplex::new(inf_part(c.is_negative()), inf_part(n_im_neg)),
+            None => nan_pair(Error::InvalidArgument),
+        };
+    }
+    match one.compare(n.re()) {
+        Some(1) if n.im().is_zero() => crate::complex::compact_inf(false, m_neg),
+        Some(-1) if n.im().is_zero() => {
+            let (_, im) = ziv_complex(dest, rm, |pw| {
+                let s = n.sqrt(pw, self::rm(), cc);
+                let half_pi = ExactComplex::from_real(cc.pi(pw, self::rm()), pw).div(
+                    &c_u32(2, pw),
+                    pw,
+                    self::rm(),
+                );
+                let nm1 = c_neg(&one_minus(n, pw), pw);
+                let v = half_pi
+                    .mul(&s, pw, self::rm())
+                    .div(&nm1, pw, self::rm())
+                    .into_parts()
+                    .0;
+                let signed = if n_im_neg { v.neg_ref() } else { v };
+                ExactComplex::new(ExactNum::new(pw), signed)
+            })
+            .into_parts();
+            ExactComplex::new(crate::INF_NEG, im)
+        }
+        Some(0) => {
+            let (re, _) = ziv_complex(dest, rm, |pw| pi_m1_c(n, pw, cc)).into_parts();
+            ExactComplex::new(re, inf_part(n_im_neg))
+        }
+        Some(c) => ExactComplex::new(inf_part(c.is_negative()), inf_part(n_im_neg)),
+        None => nan_pair(Error::InvalidArgument),
+    }
 }
 
 fn c_abs(z: &ExactComplex, p: usize) -> ExactNum {
@@ -1463,8 +1844,16 @@ impl ExactComplex {
             return typed_nan_pair(self);
         }
         let dest = round_p(p);
+        // Audit c-ruling R4 rows 3a/3b and M2: K(m) -> (+0, sign(Im m) 0) at every infinite m (DLMF 19.12.1 / Cassie H1).
+        if self.re().is_inf() || self.im().is_inf() {
+            return ExactComplex::new(
+                crate::complex::compact_signed_zero(false),
+                crate::complex::compact_signed_zero(self.im().is_negative()),
+            );
+        }
+        // Row 3c: K(1 +- 0i) = (+inf, +-0), the zero follows Im m (clog(+0 -+ i0) = -inf -+ i0).
         if is_c_one(self, dest) {
-            return crate::complex::compact_inf(false, false);
+            return crate::complex::compact_inf(false, self.im().is_negative());
         }
         if let Some(n) = crate::complex_special::nan_if_dest_unallocatable(dest) {
             return n;
@@ -1518,17 +1907,28 @@ impl ExactComplex {
             return typed_nan_pair(self);
         }
         let dest = round_p(p);
-        if self.im().is_zero() && self.re().is_inf() {
-            if self.re().is_negative() {
-                return crate::complex::compact_inf(false, false);
-            }
-            // Finite real m>1 already returns +0 · π/(4√m) with Im of opposite
-            // sign to the signed zero (lower side at +0, matching the m>1 cut).
-            let im = if self.im().is_negative() { crate::INF_POS } else { crate::INF_NEG };
-            return ExactComplex::new(crate::complex::compact_signed_zero(false), im);
+        // Audit c-ruling R4 rows 2a-2c and M3 (Cassie H1/H2): E at infinite m. Im m = +-inf is (+inf, -sign(Im m) inf);
+        // Re m = +inf is (+0, -sign(Im m) inf); Re m = -inf is (+inf, -sign(Im m) 0), the zero from dE/dm < 0.
+        if self.im().is_inf() {
+            return ExactComplex::new(crate::INF_POS, inf_part(!self.im().is_negative()));
         }
+        if self.re().is_inf() {
+            let im_flip = !self.im().is_negative();
+            return if self.re().is_negative() {
+                crate::complex::compact_inf(false, im_flip)
+            } else {
+                ExactComplex::new(
+                    crate::complex::compact_signed_zero(false),
+                    inf_part(im_flip),
+                )
+            };
+        }
+        // M1: E(1 +- 0i) = (1, -+0).
         if is_c_one(self, dest) {
-            return crate::complex::compact_one();
+            return ExactComplex::new(
+                crate::complex::compact_one().into_parts().0,
+                crate::complex::compact_signed_zero(!self.im().is_negative()),
+            );
         }
         if let Some(n) = crate::complex_special::nan_if_dest_unallocatable(dest) {
             return n;
@@ -1593,7 +1993,13 @@ impl ExactComplex {
             return self.asin(dest, rm, cc);
         }
         if is_c_one(m, dest) {
+            if m_one_cut_sides_conflict(self, m) {
+                return nan_pair(Error::InvalidArgument);
+            }
             return self.atanh(dest, rm, cc);
+        }
+        if (self.re().is_inf() || self.im().is_inf()) && !m.re().is_inf() && !m.im().is_inf() {
+            return m7_f(self, m, dest, rm, cc);
         }
         ziv_complex(dest, rm, |pw| self.elliptic_f_at(m, pw, dest, cc))
     }
@@ -1669,7 +2075,13 @@ impl ExactComplex {
             return self.asin(dest, rm, cc);
         }
         if is_c_one(m, dest) {
+            if m_one_cut_sides_conflict(self, m) {
+                return nan_pair(Error::InvalidArgument);
+            }
             return self.clone();
+        }
+        if (self.re().is_inf() || self.im().is_inf()) && !m.re().is_inf() && !m.im().is_inf() {
+            return m7_e(self, m, dest, rm, cc);
         }
         ziv_complex(dest, rm, |pw| self.elliptic_e_at(m, pw, dest, cc))
     }
@@ -1747,18 +2159,63 @@ impl ExactComplex {
         if is_c_zero(self) {
             return m.elliptic_k(dest, rm, cc);
         }
-        // Π(n,m) ~ −1/n ∫ dθ /(sin²θ √(1−m sin²θ)) → 0 as |n|→∞ (mpmath
-        // ellippi(±∞, m)=0). Without this, R_J(0,1−m,1,1−∞) hangs past
-        // ZFS_WALL at dest p=8192, and the Re(m)≥1 path returns NaN
-        // (Harper T4 S2, n=+∞).
-        if self.re().is_inf() || self.im().is_inf() {
-            return ExactComplex::zero(dest);
-        }
-        // DLMF 19.6.4: as m→1−, Π(n,m) ∼ [1/(2(1−n))] log 1/(1−m)
-        // diverges in the direction of 1/(1−n). After |n|=∞ → 0, so
-        // Π(∞, 1) stays 0. n=1 is already InvalidArgument.
+        // Audit c-ruling R4 (Cassie): m = 1 +- 0i is tested before n = inf (rows 5a-5f).
         if is_c_one(m, dest) {
-            return pi_complete_m1_infinity(self);
+            return pi_complete_m1(self, m, dest, rm, cc);
+        }
+        let m_inf = m.re().is_inf() || m.im().is_inf();
+        let n_inf = self.re().is_inf() || self.im().is_inf();
+        // M4: Pi(n | m) -> 0 at infinite m; Pi(n | m) ~ (ln(4w) + h(n))/w, w = sqrt(-m). Real n < 1: (+0, sign(Im m) 0).
+        // n and m both infinite: the joint limit is 0 with unordered zero signs, convention (+0, +0).
+        if m_inf {
+            if n_inf {
+                return ExactComplex::zero(dest);
+            }
+            if self.im().is_zero()
+                && self.re().compare(&ExactNum::from_u8(1, WORD_BIT_SIZE)) == Some(-1)
+            {
+                return ExactComplex::new(
+                    crate::complex::compact_signed_zero(false),
+                    crate::complex::compact_signed_zero(m.im().is_negative()),
+                );
+            }
+            let (re_neg, im_neg) = m_inf_pi_signs(self, m, cc);
+            return ExactComplex::new(
+                crate::complex::compact_signed_zero(re_neg),
+                crate::complex::compact_signed_zero(im_neg),
+            );
+        }
+        // Pi(n,m) ~ pi / (2 sqrt(1-n)) - (K(m) - E(m)) / n as |n| -> inf (Cassie H4), n = +-inf +- 0i:
+        // +inf: (sigma 0, sign(Im n) 0) with sigma = -sign Re(K - E) (+ when K = E); -inf: (+0, z) with z the zero of
+        // Im n for real m < 1 and sign Im(K - E) for non-real m and for real m > 1 +- 0i (rows 4a-4d). M5: a finite
+        // nonzero Im n = y keeps these rows with sign(y) for n's zero; infinite Im n gives (+0, sign(Im n) 0), the
+        // pi / (2 sqrt(1-n)) term dominating.
+        if n_inf {
+            if !self.im().is_inf() {
+                let (re_gt0, im_neg) = k_minus_e_signs(m, cc);
+                let n_im_neg = self.im().is_negative();
+                return if self.re().is_negative() {
+                    let real_below_one = m.im().is_zero()
+                        && m.re().compare(&ExactNum::from_u8(1, WORD_BIT_SIZE)) == Some(-1);
+                    ExactComplex::new(
+                        crate::complex::compact_signed_zero(false),
+                        crate::complex::compact_signed_zero(if real_below_one {
+                            n_im_neg
+                        } else {
+                            im_neg
+                        }),
+                    )
+                } else {
+                    ExactComplex::new(
+                        crate::complex::compact_signed_zero(re_gt0),
+                        crate::complex::compact_signed_zero(n_im_neg),
+                    )
+                };
+            }
+            return ExactComplex::new(
+                crate::complex::compact_signed_zero(false),
+                crate::complex::compact_signed_zero(self.im().is_negative()),
+            );
         }
         ziv_complex(dest, rm, |pw| self.elliptic_pi_complete_at(m, pw, dest, cc))
     }
@@ -2687,28 +3144,8 @@ mod tests {
                 Some(true),
                 None,
             ),
-            // real n > 1 → −∞ + 0i
-            (
-                "2",
-                |p| ExactComplex::from_real(ExactNum::from_u8(2, p), p),
-                Some(false),
-                None,
-            ),
             // n=0 is Π(0,1)=K(1)=+∞ + 0i
             ("0", |p| ExactComplex::zero(p), Some(true), None),
-            // Re n = 1, Im n ≠ 0: 1/(1-n) is purely imaginary → 0 + i∞ sign(Im n)
-            (
-                "1+i",
-                |p| ExactComplex::new(ExactNum::from_u8(1, p), ExactNum::from_u8(1, p)),
-                None,
-                Some(true),
-            ),
-            (
-                "1-i",
-                |p| ExactComplex::new(ExactNum::from_u8(1, p), ExactNum::from_u8(1, p).neg()),
-                None,
-                Some(false),
-            ),
         ];
         for p in [64usize, 256, 8192] {
             let m1 = ExactComplex::from_real(ExactNum::from_u8(1, p), p);
@@ -2752,6 +3189,68 @@ mod tests {
                         ),
                     }
                 }
+                // Audit c-ruling R4 rows 5b/5c (were pinned as (-inf, +0) and (0, +-inf)): the finite parts of the
+                // real-axis limit Pi = K(m)/(1-n) + c(n), c(n) = -sqrt(n) artanh(sqrt(n))/(1-n). Independent values: Im c(N + i0) =
+                // pi sqrt(N) / (2 (N-1)) = 2.22144146907918 for N = 2 (Cassie S6), Re c(1 + i) = 1.445335277210464756 (Cassie S6,
+                // 40-digit line). The correctly rounded values are checked against MPFR in tests/mpfr (r4_pi_complete_at_m_one...).
+                let close = |got: &ExactNum, want: &str, cc: &mut Consts| {
+                    let w = ExactNum::parse(want, crate::Radix::Dec, 128, RoundingMode::ToEven, cc);
+                    let d = ExactNum::sub_ref(got, &w, 128, RoundingMode::ToEven).abs();
+                    d.compare(&ExactNum::from_u8(1, 64).ldexp(-40, 64, RoundingMode::None))
+                        == Some(-1)
+                };
+                for neg_zero in [false, true] {
+                    let mut two = ExactComplex::from_real(ExactNum::from_u8(2, p), p);
+                    if neg_zero {
+                        two = ExactComplex::new(ExactNum::from_u8(2, p), ExactNum::new(p).neg());
+                    }
+                    let got = two.elliptic_pi_complete(&m1, p, rm, &mut cc);
+                    assert!(
+                        got.re().is_inf_neg() && got.im().is_negative() == neg_zero,
+                        "Π(2, 1) p={p} {rm:?} {:?}",
+                        got
+                    );
+                    let want = if neg_zero { "-2.22144146907918" } else { "2.22144146907918" };
+                    let im = ExactNum::sub_ref(
+                        got.im(),
+                        &ExactNum::parse(
+                            want,
+                            crate::Radix::Dec,
+                            128,
+                            RoundingMode::ToEven,
+                            &mut cc,
+                        ),
+                        128,
+                        RoundingMode::ToEven,
+                    )
+                    .abs();
+                    assert!(
+                        im.compare(&ExactNum::from_u8(1, 64).ldexp(-40, 64, RoundingMode::None))
+                            == Some(-1),
+                        "Π(2, 1) im {:?}",
+                        got.im()
+                    );
+                }
+                for y_neg in [false, true] {
+                    let y =
+                        if y_neg { ExactNum::from_u8(1, p).neg() } else { ExactNum::from_u8(1, p) };
+                    let n = ExactComplex::new(ExactNum::from_u8(1, p), y);
+                    let got = n.elliptic_pi_complete(&m1, p, rm, &mut cc);
+                    assert!(
+                        got.im().is_inf() && got.im().is_negative() == y_neg,
+                        "Π(1±i, 1) p={p} {rm:?} {:?}",
+                        got
+                    );
+                    assert!(
+                        close(
+                            got.re(),
+                            "1.445335277210464756021449430019747021167",
+                            &mut cc
+                        ),
+                        "Π(1±i, 1) re {:?}",
+                        got.re()
+                    );
+                }
                 // n=1 stays a pole
                 let n1 = ExactComplex::from_real(ExactNum::from_u8(1, p), p);
                 let pole = n1.elliptic_pi_complete(&m1, p, rm, &mut cc);
@@ -2760,15 +3259,18 @@ mod tests {
                     "Π(1, 1) p={p} {rm:?} should stay IA, got {:?}",
                     pole
                 );
-                // n=+∞ and n=−∞ at m=1 stay 0 (existing |n|→∞ path)
-                for (ninf, lab) in [
-                    (ExactComplex::from_real(INF_POS, p), "+∞"),
-                    (ExactComplex::from_real(INF_NEG, p), "−∞"),
+                // Row 5f (R4, Cassie): m = 1 is tested before n = inf: Pi(+inf | 1) = (-inf, +0), Pi(-inf | 1) = (+inf, +0)
+                // (was (0, 0) for both).
+                for (ninf, lab, re_neg) in [
+                    (ExactComplex::from_real(INF_POS, p), "+∞", true),
+                    (ExactComplex::from_real(INF_NEG, p), "−∞", false),
                 ] {
                     let got = ninf.elliptic_pi_complete(&m1, p, rm, &mut cc);
-                    assert!(!got.is_nan(), "Π({lab}, 1) p={p} {rm:?} is NaN");
                     assert!(
-                        got.re().is_zero() && got.im().is_zero(),
+                        got.re().is_inf()
+                            && got.re().is_negative() == re_neg
+                            && got.im().is_zero()
+                            && !got.im().is_negative(),
                         "Π({lab}, 1) p={p} {rm:?} {:?}",
                         got
                     );

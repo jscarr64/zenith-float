@@ -2124,7 +2124,9 @@ impl ExactComplex {
     /// upper side and the lower sign on the lower side: `casin(x ± i0) =
     /// sgn(x)·π/2 ± i·acosh|x|`. An imaginary part of `+0` is therefore the
     /// upper side (`+i acosh|x|`), and `-0` is the lower side (the principal
-    /// value, `-i acosh|x|`). The same signs hold at exact real `±∞`.
+    /// value, `-i acosh|x|`). The same signs hold at exact real `±∞`. At an infinite
+    /// operand (C99 Annex G via `casin(z) = −i·casinh(iz)`): `asin(±∞ + iy) = ±π/2 + i·sgn(y)∞`,
+    /// `asin(r ± i∞) = sgn(r)·0 ± i∞`, `asin(±∞ ± i∞) = ±π/4 ± i∞`.
     ///
     /// Accuracy: correctly-rounded
     pub fn asin(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
@@ -2133,26 +2135,71 @@ impl ExactComplex {
         Self::per_op(inputs, this.asin_word(p, rm, cc))
     }
 
+    /// `sign · π / 2^k` correctly rounded at `p` in `rm` (a negative value is the mirrored-mode
+    /// magnitude, negated). `p` is rounded up to whole words, as the certified paths store.
+    fn signed_pi_scaled(
+        neg: bool,
+        k: i64,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> ExactNum {
+        let p = round_p(p);
+        if neg {
+            cc.pi(p, mirror_rm(rm))
+                .ldexp(-k, p, RoundingMode::None)
+                .neg()
+        } else {
+            cc.pi(p, rm).ldexp(-k, p, RoundingMode::None)
+        }
+    }
+
+    /// casin at an infinite operand (no NaN part), C99 Annex G through casin(z) = −i·casinh(iz),
+    /// with conjugate and odd symmetry: casin(±∞ + iy) = ±π/2 + i·sgn(y)∞ (DLMF 4.23.20–21: an
+    /// imaginary `+0` is the upper side), casin(r ± i∞) = sgn(r)·0 ± i∞, casin(±∞ ± i∞) = ±π/4 ± i∞.
+    /// `None` for finite or NaN operands.
+    fn asin_at_infinity(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Option<Self> {
+        if self.re.is_nan() || self.im.is_nan() || !(self.re.is_inf() || self.im.is_inf()) {
+            return None;
+        }
+        if p == 0 {
+            return Some(crate::complex_special::nan_pair(
+                crate::Error::InvalidArgument,
+            ));
+        }
+        let re_neg = self.re.is_negative();
+        let re = match (self.re.is_inf(), self.im.is_inf()) {
+            (true, false) => Self::signed_pi_scaled(re_neg, 1, p, rm, cc),
+            (false, true) => compact_signed_zero(re_neg),
+            _ => Self::signed_pi_scaled(re_neg, 2, p, rm, cc),
+        };
+        let im = if self.im.is_negative() { crate::ext::INF_NEG } else { crate::ext::INF_POS };
+        Some(Self::new(re, im))
+    }
+
+    /// catanh at an infinite operand (no NaN part), C99 Annex G (G.6.2.3) with conjugate and odd
+    /// symmetry: sgn(Re z)·0 + i·sgn(Im z)·π/2. `None` for finite or NaN operands.
+    fn atanh_at_infinity(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Option<Self> {
+        if self.re.is_nan() || self.im.is_nan() || !(self.re.is_inf() || self.im.is_inf()) {
+            return None;
+        }
+        if p == 0 {
+            return Some(crate::complex_special::nan_pair(
+                crate::Error::InvalidArgument,
+            ));
+        }
+        let re = compact_signed_zero(self.re.is_negative());
+        let im = Self::signed_pi_scaled(self.im.is_negative(), 1, p, rm, cc);
+        Some(Self::new(re, im))
+    }
+
     /// Implementation of [`Self::asin`] on operands without inexact history.
     fn asin_word(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        if let Some(r) = self.inv_axis(InvFn::Asin, p, rm, cc) {
+        if let Some(r) = self.asin_at_infinity(p, rm, cc) {
             return r;
         }
-        // Exact real ±∞ with imag zero: inv_axis refuses non-finite inputs.
-        // DLMF 4.23.20–21: upper side (+0 imag) takes the upper sign.
-        if self.im.is_zero() && self.re.is_inf() {
-            let signed = |neg: bool, f: &mut dyn FnMut(RoundingMode) -> ExactNum| {
-                if neg {
-                    f(mirror_rm(rm)).neg()
-                } else {
-                    f(rm)
-                }
-            };
-            let re = signed(self.re.is_negative(), &mut |m| {
-                cc.pi(p, m).ldexp(-1, p, RoundingMode::None)
-            });
-            let im = if self.im.is_negative() { crate::ext::INF_NEG } else { crate::ext::INF_POS };
-            return Self::new(re, im);
+        if let Some(r) = self.inv_axis(InvFn::Asin, p, rm, cc) {
+            return r;
         }
         let below = self.asin_below_cut();
         Self::certified(
@@ -2506,7 +2553,8 @@ impl ExactComplex {
 
     /// Principal `atanh`: `(1/2) ln((1+z)/(1−z))`.
     ///
-    /// `atanh(±1 + 0i) = ±∞ + 0i` (C99 `catanh`).
+    /// `atanh(±1 + 0i) = ±∞ + 0i` (C99 `catanh`). At an infinite operand (either part
+    /// infinite, neither NaN): `sgn(Re z)·0 + i·sgn(Im z)·π/2` (C99 Annex G.6.2.3).
     ///
     /// Accuracy: correctly-rounded
     pub fn atanh(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
@@ -2517,6 +2565,9 @@ impl ExactComplex {
 
     /// Implementation of [`Self::atanh`] on operands without inexact history.
     fn atanh_word(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if let Some(r) = self.atanh_at_infinity(p, rm, cc) {
+            return r;
+        }
         let p_x = Self::work_p(p);
         if self.im.is_zero() && !self.re.is_nan() {
             let one_r = ExactNum::from_word(1, p_x);
