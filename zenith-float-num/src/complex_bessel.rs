@@ -136,6 +136,11 @@ fn i_series_nu_sum_bits(z: &ExactComplex, nu: &ExactComplex) -> Option<usize> {
     usize::try_from(b.max(0)).ok()
 }
 
+/// `ceil(log2 n)` for `n >= 1` (the term-count factor of the Group 2 rounding bound): `0` at `n = 1`.
+fn ceil_log2(n: usize) -> i64 {
+    i64::from(usize::BITS - n.saturating_sub(1).leading_zeros())
+}
+
 /// Upper bound \(e\) (\(\sum_{k\ge n}|t_k|<2^e\)) on the tail of the \({}_0F_1(;\nu+1;z^2/4)\) terms past
 /// \(t_{n-1}\), real \(\nu\ge0\). \(|t_{n-1}|\) is bounded by the term recurrence in 64-bit directed rounding
 /// (\(|z|^2/4\) up, \((\nu+1+k)(k+1)\) down); the ratio \(r_k=|z|^2/(4(\nu+1+k)(k+1))\) decreases in \(k\), so with
@@ -1203,10 +1208,12 @@ impl ExactComplex {
         if rigorous {
             // Group 2 premise (NOTES): |f_hat - f| <= 2^(b + 6 + ceil(log2 n) - wp) + tail, n <= 2^(wp - 9).
             let fe = term_mag_exp(&f);
+            // `n` is `None` only where the 0F1 refused (`sum` is NaN and the caller returns it); `z = 0` never takes
+            // this branch (no cancellation bits).
             let Some(n) = n else {
-                return (sum, Some(b as i64 + 1), fe);
+                return (sum, None, fe);
             };
-            let lg = (usize::BITS - (n - 1).leading_zeros()) as i64;
+            let lg = ceil_log2(n);
             let tail = i_series_tail_exp(self, nu, n);
             let (Some(te), true) = (tail, lg + 9 <= wp as i64) else {
                 return (nan_pair(Error::PrecisionRetryExhausted), None, None);
@@ -2049,6 +2056,59 @@ mod tests {
         let (_, pe, _) = zk.sum_bessel_i_series(&nu, wp, i_series_prefix_bits(&nu, 64), &mut cc);
         let pe = pe.ok_or(Error::InvalidArgument)?;
         assert!(pe >= 93 + 7, "peak {pe}");
+        Ok(())
+    }
+
+    /// `ceil(log2 n)` exactly, including the powers of two and their neighbours.
+    #[test]
+    fn ceil_log2_terms() {
+        let got: Vec<i64> = [1usize, 2, 3, 4, 5, 8, 9, 1000, 1024, 1025]
+            .iter()
+            .map(|&n| ceil_log2(n))
+            .collect();
+        assert_eq!(got, [0, 1, 2, 2, 3, 3, 4, 10, 10, 11]);
+    }
+
+    /// The exact certified peak on the rigorous path, and its soundness against a wider sum. At
+    /// `z = 741455 (1 + i)`, `nu = 2^32` (`b = 93`) the peak is `max(b + 6 + ceil(log2 n), te + wp) + 1`; the
+    /// error of the `wp`-bit 0F1 sum (rounding of `w`, the recurrence and the accumulation, and the truncation),
+    /// measured against the same sum at `4 wp` bits, is below `2^(peak - wp)` (NOTES, Group 2 premise (v)).
+    #[test]
+    fn i_series_rigorous_peak_exact_and_sound() -> Result<(), Error> {
+        let mut cc = Consts::new()?;
+        let zk = ExactComplex::new(pow2(741_455, 0), pow2(741_455, 0));
+        let nu = real(pow2(1, 32));
+        let (b, rigorous) = i_series_cancel_bits(&zk, &nu);
+        assert!(rigorous && b == 93, "b {b}");
+        let wp = 64 + i_series_guard_bits(&zk, &nu);
+        let a = ExactComplex::one(wp).add(&nu, wp, RoundingMode::None);
+        let w_at = |p: usize| {
+            let half = zk.mul(&half_c(p), p, RoundingMode::None);
+            half.mul(&half, p, RoundingMode::None)
+        };
+        let (f, n) = hypgeom_pfq::hypgeom_0f1_n(&a, &w_at(wp), wp);
+        let n = n.ok_or(Error::InvalidArgument)?;
+        let te = i_series_tail_exp(&zk, &nu, n).ok_or(Error::InvalidArgument)?;
+        let want = (93 + 6 + ceil_log2(n)).max(te + wp as i64) + 1;
+        let (_, pe, _) = zk.sum_bessel_i_series(&nu, wp, i_series_prefix_bits(&nu, 64), &mut cc);
+        assert_eq!(pe, Some(want), "n {n} te {te} wp {wp}");
+        let wide = 4 * wp;
+        let (fr, _) = hypgeom_pfq::hypgeom_0f1_n(&a, &w_at(wide), wide);
+        let err = f
+            .sub(&fr, wide, RoundingMode::None)
+            .abs(64, RoundingMode::Up);
+        let ee = err.exponent().unwrap_or(Exponent::MIN);
+        eprintln!(
+            "rigorous peak: n {n} lg {} te {te} wp {wp} peak {want}; error exponent {} (margin {} bits)",
+            ceil_log2(n),
+            ee - wp as i64,
+            want - wp as i64 - ee
+        );
+        assert!(
+            ee <= want - wp as i64,
+            "error 2^{ee} above the claimed 2^{}",
+            want - wp as i64
+        );
         Ok(())
     }
 
