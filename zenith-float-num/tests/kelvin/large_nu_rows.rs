@@ -540,7 +540,11 @@ fn kelvin_past_range_sign_at_small_orders() -> Result<(), String> {
     });
     let got = match test_time::wait_row(&rx, limit) {
         Ok(r) => r?,
-        Err(w) => return Err(format!("past-range rows at nu = 1, 2, 3 did not return within {limit:?} ({w:?})")),
+        Err(w) => {
+            return Err(format!(
+                "past-range rows at nu = 1, 2, 3 did not return within {limit:?} ({w:?})"
+            ))
+        }
     };
     let want: Vec<(String, bool)> = ROWS
         .iter()
@@ -554,4 +558,107 @@ fn kelvin_past_range_sign_at_small_orders() -> Result<(), String> {
     } else {
         Err(format!("got {got:?}, want {want:?}"))
     }
+}
+
+/// One `kelvin_*_nu` call on its own thread (`nu` signed through `neg`), so a stuck row fails at `limit`.
+fn hq_eval(
+    func: &str,
+    x: u64,
+    nu: u64,
+    neg: bool,
+    p: usize,
+    limit: Duration,
+) -> Result<ExactNum, String> {
+    let (tx, rx) = mpsc::channel();
+    let name = func.to_owned();
+    std::thread::spawn(move || {
+        let res = cc().map(|mut c| {
+            let x = ExactNum::from_word(x, 64);
+            let nu = ExactNum::from_word(nu, 64);
+            let nu = if neg { -nu } else { nu };
+            match name.as_str() {
+                "ber" => x.kelvin_ber_nu(&nu, p, RoundingMode::ToEven, &mut c),
+                "bei" => x.kelvin_bei_nu(&nu, p, RoundingMode::ToEven, &mut c),
+                "ker" => x.kelvin_ker_nu(&nu, p, RoundingMode::ToEven, &mut c),
+                _ => x.kelvin_kei_nu(&nu, p, RoundingMode::ToEven, &mut c),
+            }
+        });
+        let _ = tx.send(res);
+    });
+    match test_time::wait_row(&rx, limit) {
+        Ok(r) => r,
+        Err(w) => Err(format!(
+            "{func} x={x} nu={nu} p={p} did not return within {limit:?} ({w:?})"
+        )),
+    }
+}
+
+/// The gate and the precision cap of `kelvin_hankel_q` (catalog.rs, `if !matches!(x.exponent(), Some(61 | 62))
+/// || !nu.exponent().is_some_and(|e| e > 29)` and `if p > KELVIN_LARGE_X_MAX_P`). Inside the gate (`x` exponent
+/// 61 or 62, i.e. `2^60 ≤ x < 2^62`; `|nu|` exponent ≥ 30, i.e. `|nu| ≥ 2^29`) a destination precision above
+/// `2^16` is refused at once with `NaN(PrecisionRetryExhausted)`; at `p = 2^16` the Hankel evaluation itself
+/// cannot be carried out and the answer is `NaN(InvalidArgument)` (`cat_nan`, from `kelvin_hankel_q_eval`
+/// returning `None`). Outside the gate (`|nu|` exponent 29, `x` exponent 60) the function returns `None` and the
+/// other methods answer, so the refusal must not appear. Pinned at the cutoffs and one either side:
+/// `x` exponent 60/61/62 (2^60-1, 2^60, 2^61-1, 2^61, 4e18 < 2^62) and `|nu|` exponent 29/30/31 (2^28, 2^29, 2^30).
+/// The refusal rows are exact; the two outside-gate rows must answer with the sign and binary exponent that the
+/// same call returns at `p = 64`.
+#[test]
+fn kelvin_hankel_q_gate_and_precision_cap() -> Result<(), String> {
+    memory_watchdog();
+    const P_CAP: usize = 1 << 16;
+    let fast = test_time::budget(Duration::from_secs(10))?;
+    let slow = test_time::budget(Duration::from_secs(180))?;
+    let pre = Error::PrecisionRetryExhausted;
+    // Inside the gate, above the cap: refused at once.
+    let inside: [(&str, u64, u64, bool); 12] = [
+        ("ber", 1 << 60, 1 << 29, false),
+        ("ber", (1 << 61) - 1, 1 << 29, false),
+        ("ber", 1 << 61, 1 << 29, false),
+        ("bei", 1 << 61, 1 << 29, false),
+        ("ker", 1 << 61, 1 << 29, false),
+        ("kei", 1 << 61, 1 << 29, false),
+        ("ber", 4_000_000_000_000_000_000, 1 << 29, false),
+        ("ker", 1 << 60, 1 << 30, false),
+        ("kei", 1 << 61, 1 << 30, true),
+        ("bei", 1 << 61, 1 << 32, false),
+        ("ker", 1 << 61, 1 << 29, true),
+        ("bei", (1 << 61) + 12_345, (1 << 29) + 1, false),
+    ];
+    for (f, x, nu, neg) in inside {
+        let v = hq_eval(f, x, nu, neg, P_CAP + 1, fast)?;
+        if got_of(&v) != Got::NaN(Some(pre)) {
+            return Err(format!(
+                "{f} x={x} nu={}{nu} p={}: got {:?}, want NaN(PrecisionRetryExhausted)",
+                if neg { "-" } else { "" },
+                P_CAP + 1,
+                got_of(&v)
+            ));
+        }
+    }
+    // At p = 2^16 itself the same rows are NaN(InvalidArgument), not the cap's error.
+    for (f, x, nu, neg) in inside.into_iter().take(6) {
+        let v = hq_eval(f, x, nu, neg, P_CAP, fast)?;
+        if got_of(&v) != Got::NaN(Some(Error::InvalidArgument)) {
+            return Err(format!(
+                "{f} x={x} nu={nu} neg={neg} p={P_CAP}: got {:?}, want NaN(InvalidArgument)",
+                got_of(&v)
+            ));
+        }
+    }
+    // Outside the gate: |nu| = 2^28 (exponent 29) and x = 2^60 - 1 (exponent 60) answer.
+    for (f, x, nu) in [("ber", 1u64 << 61, 1u64 << 28), ("ber", (1 << 60) - 1, 1 << 29)] {
+        let lo_v = hq_eval(f, x, nu, false, 64, slow)?;
+        let lo = lo_v.as_raw_parts();
+        let (lo_neg, lo_exp) = (lo.negative, lo.exponent);
+        let v = hq_eval(f, x, nu, false, P_CAP + 1, slow)?;
+        let rp = v.as_raw_parts();
+        if rp.kind != RawKind::Finite || rp.negative != lo_neg || rp.exponent != lo_exp {
+            return Err(format!(
+                "{f} x={x} nu={nu} p={}: got {:?} neg={} exp={} err={:?}, want a finite value with neg={lo_neg} exp={lo_exp}",
+                P_CAP + 1, rp.kind, rp.negative, rp.exponent, v.err()
+            ));
+        }
+    }
+    Ok(())
 }
