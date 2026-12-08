@@ -28,6 +28,45 @@ use zenith_float_testkit::test_time;
 /// The rows whose sourced value is still pending (`value_pending_unit_b`), as `id func`.
 const PENDING_ROWS: [&str; 0] = [];
 
+/// Rows pinned `refuse` (no validated non-Debye oracle) that the Debye path (Dunster 2020 bound) now answers; whether two
+/// Debye-family checks count as two sources awaits a ruling. Kind `refuse_pending_ruling`: a quick refusal or an inexact
+/// finite value is accepted and reported `PENDING-RULING`; the branch goes to no PR while any row is listed.
+const RULING_ROWS: [&str; 33] = [
+    "k nu=1,40 x=1,60 kei",
+    "k nu=1,40 x=1,60 ker",
+    "k nu=1,62 x=1,60 kei",
+    "k nu=1,62 x=1,60 ker",
+    "nu=-2^40,x=2^60 bei",
+    "nu=-2^40,x=2^60 ber",
+    "nu=2^20,x=2^19 bei",
+    "nu=2^20,x=2^19 ber",
+    "nu=2^20,x=2^20 bei",
+    "nu=2^20,x=2^20 ber",
+    "nu=2^20,x=2^20 p=1 ber",
+    "nu=2^20,x=2^20 p=128 ber",
+    "nu=2^20,x=2^20 p=65 ber",
+    "nu=2^20,x=2^21 bei",
+    "nu=2^20,x=2^21 ber",
+    "nu=2^40,x=2^30 bei",
+    "nu=2^40,x=2^30 ber",
+    "nu=2^40,x=2^40 bei",
+    "nu=2^40,x=2^40 ber",
+    "nu=2^40,x=2^50 bei",
+    "nu=2^40,x=2^50 ber",
+    "nu=2^40,x=2^59 bei",
+    "nu=2^40,x=2^59 ber",
+    "nu=2^40,x=2^60 bei",
+    "nu=2^40,x=2^60 ber",
+    "nu=2^40,x=2^61 bei",
+    "nu=2^40,x=2^61 ber",
+    "nu=2^40,x=2^61-1 bei",
+    "nu=2^40,x=2^61-1 ber",
+    "nu=2^62,x=2^60 bei",
+    "nu=2^62,x=2^60 ber",
+    "nu=2^62-1,x=2^60 bei",
+    "nu=2^62-1,x=2^60 ber",
+];
+
 const ROWS: &str = include_str!("../contract/kelvin_large_nu_rows.tsv");
 
 /// Release-step limit for a row that computes a value (the slowest value row takes about 1.1 s).
@@ -168,7 +207,9 @@ fn check(kinds: &[&str]) -> Result<(), String> {
         let verdict = match (run(r, budget), r.want) {
             (Err(e), _) => Err(e),
             (Ok((Got::NaN(Some(Error::PrecisionRetryExhausted)), t)), _)
-                if r.kind == "refuse" || r.kind == "value_pending_unit_b" =>
+                if r.kind == "refuse"
+                    || r.kind == "value_pending_unit_b"
+                    || r.kind == "refuse_pending_ruling" =>
             {
                 if test_time::within(t, REFUSE_LIMIT) {
                     Ok(())
@@ -179,6 +220,17 @@ fn check(kinds: &[&str]) -> Result<(), String> {
             (Ok((Got::Finite(neg, m, e, inexact), _)), Some((wn, wm, we)))
                 if r.kind != "refuse" && neg == wn && m == wm && e == we && inexact =>
             {
+                Ok(())
+            }
+            (Ok((Got::Finite(neg, m, e, true), _)), _) if r.kind == "refuse_pending_ruling" => {
+                eprintln!("PENDING-RULING {label}: library value neg={neg} M={m} E={e}");
+                Ok(())
+            }
+            (Ok((g @ Got::Other(_), t)), _)
+                if r.kind == "refuse_pending_ruling" && test_time::within(t, VALUE_LIMIT) =>
+            {
+                // Past the exponent range: the signed overflow/underflow result.
+                eprintln!("PENDING-RULING {label}: library result {g:?}");
                 Ok(())
             }
             (Ok((g, t)), w) => Err(format!("got {g:?} after {t:?}, want {w:?}")),
@@ -220,6 +272,23 @@ fn kelvin_large_nu_value_rows() -> Result<(), String> {
 #[test]
 fn kelvin_large_nu_no_answer_rows() -> Result<(), String> {
     check(&["refuse"])
+}
+
+/// The Debye-answered refusal rows awaiting the two-source ruling: exactly [`RULING_ROWS`], none hangs.
+#[test]
+fn kelvin_large_nu_ruling_rows() -> Result<(), String> {
+    let mut listed: Vec<String> = rows()?
+        .iter()
+        .filter(|r| r.kind == "refuse_pending_ruling")
+        .map(|r| format!("{} {}", r.id.replace('_', " "), r.func))
+        .collect();
+    let mut want: Vec<String> = RULING_ROWS.iter().map(|s| (*s).to_owned()).collect();
+    listed.sort();
+    want.sort();
+    if listed != want {
+        return Err(format!("ruling rows changed: {listed:?}, pinned {want:?}"));
+    }
+    check(&["refuse_pending_ruling"])
 }
 
 /// Two sources agree beyond the bounded methods (`nu >= 2^32` at `x = 2^60`, `nu = 2^19..2^21` near `x = 2^18`,
@@ -265,8 +334,8 @@ const OVF_MODES: [RoundingMode; 7] = [
     RoundingMode::None,
 ];
 
-/// `None` overflow cells held under NONE-GAP F-B (36 overflow rows).
-const OVF_HELD_FB: usize = 36;
+/// `None` overflow cells held under NONE-GAP F-B (38 overflow rows: 36, plus ber/bei at `nu = 2^40`, `x = 2^62` now served).
+const OVF_HELD_FB: usize = 38;
 
 /// The rows whose sourced value is still pending, as `id func`: finite `nu = +-2^32` at `x = 2^60`, `2^61`, and
 /// `nu = 2^40` at `x = 2^62` (`nu^2/x = 2^18`: no certified sign yet; the leading-phase sign it used to take was

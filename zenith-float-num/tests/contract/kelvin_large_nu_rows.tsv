@@ -2,6 +2,7 @@
 # kind: value = two sources agree and must be returned bit for bit; pin = one source (Arb), library already equal;
 # value_pending_unit_b = two sources agree, so the value is the required result; the library has no bounded method there yet (the large-order path is pending), so the row is listed, must not hang, and is reported PENDING, never accepted as a refusal;
 # refuse = no validated oracle: fast NaN(PrecisionRetryExhausted). Values are p-bit ToEven: (-1)^neg * M * 2^E.)
+# refuse_pending_ruling = a refuse row the Debye path (Dunster 2020 bound) now answers; pinned, awaiting the two-source ruling (set by hand, not by gen_kelvin_tsv.py).
 nu=2^29-1,x=2^60	ber	536870911,0	1,60	64	value	1	98907592994c56f	1176140705679166657	Arb J_nu(z); Debye DLMF 10.19.3
 nu=2^29-1,x=2^60	bei	536870911,0	1,60	64	value	1	be7faf97fd7d61e5	1176140705679166654	Arb J_nu(z); Debye DLMF 10.19.3
 nu=2^29,x=2^60	ber	1,29	1,60	64	value	0	be7faf975bf68bfb	1176140705679166654	Arb J_nu(z); Debye DLMF 10.19.3
@@ -14,20 +15,20 @@ nu=2^31,x=2^60	ber	1,31	1,60	64	value	0	ff65eadeaf929ff5	1176140705679166651	Arb
 nu=2^31,x=2^60	bei	1,31	1,60	64	value	0	b0ad7c15ec7d3f91	1176140705679166652	Arb J_nu(z); Debye DLMF 10.19.3
 nu=2^31+1,x=2^60	ber	2147483649,0	1,60	64	value	1	b0ad7c14d76ca253	1176140705679166652	Arb J_nu(z); Debye DLMF 10.19.3
 nu=2^31+1,x=2^60	bei	2147483649,0	1,60	64	value	0	7fb2f5689df8b897	1176140705679166652	Arb J_nu(z); Debye DLMF 10.19.3
-nu=2^40,x=2^60	ber	1,40	1,60	64	refuse	-	-	-	no validated oracle
-nu=2^40,x=2^60	bei	1,40	1,60	64	refuse	-	-	-	no validated oracle
-nu=2^62,x=2^60	ber	1,62	1,60	64	refuse	-	-	-	no validated oracle
-nu=2^62,x=2^60	bei	1,62	1,60	64	refuse	-	-	-	no validated oracle
-nu=2^62-1,x=2^60	ber	4611686018427387903,0	1,60	64	refuse	-	-	-	no validated oracle
-nu=2^62-1,x=2^60	bei	4611686018427387903,0	1,60	64	refuse	-	-	-	no validated oracle
+nu=2^40,x=2^60	ber	1,40	1,60	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^40,x=2^60	bei	1,40	1,60	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^62,x=2^60	ber	1,62	1,60	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^62,x=2^60	bei	1,62	1,60	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^62-1,x=2^60	ber	4611686018427387903,0	1,60	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^62-1,x=2^60	bei	4611686018427387903,0	1,60	64	refuse_pending_ruling	-	-	-	no validated oracle
 nu=-1,x=2^60	ber	-1,0	1,60	64	value	1	32b0279958fc6a1d	1176140705679166655	Arb J_nu(z); reflection DLMF 10.4.1: (-1)^n J_n
 nu=-1,x=2^60	bei	-1,0	1,60	64	value	1	31fbd4f3cc6b6dfb	1176140705679166656	Arb J_nu(z); reflection DLMF 10.4.1: (-1)^n J_n
 nu=-2^31,x=2^60	ber	-1,31	1,60	64	value	0	ff65eadeaf929ff5	1176140705679166651	Arb J_nu(z); reflection DLMF 10.4.1: (-1)^n J_n
 nu=-2^31,x=2^60	bei	-1,31	1,60	64	value	0	b0ad7c15ec7d3f91	1176140705679166652	Arb J_nu(z); reflection DLMF 10.4.1: (-1)^n J_n
 nu=-(2^31+1),x=2^60	ber	-2147483649,0	1,60	64	value	0	b0ad7c14d76ca253	1176140705679166652	Arb J_nu(z); reflection DLMF 10.4.1: (-1)^n J_n
 nu=-(2^31+1),x=2^60	bei	-2147483649,0	1,60	64	value	1	7fb2f5689df8b897	1176140705679166652	Arb J_nu(z); reflection DLMF 10.4.1: (-1)^n J_n
-nu=-2^40,x=2^60	ber	-1,40	1,60	64	refuse	-	-	-	no validated oracle
-nu=-2^40,x=2^60	bei	-1,40	1,60	64	refuse	-	-	-	no validated oracle
+nu=-2^40,x=2^60	ber	-1,40	1,60	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=-2^40,x=2^60	bei	-1,40	1,60	64	refuse_pending_ruling	-	-	-	no validated oracle
 nu=-1/2,x=2^60	ber	-1,-1	1,60	64	pin	0	45b106207cce1669	1176140705679166654	DLMF 10.4.7 via Arb J_nu,Y_nu
 nu=-1/2,x=2^60	bei	-1,-1	1,60	64	pin	1	1aa1e437d4d59963	1176140705679166657	DLMF 10.4.7 via Arb J_nu,Y_nu
 nu=-3/2,x=2^60	ber	-3,-1	1,60	64	pin	1	3543c86fa9ab32c3	1176140705679166656	DLMF 10.4.7 via Arb J_nu,Y_nu
@@ -70,12 +71,12 @@ nu=2^20,x=2^6	ber	1,20	1,6	64	value	0	4327f57a69527b43	-14215938	Arb J_nu(z); De
 nu=2^20,x=2^6	bei	1,20	1,6	64	value	0	10c9fcab851d9573	-14215946	Arb J_nu(z); Debye DLMF 10.19.3
 nu=2^20,x=2^10	ber	1,20	1,10	64	value	0	82230622cdce03c5	-10021635	Arb J_nu(z); Debye DLMF 10.19.3
 nu=2^20,x=2^10	bei	1,20	1,10	64	value	0	84eadae52db20b1f	-10021637	Arb J_nu(z); Debye DLMF 10.19.3
-nu=2^20,x=2^19	ber	1,20	1,19	64	refuse	-	-	-	no validated oracle
-nu=2^20,x=2^19	bei	1,20	1,19	64	refuse	-	-	-	no validated oracle
-nu=2^20,x=2^20	ber	1,20	1,20	64	refuse	-	-	-	no validated oracle
-nu=2^20,x=2^20	bei	1,20	1,20	64	refuse	-	-	-	no validated oracle
-nu=2^20,x=2^21	ber	1,20	1,21	64	refuse	-	-	-	no validated oracle
-nu=2^20,x=2^21	bei	1,20	1,21	64	refuse	-	-	-	no validated oracle
+nu=2^20,x=2^19	ber	1,20	1,19	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^20,x=2^19	bei	1,20	1,19	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^20,x=2^20	ber	1,20	1,20	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^20,x=2^20	bei	1,20	1,20	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^20,x=2^21	ber	1,20	1,21	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^20,x=2^21	bei	1,20	1,21	64	refuse_pending_ruling	-	-	-	no validated oracle
 nu=2^20,x=2^40	ber	1,20	1,40	64	value	1	f79abbf095d8e823	1121655183400	Arb J_nu(z); Debye DLMF 10.19.3
 nu=2^20,x=2^40	bei	1,20	1,40	64	value	0	c5d3693209d787db	1121655183400	Arb J_nu(z); Debye DLMF 10.19.3
 nu=64,x=2^6	ber	64,0	1,6	64	value	1	136a66401f3ff0d9	-34	Arb J_nu(z); mpmath besselj
@@ -90,27 +91,27 @@ nu=64,x=2^21	ber	64,0	1,21	64	pin	1	c26e77849aab578b	2139312	Arb J_nu(z)
 nu=64,x=2^21	bei	64,0	1,21	64	pin	0	d22d3f628ea7e545	2139310	Arb J_nu(z)
 nu=64,x=2^40	ber	64,0	1,40	64	pin	1	74a1df43fb5bedd1	1121655183401	Arb J_nu(z)
 nu=64,x=2^40	bei	64,0	1,40	64	pin	0	c131fa9d0dc64381	1121655183401	Arb J_nu(z)
-nu=2^40,x=2^30	ber	1,40	1,30	64	refuse	-	-	-	no validated oracle
-nu=2^40,x=2^30	bei	1,40	1,30	64	refuse	-	-	-	no validated oracle
-nu=2^40,x=2^40	ber	1,40	1,40	64	refuse	-	-	-	no validated oracle
-nu=2^40,x=2^40	bei	1,40	1,40	64	refuse	-	-	-	no validated oracle
-nu=2^40,x=2^50	ber	1,40	1,50	64	refuse	-	-	-	no validated oracle
-nu=2^40,x=2^50	bei	1,40	1,50	64	refuse	-	-	-	no validated oracle
-nu=2^40,x=2^59	ber	1,40	1,59	64	refuse	-	-	-	no validated oracle
-nu=2^40,x=2^59	bei	1,40	1,59	64	refuse	-	-	-	no validated oracle
-nu=2^40,x=2^61-1	ber	1,40	2305843009213693951,0	64	refuse	-	-	-	no validated oracle
-nu=2^40,x=2^61-1	bei	1,40	2305843009213693951,0	64	refuse	-	-	-	no validated oracle
-nu=2^40,x=2^61	ber	1,40	1,61	64	refuse	-	-	-	no validated oracle
-nu=2^40,x=2^61	bei	1,40	1,61	64	refuse	-	-	-	no validated oracle
+nu=2^40,x=2^30	ber	1,40	1,30	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^40,x=2^30	bei	1,40	1,30	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^40,x=2^40	ber	1,40	1,40	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^40,x=2^40	bei	1,40	1,40	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^40,x=2^50	ber	1,40	1,50	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^40,x=2^50	bei	1,40	1,50	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^40,x=2^59	ber	1,40	1,59	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^40,x=2^59	bei	1,40	1,59	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^40,x=2^61-1	ber	1,40	2305843009213693951,0	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^40,x=2^61-1	bei	1,40	2305843009213693951,0	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^40,x=2^61	ber	1,40	1,61	64	refuse_pending_ruling	-	-	-	no validated oracle
+nu=2^40,x=2^61	bei	1,40	1,61	64	refuse_pending_ruling	-	-	-	no validated oracle
 nu=2^31,x=2^60_p=1	ber	1,31	1,60	1	value	0	1	1176140705679166715	Arb J_nu(z); Debye DLMF 10.19.3
 nu=1,x=2^10_p=1	ber	1,0	1,10	1	value	1	1	1038	Arb J_nu(z); mpmath besselj
-nu=2^20,x=2^20_p=1	ber	1,20	1,20	1	refuse	-	-	-	no validated oracle
+nu=2^20,x=2^20_p=1	ber	1,20	1,20	1	refuse_pending_ruling	-	-	-	no validated oracle
 nu=2^31,x=2^60_p=65	ber	1,31	1,60	65	value	0	ff65eadeaf929ff5	1176140705679166651	Arb J_nu(z); Debye DLMF 10.19.3
 nu=1,x=2^10_p=65	ber	1,0	1,10	65	value	1	8d6b9ad310e73207	975	Arb J_nu(z); mpmath besselj
-nu=2^20,x=2^20_p=65	ber	1,20	1,20	65	refuse	-	-	-	no validated oracle
+nu=2^20,x=2^20_p=65	ber	1,20	1,20	65	refuse_pending_ruling	-	-	-	no validated oracle
 nu=2^31,x=2^60_p=128	ber	1,31	1,60	128	value	0	7fb2f56f57c94ffa610d2c644b24b6db	1176140705679166588	Arb J_nu(z); Debye DLMF 10.19.3
 nu=1,x=2^10_p=128	ber	1,0	1,10	128	value	1	46b5cd69887399039cd2358b4eec258b	912	Arb J_nu(z); mpmath besselj
-nu=2^20,x=2^20_p=128	ber	1,20	1,20	128	refuse	-	-	-	no validated oracle
+nu=2^20,x=2^20_p=128	ber	1,20	1,20	128	refuse_pending_ruling	-	-	-	no validated oracle
 k_nu=0,0_x=1,0	ker	0,0	1,0	64	value	0	92cb27fc18b6795b	-65	Arb exp(-nu pi i/2) K_nu, mpmath besselk
 k_nu=0,0_x=1,0	kei	0,0	1,0	64	value	1	fd6fefdf162ca1bf	-65	Arb exp(-nu pi i/2) K_nu, mpmath besselk
 k_nu=1,0_x=1,10	ker	1,0	1,10	64	value	1	c4f453c2b02681a9	-1113	Arb exp(-nu pi i/2) K_nu, mpmath besselk
@@ -127,7 +128,7 @@ k_nu=1,20_x=1,20	ker	1,20	1,20	64	pin	1	439b42c3a3fc4889	-505942	Arb exp(-nu pi 
 k_nu=1,20_x=1,20	kei	1,20	1,20	64	pin	1	a79003ede77499e5	-505945	Arb exp(-nu pi i/2) K_nu
 nu=2^20,x=2^17	ber	1,20	1,17	64	value	0	97ab1fadbf3223ab	-2681592	Arb J_nu(z): +0x97ab1fadbf3223ab*2^-2681592; Debye DLMF 10.19.3: +0x97ab1fadbf3223ab*2^-2681592
 nu=2^20,x=2^17	bei	1,20	1,17	64	value	1	7b3fc92baed380e1	-2681592	Arb J_nu(z): -0x7b3fc92baed380e1*2^-2681592; Debye DLMF 10.19.3: -0x7b3fc92baed380e1*2^-2681592
-k_nu=1,40_x=1,60	ker	1,40	1,60	64	refuse	-	-	-	no validated oracle
-k_nu=1,40_x=1,60	kei	1,40	1,60	64	refuse	-	-	-	no validated oracle
-k_nu=1,62_x=1,60	ker	1,62	1,60	64	refuse	-	-	-	no validated oracle
-k_nu=1,62_x=1,60	kei	1,62	1,60	64	refuse	-	-	-	no validated oracle
+k_nu=1,40_x=1,60	ker	1,40	1,60	64	refuse_pending_ruling	-	-	-	no validated oracle
+k_nu=1,40_x=1,60	kei	1,40	1,60	64	refuse_pending_ruling	-	-	-	no validated oracle
+k_nu=1,62_x=1,60	ker	1,62	1,60	64	refuse_pending_ruling	-	-	-	no validated oracle
+k_nu=1,62_x=1,60	kei	1,62	1,60	64	refuse_pending_ruling	-	-	-	no validated oracle

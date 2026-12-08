@@ -17,6 +17,8 @@ use core::ops::Neg;
 
 #[path = "catalog_aws.rs"]
 mod catalog_aws;
+#[path = "kelvin_debye.rs"]
+mod kelvin_debye;
 
 pub(crate) fn work_p(p: usize) -> usize {
     p.saturating_add(WORD_BIT_SIZE.saturating_mul(2))
@@ -1526,10 +1528,8 @@ fn kelvin_asymp_trig_neg(
     if xe > 200_000 || xe.saturating_add(256) > MAX_PRECISION {
         return Some(None);
     }
+    // xe ≤ 200_000 above, so `wrk` is far below MAX_PRECISION.
     let wrk = word_p(xe.saturating_add(256).max(256));
-    if wrk > MAX_PRECISION {
-        return Some(None);
-    }
     let none = RoundingMode::None;
     let up = RoundingMode::Up;
     // q ≥ ν²/x.
@@ -1578,6 +1578,11 @@ fn kelvin_past_exp_range(
         return None;
     }
     let Some(sign) = kelvin_asymp_trig_neg(x, nu, which, cc) else {
+        // ν²/x > 16: the Debye expansion ([`kelvin_debye::kelvin_debye`]) gives the value (and so the overflow or
+        // underflow by `rm`) where its bound certifies `p`.
+        if let Some(v) = kelvin_debye::kelvin_debye(x, nu, which, p, rm, cc) {
+            return Some(v);
+        }
         // ν²/x > 16: no sign from here. In the 2^61..2^62 band with |ν| < 2^29 the full expansion
         // ([`kelvin_ber_bei_large_x`]) decides ber/bei; elsewhere the answer is the refusal, not a guessed sign.
         let band = matches!(which, KelvinWhich::Ber | KelvinWhich::Bei)
@@ -1955,6 +1960,9 @@ fn kelvin_positive(
         return v;
     }
     if let Some(v) = kelvin_hankel_q(x, nu, which, p, rm, cc) {
+        return v;
+    }
+    if let Some(v) = kelvin_debye::kelvin_debye(x, nu, which, p, rm, cc) {
         return v;
     }
     if let Some(v) = kelvin_ber_bei_large_x(x, nu, which, p, rm, cc) {
