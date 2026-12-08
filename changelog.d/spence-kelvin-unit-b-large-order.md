@@ -69,5 +69,12 @@
   >= 256` for `p >= 1`; `p = 0` is refused earlier by `nan_if_dest_unallocatable` (`p_assertion(0)` = `InvalidArgument`). Every
   caller passes that width or more (`bessel_k_integer_series`: `+ 48`, `bessel_k_from_i` / `bessel_j_via_i` /
   `bessel_k_left_half`: `work_p`), and the rigorous branch sums at `work_p + guard`, `guard >= I_SERIES_PAD = 32` (guards only
-  grow). So `lg + 9 <= 41`, `lg - 9 <= 23` and `9 lg <= 288` all stay `<= wp`. (A NaN here would not be retried in any case:
+  grow). File:line, `zenith-float-num/src`: the first width is `complex_special.rs:417-423` (`p_inc = WORD_BIT_SIZE`, `p_wrk =
+  round_p(p + 64) >= 128`, `p_x = p_wrk + 2 * WORD_BIT_SIZE >= 256`); the `pw` that `ziv_complex` passes reaches
+  `sum_bessel_i_series` only through `bessel_j/y/i/k` (`complex_bessel.rs:735-738, 782-784, 837-844, 900-913`) and the
+  `bessel_neg_real_*` helpers (`917, 937, 960, 980`), and every derived width there is `>=` its input (`1257`: `work_p +
+  3 abs_bound + 16`; `1336-1343`: `round_p(work_p + .. + 16)`; `1378-1379`: `acc = work_p + guard`, `guard >= 48`). The only
+  two calls of `sum_bessel_i_series` are `complex_bessel.rs:1151` and `1161`, both at `work_p + guard`; `guard` starts at
+  `i_series_guard_bits` (`199-205`, `>= I_SERIES_PAD = 32` on both branches, `74`) and only grows (`1179`, `next > guard`). So
+  `wp >= 256 + 32 = 288` at `1218`. No caller outside `complex_bessel.rs` reaches these functions (`rg` over `src`). So `lg + 9 <= 41`, `lg - 9 <= 23` and `9 lg <= 288` all stay `<= wp`. (A NaN here would not be retried in any case:
   `try_set_precision` on a NaN returns `true`, so `ziv_complex` returns it as is.)
