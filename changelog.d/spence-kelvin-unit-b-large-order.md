@@ -48,4 +48,6 @@
 - num (I-series) tests: `i_series_nu_sum_bits_refuses_only_past_2_pow_40` (`complex_bessel.rs:133:10`, `> -> ==` and `> -> >=`; `z =
   25469 2^20`, `ν + 1 = 9186 · 25469` makes the bound exactly `2^40`), `i_series_tail_exp_refuses_complex_negative_and_empty`
   (`150:27` and `150:52`, `|| -> &&`) and `i_series_tail_exp_zero_argument_has_no_tail` (`177:35`, `/ -> %`); all red under their mutant, green on HEAD.
+- num (I-series) tests: `i_series_cancel_bits_ties_keep_the_exponent_estimate` (`complex_bessel.rs:188:22`, `< -> <=`): at `z = i 2^20`,
+  `ν = 2^17 - 1` the exponent estimate and the `ν`-sum bound are both `3,025,551`, and the tie must keep the estimate (flag `false`); red under the mutant, green on HEAD.
 

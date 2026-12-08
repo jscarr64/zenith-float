@@ -2224,6 +2224,21 @@ mod tests {
         );
     }
 
+    /// `i_series_cancel_bits` takes the rigorous `nu`-sum bound only when it is strictly below the exponent estimate
+    /// (`Some(b) if b < e`); at `b == e` it keeps the estimate and flags `false`. `z = i 2^20`: `e = floor(2^21 * 36744 /
+    /// 25469) + 1 = 3,025,551`; with `nu = 2^17 - 1`, `b = ceil(36744 |z|^2 / (4 * 25469 (nu + 1))) = 3,025,551` as well.
+    #[test]
+    fn i_series_cancel_bits_ties_keep_the_exponent_estimate() {
+        let z = ExactComplex::new(ExactNum::new(64), pow2(1, 20));
+        let nu = real(pow2(131_071, 0));
+        assert_eq!(i_series_exp_cancel_bits(&z), 3_025_551);
+        assert_eq!(i_series_nu_sum_bits(&z, &nu), Some(3_025_551));
+        assert_eq!(i_series_cancel_bits(&z, &nu), (3_025_551, false));
+        // One order higher the nu-sum bound is strictly smaller and is taken.
+        let nu = real(pow2(262_143, 0));
+        assert_eq!(i_series_cancel_bits(&z, &nu), (1_512_776, true));
+    }
+
     fn near(a: &ExactNum, b: &ExactNum, p: usize) -> bool {
         let d = ExactNum::sub_ref(a, b, p, RoundingMode::None).abs();
         d.is_zero() || d.exponent().is_some_and(|e| e < -((p as Exponent) / 4))
