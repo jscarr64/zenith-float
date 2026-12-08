@@ -2174,6 +2174,56 @@ mod tests {
         ));
     }
 
+    /// `i_series_nu_sum_bits` refuses (`None`) past `2^40` bits and not at `2^40` (`if b > 1 << 40`). With the
+    /// real `z = 25469 * 2^20` the bound `36744 |z|^2 / (4 * 25469 (nu + 1))` is exactly `2^40` at
+    /// `nu + 1 = 9186 * 25469 = 233,958,234` (every product and quotient is exact in 64 bits), `2^40 + 4,700` (after rounding up) at
+    /// the next lower integer order and `2^40 - 4,699` at the next higher.
+    #[test]
+    fn i_series_nu_sum_bits_refuses_only_past_2_pow_40() {
+        let z = real(pow2(25469, 20));
+        assert_eq!(
+            i_series_nu_sum_bits(&z, &real(pow2(233_958_233, 0))),
+            Some(1usize << 40)
+        );
+        assert_eq!(i_series_nu_sum_bits(&z, &real(pow2(233_958_232, 0))), None);
+        assert_eq!(
+            i_series_nu_sum_bits(&z, &real(pow2(233_958_234, 0))),
+            Some((1usize << 40) - 4_699)
+        );
+    }
+
+    /// `i_series_tail_exp` certifies a tail only for a real `nu >= 0` and `n >= 1` (`if !nu.im().is_zero() ||
+    /// nu.re().is_negative() || n == 0`): the term bound `(nu + 1 + k)(k + 1)` is not a lower bound for a complex or
+    /// negative order. Each of the three refusals alone, with `z = 1`, `n = 10` where the real `nu = 1` is certified.
+    #[test]
+    fn i_series_tail_exp_refuses_complex_negative_and_empty() {
+        let z = real(pow2(1, 0));
+        assert!(i_series_tail_exp(&z, &real(pow2(1, 0)), 10).is_some());
+        // Complex order with a non-negative real part (only the first `||` refuses it).
+        assert_eq!(
+            i_series_tail_exp(&z, &ExactComplex::new(pow2(1, 0), pow2(1, 0)), 10),
+            None
+        );
+        // Negative real order, nu = -1/2 so that (nu + 1 + k)(k + 1) > 0 (only the second `||` refuses it).
+        assert_eq!(
+            i_series_tail_exp(&z, &real(negated(pow2(1, -1))), 10),
+            None
+        );
+        // n = 0 (last: with the guard weakened the loop bound `n - 1` wraps).
+        assert_eq!(i_series_tail_exp(&z, &real(pow2(1, 0)), 0), None);
+    }
+
+    /// A zero argument has no tail: `i_series_tail_exp` returns the sentinel `Exponent::MIN / 2` (`tail.is_zero()`), not
+    /// a modulus (`Exponent::MIN % 2` is `0`, a tail of size about `1`).
+    #[test]
+    fn i_series_tail_exp_zero_argument_has_no_tail() {
+        let zero = real(ExactNum::new(64));
+        assert_eq!(
+            i_series_tail_exp(&zero, &real(pow2(1, 0)), 3),
+            Some(Exponent::MIN / 2)
+        );
+    }
+
     fn near(a: &ExactNum, b: &ExactNum, p: usize) -> bool {
         let d = ExactNum::sub_ref(a, b, p, RoundingMode::None).abs();
         d.is_zero() || d.exponent().is_some_and(|e| e < -((p as Exponent) / 4))
