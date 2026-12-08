@@ -25,7 +25,7 @@ mod hypgeom_pfq;
 const BESSEL_SERIES_THRESHOLD: u32 = 16;
 
 fn abs_below(z: &ExactComplex, bound: u32, p: usize) -> bool {
-    let a = z.abs(p, RoundingMode::None);
+    let a = z.abs_body(p, RoundingMode::None);
     let b = ExactNum::from_u32(bound, p);
     matches!(a.compare(&b), Some(c) if c < 0)
 }
@@ -52,7 +52,7 @@ fn use_bessel_series(z: &ExactComplex, dest_p: usize) -> bool {
 
 /// Upper bound on `|z|` as an integer (`2^e` with `|z| < 2^e`), saturating.
 fn abs_bound(z: &ExactComplex) -> usize {
-    match z.abs(64, RoundingMode::None).exponent() {
+    match z.abs_body(64, RoundingMode::None).exponent() {
         Some(e) if e > 0 => 1usize << (e as u32).min(40),
         _ => 1,
     }
@@ -96,8 +96,8 @@ fn i_terms_all_positive(z: &ExactComplex, nu: &ExactComplex) -> bool {
 ///
 /// `diff < 2^e` and \(\log_2 e < 36744/25469\), so the value is strictly above the real quotient.
 fn i_series_exp_cancel_bits(z: &ExactComplex) -> usize {
-    let az = z.abs(64, RoundingMode::None);
-    let diff = az.sub(z.re(), 64, RoundingMode::None);
+    let az = z.abs_body(64, RoundingMode::None);
+    let diff = az.sub_body(z.re(), 64, RoundingMode::None);
     if diff.is_zero() || !diff.is_positive() {
         return 0;
     }
@@ -130,7 +130,7 @@ fn i_series_guard_bits(z: &ExactComplex, nu: &ExactComplex) -> usize {
 /// The cap must not track the guard: a `1.5·|z|` guard made this accidentally large, and a
 /// small guard must still be allowed to run \(O(|z|)\) terms.
 fn term_mag_exp(t: &ExactComplex) -> Option<Exponent> {
-    let at = t.abs(64, RoundingMode::None);
+    let at = t.abs_body(64, RoundingMode::None);
     if at.is_zero() {
         None
     } else {
@@ -147,30 +147,33 @@ fn integer_nu(nu: &ExactComplex, _p: usize) -> Option<i32> {
 }
 
 fn harmonic(k: usize, p: usize) -> ExactNum {
-    let mut h = ExactNum::new(p);
+    let mut h = ExactNum::new_body(p);
     for i in 1..=k {
-        let t =
-            ExactNum::from_u8(1, p).div(&ExactNum::from_u32(i as u32, p), p, RoundingMode::None);
-        h = h.add(&t, p, RoundingMode::None);
+        let t = ExactNum::from_u8(1, p).div_body(
+            &ExactNum::from_u32(i as u32, p),
+            p,
+            RoundingMode::None,
+        );
+        h = h.add_body(&t, p, RoundingMode::None);
     }
     h
 }
 
 fn four_c(p: usize) -> ExactComplex {
-    ExactComplex::from_real(ExactNum::from_u8(4, p), p)
+    ExactComplex::from_real_body(ExactNum::from_u8(4, p), p)
 }
 
 fn cpx_tiny(z: &ExactComplex, p: usize) -> bool {
-    let a = z.abs(64, RoundingMode::None);
+    let a = z.abs_body(64, RoundingMode::None);
     a.is_zero() || a.exponent().is_some_and(|e| e + (p as i64) < 0)
 }
 
 fn eight_c(p: usize) -> ExactComplex {
-    ExactComplex::from_real(ExactNum::from_u8(8, p), p)
+    ExactComplex::from_real_body(ExactNum::from_u8(8, p), p)
 }
 
 fn c_mag_exp(z: &ExactComplex) -> Option<Exponent> {
-    let a = z.abs(64, RoundingMode::None);
+    let a = z.abs_body(64, RoundingMode::None);
     if a.is_zero() {
         None
     } else {
@@ -203,14 +206,14 @@ fn re_pair_cancel_bits(z: &ExactComplex) -> usize {
 fn sin_nu_pi_loss(nu: &ExactComplex, cc: &mut Consts) -> Option<usize> {
     let p = 192;
     let mut n = nu.clone();
-    n.set_precision(p, RoundingMode::None).ok()?;
+    n.set_precision_body(p, RoundingMode::None).ok()?;
     let s = n
-        .mul(&pi_c(p, cc), p, RoundingMode::None)
-        .sin(p, RoundingMode::None, cc);
+        .mul_body(&pi_c(p, cc), p, RoundingMode::None)
+        .sin_body(p, RoundingMode::None, cc);
     if s.is_nan() {
         return None;
     }
-    let a = s.abs(64, RoundingMode::None);
+    let a = s.abs_body(64, RoundingMode::None);
     if a.is_zero() {
         return None;
     }
@@ -278,8 +281,8 @@ fn principal_neg_real_cut(z: &ExactComplex) -> Option<ExactComplex> {
 /// pole (`InvalidArgument`). Other orders (pure imaginary, etc.) return `None`.
 fn is_half_odd_integer(x: &ExactNum) -> bool {
     let p = x.precision().unwrap_or(crate::DEFAULT_P);
-    let twice = x.ldexp_ref(1, p, RoundingMode::None);
-    twice.is_int() && !twice.ldexp(-1, p, RoundingMode::None).is_int()
+    let twice = x.ldexp_ref_body(1, p, RoundingMode::None);
+    twice.is_int() && !twice.ldexp_body(-1, p, RoundingMode::None).is_int()
 }
 
 /// Exact \(J_\nu(0)\) / \(I_\nu(0)\) that need no dest-sized mantissa:
@@ -339,8 +342,9 @@ fn bessel_ji_at_zero(nu: &ExactComplex, z: &ExactComplex) -> Option<ExactComplex
 /// otherwise \(f>1/2\) iff \(g\) is odd, and \(n=\lfloor g/2\rfloor\). `None` if zf cannot form a step.
 fn floor_parity_and_frac_vs_half(x: &ExactNum) -> Option<(bool, core::cmp::Ordering)> {
     let two = ExactNum::from_u8(2, crate::DEFAULT_P);
-    let half =
-        || ExactNum::from_u8(1, crate::DEFAULT_P).ldexp(-1, crate::DEFAULT_P, RoundingMode::None);
+    let half = || {
+        ExactNum::from_u8(1, crate::DEFAULT_P).ldexp_body(-1, crate::DEFAULT_P, RoundingMode::None)
+    };
     let twice = x.mul_full_prec(&two);
     if twice.is_nan() {
         return None;
@@ -410,7 +414,7 @@ fn bessel_yk_at_zero(nu: &ExactComplex, y: bool, z: &ExactComplex) -> ExactCompl
 /// `rem(2x, 4)` (of `floor(2x)` when `floor`) as an `i32`; exact at any size of `x`.
 fn twice_rem_four(x: &ExactNum, floor: bool) -> Result<i32, Error> {
     let p = x.precision().unwrap_or(crate::DEFAULT_P);
-    let twice = x.ldexp_ref(1, p, RoundingMode::None);
+    let twice = x.ldexp_ref_body(1, p, RoundingMode::None);
     let four = ExactNum::from_u8(4, WORD_BIT_SIZE);
     let r = if floor { twice.floor_ref().rem(&four) } else { twice.rem(&four) };
     r.to_i32(RoundingMode::ToZero)
@@ -443,22 +447,26 @@ fn real_small_int(x: &ExactNum, _p: usize) -> Option<i32> {
 fn cos_sin_nu_pi(nu: &ExactNum, p: usize, cc: &mut Consts) -> (ExactNum, ExactNum) {
     if let Some(n) = real_small_int(nu, p) {
         let one = ExactNum::from_u8(1, p);
-        return if n % 2 == 0 { (one, ExactNum::new(p)) } else { (one.neg(), ExactNum::new(p)) };
+        return if n % 2 == 0 {
+            (one, ExactNum::new_body(p))
+        } else {
+            (one.neg(), ExactNum::new_body(p))
+        };
     }
     let two = ExactNum::from_u8(2, p);
-    if let Some(t) = real_small_int(&two.mul(nu, p, RoundingMode::None), p) {
+    if let Some(t) = real_small_int(&two.mul_body(nu, p, RoundingMode::None), p) {
         if t % 2 != 0 {
             // ν = t/2 = n+1/2, n = (t-1)/2; sin(νπ)=(-1)^n, cos=0.
             let n = (t - 1) / 2;
             let s = ExactNum::from_u8(1, p);
-            return (ExactNum::new(p), if n % 2 == 0 { s } else { s.neg() });
+            return (ExactNum::new_body(p), if n % 2 == 0 { s } else { s.neg() });
         }
     }
-    let pi = cc.pi(p, RoundingMode::None);
-    let a = pi.mul(nu, p, RoundingMode::None);
+    let pi = cc.pi_body(p, RoundingMode::None);
+    let a = pi.mul_body(nu, p, RoundingMode::None);
     (
-        a.cos(p, RoundingMode::None, cc),
-        a.sin(p, RoundingMode::None, cc),
+        a.cos_body(p, RoundingMode::None, cc),
+        a.sin_body(p, RoundingMode::None, cc),
     )
 }
 
@@ -467,19 +475,23 @@ fn real_part_only(v: ExactComplex, p: usize) -> ExactComplex {
     if v.is_nan() {
         return v;
     }
-    ExactComplex::new(v.re().clone(), ExactNum::new(p))
+    ExactComplex::new(v.re().clone(), ExactNum::new_body(p))
 }
 
 /// \(e^{\nu\pi i}\) when `upper`, else \(e^{-\nu\pi i}\).
 fn reflect_phase(nu: &ExactComplex, upper: bool, p: usize, cc: &mut Consts) -> ExactComplex {
     // Integer nu: e^{± n π i} = (-1)^n exactly, either sign.
     if let Some(n) = integer_nu(nu, p) {
-        return if n % 2 == 0 { ExactComplex::one(p) } else { neg_c(ExactComplex::one(p)) };
+        return if n % 2 == 0 {
+            ExactComplex::one_body(p)
+        } else {
+            neg_c(ExactComplex::one_body(p))
+        };
     }
-    let pi_i = ExactComplex::new(ExactNum::new(p), cc.pi(p, RoundingMode::None));
-    let a = nu.mul(&pi_i, p, RoundingMode::None);
+    let pi_i = ExactComplex::new(ExactNum::new_body(p), cc.pi_body(p, RoundingMode::None));
+    let a = nu.mul_body(&pi_i, p, RoundingMode::None);
     let a = if upper { a } else { neg_c(a) };
-    a.exp(p, RoundingMode::None, cc)
+    a.exp_body(p, RoundingMode::None, cc)
 }
 
 /// \(e^{\pm\nu\pi i/2}\) (upper sign when `upper`). The product \(\nu\pi/2\) is formed with
@@ -493,18 +505,18 @@ fn quarter_turn_phase(nu: &ExactComplex, upper: bool, p: usize, cc: &mut Consts)
         return ExactComplex::i_pow_u32(k.rem_euclid(4) as u32, p);
     }
     let e = nu
-        .abs(64, RoundingMode::None)
+        .abs_body(64, RoundingMode::None)
         .exponent()
         .map_or(0, |e| usize::try_from(e.max(0)).unwrap_or(usize::MAX));
     let wp = round_p(p.saturating_add(e).saturating_add(16));
     let half_pi_i = ExactComplex::new(
-        ExactNum::new(wp),
-        cc.pi(wp, RoundingMode::None)
-            .ldexp(-1, wp, RoundingMode::None),
+        ExactNum::new_body(wp),
+        cc.pi_body(wp, RoundingMode::None)
+            .ldexp_body(-1, wp, RoundingMode::None),
     );
-    let a = nu.mul(&half_pi_i, wp, RoundingMode::None);
+    let a = nu.mul_body(&half_pi_i, wp, RoundingMode::None);
     let a = if upper { a } else { neg_c(a) };
-    a.exp(p, RoundingMode::None, cc)
+    a.exp_body(p, RoundingMode::None, cc)
 }
 
 /// Rounding mode for negation: round(−x, rm) = −round(x, neg_rounding(rm)).
@@ -525,6 +537,21 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn bessel_j_nu(&self, nu: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.bessel_j_nu_body(nu, p, rm, cc)
+    }
+
+    /// Body of [`Self::bessel_j_nu`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn bessel_j_nu_body(
+        &self,
+        nu: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         self.bessel_j_nu_k(nu, p, rm, cc, true)
     }
 
@@ -591,7 +618,7 @@ impl ExactComplex {
         if nu.im().is_zero() && nu.re().is_int() && nu.re().is_negative() && !nu.re().is_zero() {
             let pos = nu.neg_ref();
             let w = nu.re().precision().unwrap_or(dest).max(dest) + 64;
-            let odd = !nu.re().ldexp_ref(-1, w, RoundingMode::None).is_int();
+            let odd = !nu.re().ldexp_ref_body(-1, w, RoundingMode::None).is_int();
             let r = if odd { neg_rounding(rm) } else { rm };
             let v = self.bessel_j_nu_word(&pos, dest, r, cc, i_series);
             return if odd { neg_c(v) } else { v };
@@ -619,6 +646,21 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn bessel_y(&self, nu: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.bessel_y_body(nu, p, rm, cc)
+    }
+
+    /// Body of [`Self::bessel_y`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn bessel_y_body(
+        &self,
+        nu: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy();
         let nu_c = nu.exact_copy();
         let inputs = self.inexact_accumulated() || nu.inexact_accumulated();
@@ -661,6 +703,21 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn bessel_i(&self, nu: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.bessel_i_body(nu, p, rm, cc)
+    }
+
+    /// Body of [`Self::bessel_i`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn bessel_i_body(
+        &self,
+        nu: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy();
         let nu_c = nu.exact_copy();
         let inputs = self.inexact_accumulated() || nu.inexact_accumulated();
@@ -730,6 +787,21 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn bessel_k(&self, nu: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.bessel_k_body(nu, p, rm, cc)
+    }
+
+    /// Body of [`Self::bessel_k`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn bessel_k_body(
+        &self,
+        nu: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy();
         let nu_c = nu.exact_copy();
         let inputs = self.inexact_accumulated() || nu.inexact_accumulated();
@@ -764,9 +836,9 @@ impl ExactComplex {
             // with a 2.885|x| guard) is used; the complex path is the fallback.
             return ziv_complex(dest, rm, |pw| {
                 if !use_bessel_series(self, dest) {
-                    let k = self.re().bessel_k(nu.re(), pw, RoundingMode::None, cc);
+                    let k = self.re().bessel_k_body(nu.re(), pw, RoundingMode::None, cc);
                     if !k.is_nan() {
-                        return ExactComplex::from_real(k, pw);
+                        return ExactComplex::from_real_body(k, pw);
                     }
                 }
                 real_part_only(self.bessel_k_at(nu, pw, dest, cc), pw)
@@ -788,12 +860,12 @@ impl ExactComplex {
             self.re()
         };
         let nure = nu.re();
-        let jx = x.bessel_j_nu(nure, p, RoundingMode::None, cc);
+        let jx = x.bessel_j_nu_body(nure, p, RoundingMode::None, cc);
         let (c, s) = cos_sin_nu_pi(nure, p, cc);
         let s = if from_above(self) { s } else { s.neg() };
         ExactComplex::new(
-            c.mul(&jx, p, RoundingMode::None),
-            s.mul(&jx, p, RoundingMode::None),
+            c.mul_body(&jx, p, RoundingMode::None),
+            s.mul_body(&jx, p, RoundingMode::None),
         )
     }
 
@@ -808,16 +880,20 @@ impl ExactComplex {
             self.re()
         };
         let nure = nu.re();
-        let jx = x.bessel_j_nu(nure, p, RoundingMode::None, cc);
-        let yx = x.bessel_y(nure, p, RoundingMode::None, cc);
+        let jx = x.bessel_j_nu_body(nure, p, RoundingMode::None, cc);
+        let yx = x.bessel_y_body(nure, p, RoundingMode::None, cc);
         let (c, s) = cos_sin_nu_pi(nure, p, cc);
         let two = ExactNum::from_u8(2, p);
         let im = two
-            .mul(&c, p, RoundingMode::None)
-            .mul(&jx, p, RoundingMode::None)
-            .sub(&s.mul(&yx, p, RoundingMode::None), p, RoundingMode::None);
+            .mul_body(&c, p, RoundingMode::None)
+            .mul_body(&jx, p, RoundingMode::None)
+            .sub_body(
+                &s.mul_body(&yx, p, RoundingMode::None),
+                p,
+                RoundingMode::None,
+            );
         let im = if from_above(self) { im } else { im.neg() };
-        let re = c.mul(&yx, p, RoundingMode::None);
+        let re = c.mul_body(&yx, p, RoundingMode::None);
         ExactComplex::new(re, im)
     }
 
@@ -831,12 +907,12 @@ impl ExactComplex {
             self.re()
         };
         let nure = nu.re();
-        let ix = x.bessel_i(nure, p, RoundingMode::None, cc);
+        let ix = x.bessel_i_body(nure, p, RoundingMode::None, cc);
         let (c, s) = cos_sin_nu_pi(nure, p, cc);
         let s = if from_above(self) { s } else { s.neg() };
         ExactComplex::new(
-            c.mul(&ix, p, RoundingMode::None),
-            s.mul(&ix, p, RoundingMode::None),
+            c.mul_body(&ix, p, RoundingMode::None),
+            s.mul_body(&ix, p, RoundingMode::None),
         )
     }
 
@@ -851,14 +927,18 @@ impl ExactComplex {
             self.re()
         };
         let nure = nu.re();
-        let ix = x.bessel_i(nure, p, RoundingMode::None, cc);
-        let kx = x.bessel_k(nure, p, RoundingMode::None, cc);
+        let ix = x.bessel_i_body(nure, p, RoundingMode::None, cc);
+        let kx = x.bessel_k_body(nure, p, RoundingMode::None, cc);
         let (c, s) = cos_sin_nu_pi(nure, p, cc);
-        let pi = cc.pi(p, RoundingMode::None);
-        let re = c.mul(&kx, p, RoundingMode::None);
+        let pi = cc.pi_body(p, RoundingMode::None);
+        let re = c.mul_body(&kx, p, RoundingMode::None);
         let im = pi
-            .mul(&ix, p, RoundingMode::None)
-            .add(&s.mul(&kx, p, RoundingMode::None), p, RoundingMode::None)
+            .mul_body(&ix, p, RoundingMode::None)
+            .add_body(
+                &s.mul_body(&kx, p, RoundingMode::None),
+                p,
+                RoundingMode::None,
+            )
             .neg();
         let im = if from_above(self) { im } else { im.neg() };
         ExactComplex::new(re, im)
@@ -880,8 +960,8 @@ impl ExactComplex {
     ) -> Self {
         if self.re().is_zero() && self.im().is_zero() {
             return match integer_nu(nu, work_p) {
-                Some(0) => ExactComplex::one(work_p),
-                Some(_) => ExactComplex::zero(work_p),
+                Some(0) => ExactComplex::one_body(work_p),
+                Some(_) => ExactComplex::zero_body(work_p),
                 None => nan_pair(Error::InvalidArgument),
             };
         }
@@ -900,9 +980,9 @@ impl ExactComplex {
             // (DLMF 10.11.1): J_ν(z) = e^{±νπi} J_ν(−z), upper sign from above
             // (Im z > 0 or Im z = +0). C99: Im z = −0 takes the lower sign.
             let upper = from_above(self);
-            self.neg_via_mul()
-                .bessel_hankel_j(nu, work_p, cc)
-                .map(|j| reflect_phase(nu, upper, work_p, cc).mul(&j, work_p, RoundingMode::None))
+            self.neg_via_mul().bessel_hankel_j(nu, work_p, cc).map(|j| {
+                reflect_phase(nu, upper, work_p, cc).mul_body(&j, work_p, RoundingMode::None)
+            })
         } else {
             self.bessel_hankel_j(nu, work_p, cc)
         };
@@ -920,13 +1000,17 @@ impl ExactComplex {
     /// expansion diverges (\(|\nu|^2\gtrsim|z|\)).
     fn bessel_j_via_i(&self, nu: &Self, work_p: usize, dest_p: usize, cc: &mut Consts) -> Self {
         let upper = from_above(self);
-        let rot = if upper { neg_c(ExactComplex::i(work_p)) } else { ExactComplex::i(work_p) };
-        let w = rot.mul(self, work_p, RoundingMode::None);
+        let rot = if upper {
+            neg_c(ExactComplex::i_body(work_p))
+        } else {
+            ExactComplex::i_body(work_p)
+        };
+        let w = rot.mul_body(self, work_p, RoundingMode::None);
         let iv = w.bessel_i_series(nu, work_p, dest_p, cc);
         if iv.is_nan() {
             return iv;
         }
-        quarter_turn_phase(nu, upper, work_p, cc).mul(&iv, work_p, RoundingMode::None)
+        quarter_turn_phase(nu, upper, work_p, cc).mul_body(&iv, work_p, RoundingMode::None)
     }
 
     fn bessel_y_at(&self, nu: &Self, work_p: usize, dest_p: usize, cc: &mut Consts) -> Self {
@@ -955,27 +1039,26 @@ impl ExactComplex {
         let y = w.bessel_hankel_y(nu, work_p, cc)?;
         let j = w.bessel_hankel_j(nu, work_p, cc)?;
         let pi = pi_c(work_p, cc);
-        let cos_nu_pi = nu
-            .mul(&pi, work_p, RoundingMode::None)
-            .cos(work_p, RoundingMode::None, cc);
-        let two_i = ExactComplex::new(ExactNum::new(work_p), ExactNum::from_u8(2, work_p));
-        let corr =
-            two_i
-                .mul(&cos_nu_pi, work_p, RoundingMode::None)
-                .mul(&j, work_p, RoundingMode::None);
+        let cos_nu_pi =
+            nu.mul_body(&pi, work_p, RoundingMode::None)
+                .cos_body(work_p, RoundingMode::None, cc);
+        let two_i = ExactComplex::new(ExactNum::new_body(work_p), ExactNum::from_u8(2, work_p));
+        let corr = two_i
+            .mul_body(&cos_nu_pi, work_p, RoundingMode::None)
+            .mul_body(&j, work_p, RoundingMode::None);
         let corr = if upper { corr } else { neg_c(corr) };
         Some(
             reflect_phase(nu, !upper, work_p, cc)
-                .mul(&y, work_p, RoundingMode::None)
-                .add(&corr, work_p, RoundingMode::None),
+                .mul_body(&y, work_p, RoundingMode::None)
+                .add_body(&corr, work_p, RoundingMode::None),
         )
     }
 
     fn bessel_i_at(&self, nu: &Self, work_p: usize, dest_p: usize, cc: &mut Consts) -> Self {
         if self.re().is_zero() && self.im().is_zero() {
             return match integer_nu(nu, work_p) {
-                Some(0) => ExactComplex::one(work_p),
-                Some(n) if n > 0 => ExactComplex::zero(work_p),
+                Some(0) => ExactComplex::one_body(work_p),
+                Some(n) if n > 0 => ExactComplex::zero_body(work_p),
                 _ => nan_pair(Error::InvalidArgument),
             };
         }
@@ -989,11 +1072,15 @@ impl ExactComplex {
         // the sign of Im z, including a signed zero, keeps the rotated argument
         // off the J cut.
         let upper = self.im().is_negative();
-        let rot = if upper { ExactComplex::i(work_p) } else { neg_c(ExactComplex::i(work_p)) };
-        let w = rot.mul(self, work_p, RoundingMode::None);
+        let rot = if upper {
+            ExactComplex::i_body(work_p)
+        } else {
+            neg_c(ExactComplex::i_body(work_p))
+        };
+        let w = rot.mul_body(self, work_p, RoundingMode::None);
         let j = w.bessel_j_at(nu, work_p, dest_p, cc);
         // DLMF upper sign on the rotation uses e^{-νπi/2} = quarter_turn_phase(_, false).
-        quarter_turn_phase(nu, !upper, work_p, cc).mul(&j, work_p, RoundingMode::None)
+        quarter_turn_phase(nu, !upper, work_p, cc).mul_body(&j, work_p, RoundingMode::None)
     }
 
     /// \(I_\nu(z)=(z/2)^\nu/\Gamma(\nu+1)\,{}_0F_1(;\nu+1;z^2/4)\) for \(\mathrm{Re}\,z>0\).
@@ -1049,14 +1136,14 @@ impl ExactComplex {
     ) -> (Self, Option<Exponent>, Option<Exponent>) {
         // I_ν(z) = (z/2)^ν / Γ(ν+1) · ₀F₁(;ν+1;z²/4), 0F1 via Arb pfq_sum_bs.
         let _ = dest_p;
-        let half = self.mul(&half_c(wp), wp, RoundingMode::None);
-        let pow = half.pow(nu, wp, RoundingMode::None, cc);
-        let a = ExactComplex::one(wp).add(nu, wp, RoundingMode::None);
-        let g = a.gamma(wp, RoundingMode::None, cc);
-        let prefix = pow.div(&g, wp, RoundingMode::None);
-        let w = half.mul(&half, wp, RoundingMode::None);
+        let half = self.mul_body(&half_c(wp), wp, RoundingMode::None);
+        let pow = half.pow_body(nu, wp, RoundingMode::None, cc);
+        let a = ExactComplex::one_body(wp).add_body(nu, wp, RoundingMode::None);
+        let g = a.gamma_body(wp, RoundingMode::None, cc);
+        let prefix = pow.div_body(&g, wp, RoundingMode::None);
+        let w = half.mul_body(&half, wp, RoundingMode::None);
         let f = hypgeom_pfq::hypgeom_0f1(&a, &w, wp);
-        let sum = prefix.mul(&f, wp, RoundingMode::None);
+        let sum = prefix.mul_body(&f, wp, RoundingMode::None);
         let sum_exp = term_mag_exp(&sum);
         // Peak-term cancellation is bounded by i_series_exp_cancel_bits; the
         // caller already pads the working width with that plus I_SERIES_PAD.
@@ -1089,17 +1176,21 @@ impl ExactComplex {
         // C99: Im z > 0 or Im z = +0 takes the second form (valid up to arg z = π);
         // Im z < 0 or Im z = −0 takes the first form (arg → −π).
         let second = from_above(self);
-        let rot = if second { neg_c(ExactComplex::i(work_p)) } else { ExactComplex::i(work_p) };
-        let w = rot.mul(self, work_p, RoundingMode::None);
+        let rot = if second {
+            neg_c(ExactComplex::i_body(work_p))
+        } else {
+            ExactComplex::i_body(work_p)
+        };
+        let w = rot.mul_body(self, work_p, RoundingMode::None);
         let h = if use_bessel_series(&w, dest_p) {
             let wp = work_p + abs_bound(self).saturating_mul(3) + 16;
             let j = w.bessel_j_at(nu, wp, dest_p, cc);
             let y = w.bessel_y_at(nu, wp, dest_p, cc);
-            let iy = ExactComplex::i(wp).mul(&y, wp, RoundingMode::None);
+            let iy = ExactComplex::i_body(wp).mul_body(&y, wp, RoundingMode::None);
             if second {
-                j.sub(&iy, wp, RoundingMode::None)
+                j.sub_body(&iy, wp, RoundingMode::None)
             } else {
-                j.add(&iy, wp, RoundingMode::None)
+                j.add_body(&iy, wp, RoundingMode::None)
             }
         } else {
             match w.bessel_hankel_h(nu, !second, work_p, cc) {
@@ -1108,17 +1199,17 @@ impl ExactComplex {
             }
         };
         let half_pi_i = ExactComplex::new(
-            ExactNum::new(work_p),
-            cc.pi(work_p, RoundingMode::None)
-                .ldexp(-1, work_p, RoundingMode::None),
+            ExactNum::new_body(work_p),
+            cc.pi_body(work_p, RoundingMode::None)
+                .ldexp_body(-1, work_p, RoundingMode::None),
         );
-        let pre = half_pi_i.mul(
+        let pre = half_pi_i.mul_body(
             &quarter_turn_phase(nu, !second, work_p, cc),
             work_p,
             RoundingMode::None,
         );
         let pre = if second { neg_c(pre) } else { pre };
-        pre.mul(&h, work_p, RoundingMode::None)
+        pre.mul_body(&h, work_p, RoundingMode::None)
     }
 
     /// \(K_\nu\) where the Hankel expansion at order \(\nu\) diverges (\(|\nu|^2\gtrsim|z|\)):
@@ -1146,17 +1237,20 @@ impl ExactComplex {
             return iw;
         }
         let e = nu
-            .abs(64, RoundingMode::None)
+            .abs_body(64, RoundingMode::None)
             .exponent()
             .map_or(0, |e| usize::try_from(e.max(0)).unwrap_or(usize::MAX));
         let phase = reflect_phase(nu, !upper, round_p(work_p.saturating_add(e) + 16), cc);
-        let pi_i = ExactComplex::new(ExactNum::new(work_p), cc.pi(work_p, RoundingMode::None));
-        let corr = pi_i.mul(&iw, work_p, RoundingMode::None);
-        let kpart = phase.mul(&kw, work_p, RoundingMode::None);
+        let pi_i = ExactComplex::new(
+            ExactNum::new_body(work_p),
+            cc.pi_body(work_p, RoundingMode::None),
+        );
+        let corr = pi_i.mul_body(&iw, work_p, RoundingMode::None);
+        let kpart = phase.mul_body(&kw, work_p, RoundingMode::None);
         if upper {
-            kpart.sub(&corr, work_p, RoundingMode::None)
+            kpart.sub_body(&corr, work_p, RoundingMode::None)
         } else {
-            kpart.add(&corr, work_p, RoundingMode::None)
+            kpart.add_body(&corr, work_p, RoundingMode::None)
         }
     }
 
@@ -1180,10 +1274,10 @@ impl ExactComplex {
             .max(nu.im().precision().unwrap_or(wp))
             .max(wp)
             .saturating_add(64);
-        let nn = ExactComplex::from_real(ExactNum::from_u32(n, np), np);
-        let nu0 = ExactComplex::sub_ref(nu, &nn, np, RoundingMode::None);
-        let one = ExactComplex::one(np);
-        let mut mu = ExactComplex::add_ref(&nu0, &one, np, RoundingMode::None);
+        let nn = ExactComplex::from_real_body(ExactNum::from_u32(n, np), np);
+        let nu0 = ExactComplex::sub_ref_body(nu, &nn, np, RoundingMode::None);
+        let one = ExactComplex::one_body(np);
+        let mut mu = ExactComplex::add_ref_body(&nu0, &one, np, RoundingMode::None);
         let mut km = self.bessel_k_at(&nu0, wp, dest_p, cc);
         let mut k = self.bessel_k_at(&mu, wp, dest_p, cc);
         if km.is_nan() {
@@ -1192,15 +1286,17 @@ impl ExactComplex {
         if k.is_nan() {
             return k;
         }
-        let two_over_z = two_c(wp).div(self, wp, RoundingMode::None);
+        let two_over_z = two_c(wp).div_body(self, wp, RoundingMode::None);
         for _ in 1..n {
-            let step = two_over_z
-                .mul(&mu, wp, RoundingMode::None)
-                .mul(&k, wp, RoundingMode::None);
-            let next = km.add(&step, wp, RoundingMode::None);
+            let step = two_over_z.mul_body(&mu, wp, RoundingMode::None).mul_body(
+                &k,
+                wp,
+                RoundingMode::None,
+            );
+            let next = km.add_body(&step, wp, RoundingMode::None);
             km = k;
             k = next;
-            mu = mu.add(&one, np, RoundingMode::None);
+            mu = mu.add_body(&one, np, RoundingMode::None);
         }
         k
     }
@@ -1229,14 +1325,18 @@ impl ExactComplex {
         let mut km2 = k0;
         let mut km1 = k1;
         for m in 1..n {
-            let two_m = ExactComplex::from_real(
-                ExactNum::from_u32(m, acc).mul(&ExactNum::from_u8(2, acc), acc, RoundingMode::None),
+            let two_m = ExactComplex::from_real_body(
+                ExactNum::from_u32(m, acc).mul_body(
+                    &ExactNum::from_u8(2, acc),
+                    acc,
+                    RoundingMode::None,
+                ),
                 acc,
             );
             let km = two_m
-                .div(self, acc, RoundingMode::None)
-                .mul(&km1, acc, RoundingMode::None)
-                .add(&km2, acc, RoundingMode::None);
+                .div_body(self, acc, RoundingMode::None)
+                .mul_body(&km1, acc, RoundingMode::None)
+                .add_body(&km2, acc, RoundingMode::None);
             if km.is_nan() {
                 return None;
             }
@@ -1247,37 +1347,37 @@ impl ExactComplex {
     }
 
     fn k0_series_c(&self, p: usize, cc: &mut Consts) -> Option<Self> {
-        let nu0 = ExactComplex::zero(p);
+        let nu0 = ExactComplex::zero_body(p);
         let i0 = self.bessel_i_series(&nu0, p, p, cc);
         if i0.is_nan() {
             return None;
         }
-        let half = self.mul(&half_c(p), p, RoundingMode::None);
-        let z = half.mul(&half, p, RoundingMode::None);
-        let mut fact = ExactComplex::one(p);
-        let mut zk = ExactComplex::one(p);
+        let half = self.mul_body(&half_c(p), p, RoundingMode::None);
+        let z = half.mul_body(&half, p, RoundingMode::None);
+        let mut fact = ExactComplex::one_body(p);
+        let mut zk = ExactComplex::one_body(p);
         // ψ(1) = −γ. Do not go through digamma_at(1): that Stirling-shifts 1 up to
         // 2^{e_min−1}, which at p=65536 is 2^{40} steps and does not finish.
-        let mut psi = ExactComplex::from_real(-cc.euler_gamma(p, RoundingMode::None), p);
+        let mut psi = ExactComplex::from_real_body(-cc.euler_gamma_body(p, RoundingMode::None), p);
         if psi.re().is_nan() {
             return None;
         }
         let mut sum = psi.clone();
         let mut k: u32 = 1;
         loop {
-            let kk = ExactComplex::from_real(ExactNum::from_u32(k, p), p);
-            fact = fact.mul(&kk, p, RoundingMode::None);
-            zk = zk.mul(&z, p, RoundingMode::None);
-            let rec = ExactComplex::one(p).div(&kk, p, RoundingMode::None);
-            psi = psi.add(&rec, p, RoundingMode::None);
+            let kk = ExactComplex::from_real_body(ExactNum::from_u32(k, p), p);
+            fact = fact.mul_body(&kk, p, RoundingMode::None);
+            zk = zk.mul_body(&z, p, RoundingMode::None);
+            let rec = ExactComplex::one_body(p).div_body(&kk, p, RoundingMode::None);
+            psi = psi.add_body(&rec, p, RoundingMode::None);
             let term = psi
-                .div(
-                    &fact.mul(&fact, p, RoundingMode::None),
+                .div_body(
+                    &fact.mul_body(&fact, p, RoundingMode::None),
                     p,
                     RoundingMode::None,
                 )
-                .mul(&zk, p, RoundingMode::None);
-            sum = sum.add(&term, p, RoundingMode::None);
+                .mul_body(&zk, p, RoundingMode::None);
+            sum = sum.add_body(&term, p, RoundingMode::None);
             if term_negligible(&term, p) {
                 break;
             }
@@ -1287,10 +1387,10 @@ impl ExactComplex {
             return None;
         }
         let v = half
-            .ln(p, RoundingMode::None, cc)
+            .ln_body(p, RoundingMode::None, cc)
             .neg()
-            .mul(&i0, p, RoundingMode::None)
-            .add(&sum, p, RoundingMode::None);
+            .mul_body(&i0, p, RoundingMode::None)
+            .add_body(&sum, p, RoundingMode::None);
         if v.is_nan() {
             None
         } else {
@@ -1299,17 +1399,21 @@ impl ExactComplex {
     }
 
     fn k1_from_wronskian_c(&self, k0: &Self, p: usize, cc: &mut Consts) -> Option<Self> {
-        let nu0 = ExactComplex::zero(p);
-        let nu1 = ExactComplex::one(p);
+        let nu0 = ExactComplex::zero_body(p);
+        let nu1 = ExactComplex::one_body(p);
         let i0 = self.bessel_i_series(&nu0, p, p, cc);
         let i1 = self.bessel_i_series(&nu1, p, p, cc);
         if i0.is_nan() || i1.is_nan() || i0.re().is_zero() && i0.im().is_zero() {
             return None;
         }
-        let v = ExactComplex::one(p)
-            .div(self, p, RoundingMode::None)
-            .sub(&i1.mul(k0, p, RoundingMode::None), p, RoundingMode::None)
-            .div(&i0, p, RoundingMode::None);
+        let v = ExactComplex::one_body(p)
+            .div_body(self, p, RoundingMode::None)
+            .sub_body(
+                &i1.mul_body(k0, p, RoundingMode::None),
+                p,
+                RoundingMode::None,
+            )
+            .div_body(&i0, p, RoundingMode::None);
         if v.is_nan() {
             None
         } else {
@@ -1348,22 +1452,22 @@ impl ExactComplex {
         if ip.is_nan() || im.is_nan() {
             return None;
         }
-        let diff = ExactComplex::sub_ref(&im, &ip, acc, RoundingMode::None);
+        let diff = ExactComplex::sub_ref_body(&im, &ip, acc, RoundingMode::None);
         if diff.is_nan() {
             return None;
         }
         let loss = i_diff_loss(&ip, &im, &diff);
         let pi = pi_c(acc, cc);
         let s = nu
-            .mul(&pi, acc, RoundingMode::None)
-            .sin(acc, RoundingMode::None, cc);
+            .mul_body(&pi, acc, RoundingMode::None)
+            .sin_body(acc, RoundingMode::None, cc);
         if s.is_nan() || cpx_tiny(&s, acc.min(4096)) {
             return None;
         }
         let k = pi
-            .div(&two_c(acc), acc, RoundingMode::None)
-            .mul(&diff, acc, RoundingMode::None)
-            .div(&s, acc, RoundingMode::None);
+            .div_body(&two_c(acc), acc, RoundingMode::None)
+            .mul_body(&diff, acc, RoundingMode::None)
+            .div_body(&s, acc, RoundingMode::None);
         if k.is_nan() {
             None
         } else {
@@ -1374,37 +1478,37 @@ impl ExactComplex {
     fn bessel_j_series(&self, nu: &Self, p: usize, cc: &mut Consts) -> Self {
         // J_ν(z) = (z/2)^ν / Γ(ν+1) · ₀F₁(;ν+1;−z²/4). The 0F1 is Arb's
         // acb_hypgeom_pfq_direct / pfq_sum_bs (FLINT 3.6.0).
-        let half = self.mul(&half_c(p), p, RoundingMode::None);
-        let pow = half.pow(nu, p, RoundingMode::None, cc);
-        let a = ExactComplex::one(p).add(nu, p, RoundingMode::None);
-        let g = a.gamma(p, RoundingMode::None, cc);
-        let prefix = pow.div(&g, p, RoundingMode::None);
-        let w = neg_c(half.mul(&half, p, RoundingMode::None));
+        let half = self.mul_body(&half_c(p), p, RoundingMode::None);
+        let pow = half.pow_body(nu, p, RoundingMode::None, cc);
+        let a = ExactComplex::one_body(p).add_body(nu, p, RoundingMode::None);
+        let g = a.gamma_body(p, RoundingMode::None, cc);
+        let prefix = pow.div_body(&g, p, RoundingMode::None);
+        let w = neg_c(half.mul_body(&half, p, RoundingMode::None));
         let f = hypgeom_pfq::hypgeom_0f1(&a, &w, p);
-        prefix.mul(&f, p, RoundingMode::None)
+        prefix.mul_body(&f, p, RoundingMode::None)
     }
 
     fn bessel_y_nonint(&self, nu: &Self, work_p: usize, dest_p: usize, cc: &mut Consts) -> Self {
-        let nupi = nu.mul(&pi_c(work_p, cc), work_p, RoundingMode::None);
-        let s = nupi.sin(work_p, RoundingMode::None, cc);
+        let nupi = nu.mul_body(&pi_c(work_p, cc), work_p, RoundingMode::None);
+        let s = nupi.sin_body(work_p, RoundingMode::None, cc);
         if term_negligible(&s, work_p) {
             return nan_pair(Error::InvalidArgument);
         }
         let jp = self.bessel_j_at(nu, work_p, dest_p, cc);
         let jm = self.bessel_j_at(&nu.neg_via_mul(), work_p, dest_p, cc);
-        let c = nupi.cos(work_p, RoundingMode::None, cc);
-        jp.mul(&c, work_p, RoundingMode::None)
-            .sub(&jm, work_p, RoundingMode::None)
-            .div(&s, work_p, RoundingMode::None)
+        let c = nupi.cos_body(work_p, RoundingMode::None, cc);
+        jp.mul_body(&c, work_p, RoundingMode::None)
+            .sub_body(&jm, work_p, RoundingMode::None)
+            .div_body(&s, work_p, RoundingMode::None)
     }
 
     /// `i^n` for `n ≥ 0`, exact (cycle of length 4).
     fn i_pow_u32(n: u32, p: usize) -> Self {
         match n % 4 {
-            0 => ExactComplex::one(p),
-            1 => ExactComplex::i(p),
-            2 => ExactComplex::from_real(ExactNum::from_i8(-1, p), p),
-            _ => neg_c(ExactComplex::i(p)),
+            0 => ExactComplex::one_body(p),
+            1 => ExactComplex::i_body(p),
+            2 => ExactComplex::from_real_body(ExactNum::from_i8(-1, p), p),
+            _ => neg_c(ExactComplex::i_body(p)),
         }
     }
 
@@ -1412,9 +1516,9 @@ impl ExactComplex {
     /// else `-3` (`Re z < 0` and `Im z ≥ 0`).
     fn y_int_jk_phase(z: &Self, p: usize) -> Self {
         if !z.re().is_negative() || z.im().is_negative() {
-            ExactComplex::one(p)
+            ExactComplex::one_body(p)
         } else {
-            ExactComplex::from_real(ExactNum::from_i8(-3, p), p)
+            ExactComplex::from_real_body(ExactNum::from_i8(-3, p), p)
         }
     }
 
@@ -1433,23 +1537,26 @@ impl ExactComplex {
             let w = self.neg_via_mul();
             let kw = w.bessel_k_integer_series(n, work_p, cc)?;
             let an = n.unsigned_abs();
-            let nu = ExactComplex::from_real(ExactNum::from_u32(an, work_p), work_p);
+            let nu = ExactComplex::from_real_body(ExactNum::from_u32(an, work_p), work_p);
             let iw = w.bessel_i_series(&nu, work_p, dest_p, cc);
             if iw.is_nan() {
                 return None;
             }
             let e = nu
-                .abs(64, RoundingMode::None)
+                .abs_body(64, RoundingMode::None)
                 .exponent()
                 .map_or(0, |e| usize::try_from(e.max(0)).unwrap_or(usize::MAX));
             let phase = reflect_phase(&nu, !upper, round_p(work_p.saturating_add(e) + 16), cc);
-            let pi_i = ExactComplex::new(ExactNum::new(work_p), cc.pi(work_p, RoundingMode::None));
-            let corr = pi_i.mul(&iw, work_p, RoundingMode::None);
-            let kpart = phase.mul(&kw, work_p, RoundingMode::None);
+            let pi_i = ExactComplex::new(
+                ExactNum::new_body(work_p),
+                cc.pi_body(work_p, RoundingMode::None),
+            );
+            let corr = pi_i.mul_body(&iw, work_p, RoundingMode::None);
+            let kpart = phase.mul_body(&kw, work_p, RoundingMode::None);
             let k = if upper {
-                kpart.sub(&corr, work_p, RoundingMode::None)
+                kpart.sub_body(&corr, work_p, RoundingMode::None)
             } else {
-                kpart.add(&corr, work_p, RoundingMode::None)
+                kpart.add_body(&corr, work_p, RoundingMode::None)
             };
             if k.is_nan() {
                 None
@@ -1471,24 +1578,24 @@ impl ExactComplex {
         cc: &mut Consts,
     ) -> Option<Self> {
         let an = n.unsigned_abs();
-        let nu = ExactComplex::from_real(ExactNum::from_u32(an, work_p), work_p);
+        let nu = ExactComplex::from_real_body(ExactNum::from_u32(an, work_p), work_p);
         let j = self.bessel_j_at(&nu, work_p, dest_p, cc);
         if j.is_nan() {
             return None;
         }
-        let iz = ExactComplex::i(work_p).mul(self, work_p, RoundingMode::None);
+        let iz = ExactComplex::i_body(work_p).mul_body(self, work_p, RoundingMode::None);
         let k = iz.bessel_k_int_no_y(n, work_p, dest_p, cc)?;
-        let two = ExactComplex::from_real(ExactNum::from_u8(2, work_p), work_p);
+        let two = ExactComplex::from_real_body(ExactNum::from_u8(2, work_p), work_p);
         let t = neg_c(
-            two.mul(&k, work_p, RoundingMode::None)
-                .mul(&Self::i_pow_u32(an, work_p), work_p, RoundingMode::None)
-                .div(&pi_c(work_p, cc), work_p, RoundingMode::None),
+            two.mul_body(&k, work_p, RoundingMode::None)
+                .mul_body(&Self::i_pow_u32(an, work_p), work_p, RoundingMode::None)
+                .div_body(&pi_c(work_p, cc), work_p, RoundingMode::None),
         );
         let phase = Self::y_int_jk_phase(self, work_p);
-        let y = t.sub(
-            &ExactComplex::i(work_p)
-                .mul(&phase, work_p, RoundingMode::None)
-                .mul(&j, work_p, RoundingMode::None),
+        let y = t.sub_body(
+            &ExactComplex::i_body(work_p)
+                .mul_body(&phase, work_p, RoundingMode::None)
+                .mul_body(&j, work_p, RoundingMode::None),
             work_p,
             RoundingMode::None,
         );
@@ -1513,7 +1620,7 @@ impl ExactComplex {
                 _ => self.bessel_y_recurrence(an, wp, dest_p, cc),
             }
         } else {
-            let nu = ExactComplex::from_real(ExactNum::from_u32(an, work_p), work_p);
+            let nu = ExactComplex::from_real_body(ExactNum::from_u32(an, work_p), work_p);
             match self.bessel_hankel_y_any(&nu, work_p, cc) {
                 Some(y) => y,
                 None => return nan_pair(Error::PrecisionRetryExhausted),
@@ -1530,11 +1637,11 @@ impl ExactComplex {
         let mut ym2 = self.bessel_y0_series(work_p, dest_p, cc);
         let mut ym1 = self.bessel_y1_series(work_p, dest_p, cc);
         for m in 1..n {
-            let two_m = ExactComplex::from_real(ExactNum::from_u32(2 * m, work_p), work_p);
+            let two_m = ExactComplex::from_real_body(ExactNum::from_u32(2 * m, work_p), work_p);
             let ym = two_m
-                .div(self, work_p, RoundingMode::None)
-                .mul(&ym1, work_p, RoundingMode::None)
-                .sub(&ym2, work_p, RoundingMode::None);
+                .div_body(self, work_p, RoundingMode::None)
+                .mul_body(&ym1, work_p, RoundingMode::None)
+                .sub_body(&ym2, work_p, RoundingMode::None);
             ym2 = ym1;
             ym1 = ym;
         }
@@ -1542,31 +1649,33 @@ impl ExactComplex {
     }
 
     fn bessel_y0_series(&self, work_p: usize, dest_p: usize, cc: &mut Consts) -> Self {
-        let two_pi = two_c(work_p).div(&pi_c(work_p, cc), work_p, RoundingMode::None);
-        let half = self.mul(&half_c(work_p), work_p, RoundingMode::None);
-        let j0 = self.bessel_j_at(&ExactComplex::zero(work_p), work_p, dest_p, cc);
-        let g = ExactComplex::from_real(cc.euler_gamma(work_p, RoundingMode::None), work_p);
-        let prefix = g.add(
-            &half.ln(work_p, RoundingMode::None, cc),
+        let two_pi = two_c(work_p).div_body(&pi_c(work_p, cc), work_p, RoundingMode::None);
+        let half = self.mul_body(&half_c(work_p), work_p, RoundingMode::None);
+        let j0 = self.bessel_j_at(&ExactComplex::zero_body(work_p), work_p, dest_p, cc);
+        let g =
+            ExactComplex::from_real_body(cc.euler_gamma_body(work_p, RoundingMode::None), work_p);
+        let prefix = g.add_body(
+            &half.ln_body(work_p, RoundingMode::None, cc),
             work_p,
             RoundingMode::None,
         );
-        let z2 = half.mul(&half, work_p, RoundingMode::None);
+        let z2 = half.mul_body(&half, work_p, RoundingMode::None);
         let mut fact = ExactNum::from_u8(1, work_p);
-        let mut zk = ExactComplex::one(work_p);
-        let mut sum = ExactComplex::zero(work_p);
+        let mut zk = ExactComplex::one_body(work_p);
+        let mut sum = ExactComplex::zero_body(work_p);
         let mut m: u32 = 1;
         loop {
-            fact = fact.mul(&ExactNum::from_u32(m, work_p), work_p, RoundingMode::None);
-            zk = zk.mul(&z2, work_p, RoundingMode::None);
+            fact = fact.mul_body(&ExactNum::from_u32(m, work_p), work_p, RoundingMode::None);
+            zk = zk.mul_body(&z2, work_p, RoundingMode::None);
             let h = harmonic(m as usize, work_p);
-            let den = fact.sqr(work_p, RoundingMode::None);
-            let mut term = ExactComplex::from_real(h.div(&den, work_p, RoundingMode::None), work_p)
-                .mul(&zk, work_p, RoundingMode::None);
+            let den = fact.sqr_body(work_p, RoundingMode::None);
+            let mut term =
+                ExactComplex::from_real_body(h.div_body(&den, work_p, RoundingMode::None), work_p)
+                    .mul_body(&zk, work_p, RoundingMode::None);
             if m.is_multiple_of(2) {
                 term = neg_c(term);
             }
-            sum = sum.add(&term, work_p, RoundingMode::None);
+            sum = sum.add_body(&term, work_p, RoundingMode::None);
             if term_negligible(&term, work_p) {
                 break;
             }
@@ -1575,103 +1684,110 @@ impl ExactComplex {
             };
             m = next;
         }
-        two_pi.mul(
-            &prefix
-                .mul(&j0, work_p, RoundingMode::None)
-                .add(&sum, work_p, RoundingMode::None),
+        two_pi.mul_body(
+            &prefix.mul_body(&j0, work_p, RoundingMode::None).add_body(
+                &sum,
+                work_p,
+                RoundingMode::None,
+            ),
             work_p,
             RoundingMode::None,
         )
     }
 
     fn bessel_y1_series(&self, work_p: usize, dest_p: usize, cc: &mut Consts) -> Self {
-        let nu1 = ExactComplex::one(work_p);
-        let two_pi = two_c(work_p).div(&pi_c(work_p, cc), work_p, RoundingMode::None);
-        let half = self.mul(&half_c(work_p), work_p, RoundingMode::None);
+        let nu1 = ExactComplex::one_body(work_p);
+        let two_pi = two_c(work_p).div_body(&pi_c(work_p, cc), work_p, RoundingMode::None);
+        let half = self.mul_body(&half_c(work_p), work_p, RoundingMode::None);
         let j1 = self.bessel_j_at(&nu1, work_p, dest_p, cc);
-        let g = ExactComplex::from_real(cc.euler_gamma(work_p, RoundingMode::None), work_p);
-        let prefix = g.add(
-            &half.ln(work_p, RoundingMode::None, cc),
+        let g =
+            ExactComplex::from_real_body(cc.euler_gamma_body(work_p, RoundingMode::None), work_p);
+        let prefix = g.add_body(
+            &half.ln_body(work_p, RoundingMode::None, cc),
             work_p,
             RoundingMode::None,
         );
-        let z2 = half.mul(&half, work_p, RoundingMode::None);
+        let z2 = half.mul_body(&half, work_p, RoundingMode::None);
         let mut kfact = ExactNum::from_u8(1, work_p);
         let mut kp1fact = ExactNum::from_u8(1, work_p);
-        let mut zk = ExactComplex::one(work_p);
-        let mut sum = ExactComplex::zero(work_p);
+        let mut zk = ExactComplex::one_body(work_p);
+        let mut sum = ExactComplex::zero_body(work_p);
         let mut k: u32 = 0;
         loop {
             let hk = harmonic(k as usize, work_p);
-            let rec = ExactNum::from_u8(1, work_p).div(
+            let rec = ExactNum::from_u8(1, work_p).div_body(
                 &ExactNum::from_u32(k.saturating_add(1), work_p),
                 work_p,
                 RoundingMode::None,
             );
-            let hkp1 = rec.add(&hk, work_p, RoundingMode::None);
-            let den = ExactNum::mul_ref(&kfact, &kp1fact, work_p, RoundingMode::None);
-            let mut term = ExactComplex::from_real(
-                hk.add(&hkp1, work_p, RoundingMode::None)
-                    .div(&den, work_p, RoundingMode::None),
+            let hkp1 = rec.add_body(&hk, work_p, RoundingMode::None);
+            let den = ExactNum::mul_ref_body(&kfact, &kp1fact, work_p, RoundingMode::None);
+            let mut term = ExactComplex::from_real_body(
+                hk.add_body(&hkp1, work_p, RoundingMode::None).div_body(
+                    &den,
+                    work_p,
+                    RoundingMode::None,
+                ),
                 work_p,
             )
-            .mul(&zk, work_p, RoundingMode::None);
+            .mul_body(&zk, work_p, RoundingMode::None);
             if k % 2 == 1 {
                 term = neg_c(term);
             }
-            sum = sum.add(&term, work_p, RoundingMode::None);
+            sum = sum.add_body(&term, work_p, RoundingMode::None);
             if k > 0 && term_negligible(&term, work_p) {
                 break;
             }
             let Some(kp) = k.checked_add(1) else {
                 return nan_pair(Error::PrecisionRetryExhausted);
             };
-            kfact = kfact.mul(&ExactNum::from_u32(kp, work_p), work_p, RoundingMode::None);
+            kfact = kfact.mul_body(&ExactNum::from_u32(kp, work_p), work_p, RoundingMode::None);
             let Some(kp1) = kp.checked_add(1) else {
                 return nan_pair(Error::PrecisionRetryExhausted);
             };
-            kp1fact = kp1fact.mul(&ExactNum::from_u32(kp1, work_p), work_p, RoundingMode::None);
-            zk = zk.mul(&z2, work_p, RoundingMode::None);
+            kp1fact =
+                kp1fact.mul_body(&ExactNum::from_u32(kp1, work_p), work_p, RoundingMode::None);
+            zk = zk.mul_body(&z2, work_p, RoundingMode::None);
             k = kp;
         }
-        let a = two_pi.mul(
-            &prefix.mul(&j1, work_p, RoundingMode::None),
+        let a = two_pi.mul_body(
+            &prefix.mul_body(&j1, work_p, RoundingMode::None),
             work_p,
             RoundingMode::None,
         );
-        let b = two_c(work_p).div(
-            &pi_c(work_p, cc).mul(self, work_p, RoundingMode::None),
+        let b = two_c(work_p).div_body(
+            &pi_c(work_p, cc).mul_body(self, work_p, RoundingMode::None),
             work_p,
             RoundingMode::None,
         );
         let c = self
-            .div(
-                &two_c(work_p).mul(&pi_c(work_p, cc), work_p, RoundingMode::None),
+            .div_body(
+                &two_c(work_p).mul_body(&pi_c(work_p, cc), work_p, RoundingMode::None),
                 work_p,
                 RoundingMode::None,
             )
-            .mul(&sum, work_p, RoundingMode::None);
-        a.sub(&b, work_p, RoundingMode::None)
-            .sub(&c, work_p, RoundingMode::None)
+            .mul_body(&sum, work_p, RoundingMode::None);
+        a.sub_body(&b, work_p, RoundingMode::None)
+            .sub_body(&c, work_p, RoundingMode::None)
     }
 
     fn hankel_chi_omega(&self, nu: &Self, p: usize, cc: &mut Consts) -> (Self, Self) {
-        let two_nu_1 = two_c(p).mul(nu, p, RoundingMode::None).add(
-            &ExactComplex::one(p),
+        let two_nu_1 = two_c(p).mul_body(nu, p, RoundingMode::None).add_body(
+            &ExactComplex::one_body(p),
             p,
             RoundingMode::None,
         );
         let chi = two_nu_1
-            .mul(&pi_c(p, cc), p, RoundingMode::None)
-            .div(&four_c(p), p, RoundingMode::None)
+            .mul_body(&pi_c(p, cc), p, RoundingMode::None)
+            .div_body(&four_c(p), p, RoundingMode::None)
             .neg()
-            .add(self, p, RoundingMode::None);
-        let two_over = two_c(p).div(
-            &pi_c(p, cc).mul(self, p, RoundingMode::None),
+            .add_body(self, p, RoundingMode::None);
+        let two_over = two_c(p).div_body(
+            &pi_c(p, cc).mul_body(self, p, RoundingMode::None),
             p,
             RoundingMode::None,
         );
-        let omega = two_over.sqrt(p, RoundingMode::None, cc);
+        let omega = two_over.sqrt_body(p, RoundingMode::None, cc);
         (chi, omega)
     }
 
@@ -1680,43 +1796,43 @@ impl ExactComplex {
     /// \(2^{4}\). For \(|\nu|^2\gtrsim|z|\) they grow from the first term; the loop used to
     /// stop at the first growing term and return that truncation as the value.
     fn hankel_pq(&self, nu: &Self, p: usize) -> Option<(Self, Self)> {
-        let two_nu = two_c(p).mul(nu, p, RoundingMode::None);
-        let mu = two_nu.mul(&two_nu, p, RoundingMode::None);
-        let eight_z = eight_c(p).mul(self, p, RoundingMode::None);
-        let mut prod = ExactComplex::one(p);
+        let two_nu = two_c(p).mul_body(nu, p, RoundingMode::None);
+        let mu = two_nu.mul_body(&two_nu, p, RoundingMode::None);
+        let eight_z = eight_c(p).mul_body(self, p, RoundingMode::None);
+        let mut prod = ExactComplex::one_body(p);
         let mut kf = ExactNum::from_u8(1, p);
-        let mut pz = ExactComplex::one(p);
-        let mut psum = ExactComplex::one(p);
-        let mut qsum = ExactComplex::zero(p);
+        let mut pz = ExactComplex::one_body(p);
+        let mut psum = ExactComplex::one_body(p);
+        let mut qsum = ExactComplex::zero_body(p);
         let mut prev_e = Exponent::MAX;
         let mut k: usize = 1;
         loop {
-            let odd = ExactComplex::from_real(ExactNum::from_u32((2 * k - 1) as u32, p), p);
-            let odd2 = odd.mul(&odd, p, RoundingMode::None);
-            prod = prod.mul(
-                &odd2.neg().add(&mu, p, RoundingMode::None),
+            let odd = ExactComplex::from_real_body(ExactNum::from_u32((2 * k - 1) as u32, p), p);
+            let odd2 = odd.mul_body(&odd, p, RoundingMode::None);
+            prod = prod.mul_body(
+                &odd2.neg().add_body(&mu, p, RoundingMode::None),
                 p,
                 RoundingMode::None,
             );
-            kf = kf.mul(&ExactNum::from_u32(k as u32, p), p, RoundingMode::None);
-            pz = pz.mul(&eight_z, p, RoundingMode::None);
-            let term = prod.div(
-                &ExactComplex::from_real(kf.clone(), p).mul(&pz, p, RoundingMode::None),
+            kf = kf.mul_body(&ExactNum::from_u32(k as u32, p), p, RoundingMode::None);
+            pz = pz.mul_body(&eight_z, p, RoundingMode::None);
+            let term = prod.div_body(
+                &ExactComplex::from_real_body(kf.clone(), p).mul_body(&pz, p, RoundingMode::None),
                 p,
                 RoundingMode::None,
             );
             // `sum + (-term)` is `sum - term`: the sign is applied by choosing sub or add.
             if k.is_multiple_of(2) {
                 psum = if (k / 2) % 2 == 1 {
-                    psum.sub(&term, p, RoundingMode::None)
+                    psum.sub_body(&term, p, RoundingMode::None)
                 } else {
-                    psum.add(&term, p, RoundingMode::None)
+                    psum.add_body(&term, p, RoundingMode::None)
                 };
             } else {
                 qsum = if ((k - 1) / 2) % 2 == 1 {
-                    qsum.sub(&term, p, RoundingMode::None)
+                    qsum.sub_body(&term, p, RoundingMode::None)
                 } else {
-                    qsum.add(&term, p, RoundingMode::None)
+                    qsum.add_body(&term, p, RoundingMode::None)
                 };
             }
             if term.is_nan() {
@@ -1727,7 +1843,7 @@ impl ExactComplex {
                 return Some((psum, qsum));
             }
             let e = term
-                .abs(64, RoundingMode::None)
+                .abs_body(64, RoundingMode::None)
                 .exponent()
                 .unwrap_or(Exponent::MIN);
             // Past the first peak, a rising term means Hankel is not in its
@@ -1744,13 +1860,13 @@ impl ExactComplex {
         let (chi, omega) = self.hankel_chi_omega(nu, p, cc);
         let (pp, qq) = self.hankel_pq(nu, p)?;
         let (sn, cs) = {
-            let s = chi.sin(p, RoundingMode::None, cc);
-            let c = chi.cos(p, RoundingMode::None, cc);
+            let s = chi.sin_body(p, RoundingMode::None, cc);
+            let c = chi.cos_body(p, RoundingMode::None, cc);
             (s, c)
         };
-        Some(omega.mul(
-            &pp.mul(&cs, p, RoundingMode::None).sub(
-                &qq.mul(&sn, p, RoundingMode::None),
+        Some(omega.mul_body(
+            &pp.mul_body(&cs, p, RoundingMode::None).sub_body(
+                &qq.mul_body(&sn, p, RoundingMode::None),
                 p,
                 RoundingMode::None,
             ),
@@ -1764,35 +1880,35 @@ impl ExactComplex {
     fn bessel_hankel_h(&self, nu: &Self, first: bool, p: usize, cc: &mut Consts) -> Option<Self> {
         let (chi, omega) = self.hankel_chi_omega(nu, p, cc);
         let (pp, qq) = self.hankel_pq(nu, p)?;
-        let i = ExactComplex::i(p);
-        let ichi = i.mul(&chi, p, RoundingMode::None);
-        let iq = i.mul(&qq, p, RoundingMode::None);
+        let i = ExactComplex::i_body(p);
+        let ichi = i.mul_body(&chi, p, RoundingMode::None);
+        let iq = i.mul_body(&qq, p, RoundingMode::None);
         let (e, pq) = if first {
             (
-                ichi.exp(p, RoundingMode::None, cc),
-                pp.add(&iq, p, RoundingMode::None),
+                ichi.exp_body(p, RoundingMode::None, cc),
+                pp.add_body(&iq, p, RoundingMode::None),
             )
         } else {
             (
-                neg_c(ichi).exp(p, RoundingMode::None, cc),
-                pp.sub(&iq, p, RoundingMode::None),
+                neg_c(ichi).exp_body(p, RoundingMode::None, cc),
+                pp.sub_body(&iq, p, RoundingMode::None),
             )
         };
         Some(
             omega
-                .mul(&e, p, RoundingMode::None)
-                .mul(&pq, p, RoundingMode::None),
+                .mul_body(&e, p, RoundingMode::None)
+                .mul_body(&pq, p, RoundingMode::None),
         )
     }
 
     fn bessel_hankel_y(&self, nu: &Self, p: usize, cc: &mut Consts) -> Option<Self> {
         let (chi, omega) = self.hankel_chi_omega(nu, p, cc);
         let (pp, qq) = self.hankel_pq(nu, p)?;
-        let s = chi.sin(p, RoundingMode::None, cc);
-        let c = chi.cos(p, RoundingMode::None, cc);
-        Some(omega.mul(
-            &pp.mul(&s, p, RoundingMode::None).add(
-                &qq.mul(&c, p, RoundingMode::None),
+        let s = chi.sin_body(p, RoundingMode::None, cc);
+        let c = chi.cos_body(p, RoundingMode::None, cc);
+        Some(omega.mul_body(
+            &pp.mul_body(&s, p, RoundingMode::None).add_body(
+                &qq.mul_body(&c, p, RoundingMode::None),
                 p,
                 RoundingMode::None,
             ),
@@ -2270,7 +2386,8 @@ mod tests {
     /// immediately: J_(-2)(0)=I_(-2)(0)=0, J_0(0)=I_0(0)=1, Y_n(0)=−∞,
     /// K_n(0)=+∞ (DLMF 10.4.1 / 10.27.3).
     #[test]
-    fn zf_bessel_integer_order_at_zero_dest_at_the_ceiling_returns_immediately() -> Result<(), String> {
+    fn zf_bessel_integer_order_at_zero_dest_at_the_ceiling_returns_immediately(
+    ) -> Result<(), String> {
         let p = crate::defs::MAX_PRECISION;
         let rm = RoundingMode::ToEven;
         let mut cc = Consts::new().must("Consts")?;
@@ -2578,24 +2695,24 @@ mod tests {
     #[test]
     fn zf_bessel_dest_above_the_ceiling_refused_fast() -> Result<(), String> {
         for p in [crate::defs::MAX_PRECISION + 1, (1usize << 32) - 1, 1usize << 32, usize::MAX] {
-        let rm = RoundingMode::ToEven;
-        let mut cc = Consts::new().must("Consts")?;
-        let z = ExactComplex::new(ExactNum::from_u8(2, 64).neg(), compact_signed_zero(false));
-        let nu0 = compact_real(0);
-        let t0 = std::time::Instant::now();
-        assert_refused_fast("J_0(-2)", z.bessel_j_nu(&nu0, p, rm, &mut cc), t0);
-        let t1 = std::time::Instant::now();
-        assert_refused_fast("Y_0(-2)", z.bessel_y(&nu0, p, rm, &mut cc), t1);
-        let t2 = std::time::Instant::now();
-        assert_refused_fast("I_0(-2)", z.bessel_i(&nu0, p, rm, &mut cc), t2);
-        let t3 = std::time::Instant::now();
-        assert_refused_fast("K_0(-2)", z.bessel_k(&nu0, p, rm, &mut cc), t3);
+            let rm = RoundingMode::ToEven;
+            let mut cc = Consts::new().must("Consts")?;
+            let z = ExactComplex::new(ExactNum::from_u8(2, 64).neg(), compact_signed_zero(false));
+            let nu0 = compact_real(0);
+            let t0 = std::time::Instant::now();
+            assert_refused_fast("J_0(-2)", z.bessel_j_nu(&nu0, p, rm, &mut cc), t0);
+            let t1 = std::time::Instant::now();
+            assert_refused_fast("Y_0(-2)", z.bessel_y(&nu0, p, rm, &mut cc), t1);
+            let t2 = std::time::Instant::now();
+            assert_refused_fast("I_0(-2)", z.bessel_i(&nu0, p, rm, &mut cc), t2);
+            let t3 = std::time::Instant::now();
+            assert_refused_fast("K_0(-2)", z.bessel_k(&nu0, p, rm, &mut cc), t3);
 
-        // Negative-integer J reflection (ldexp at dest+64) must also fail fast.
-        let z1 = ExactComplex::from_real(ExactNum::from_u8(1, 64), 64);
-        let nm2 = compact_real(-2);
-        let t4 = std::time::Instant::now();
-        assert_refused_fast("J_(-2)(1)", z1.bessel_j_nu(&nm2, p, rm, &mut cc), t4);
+            // Negative-integer J reflection (ldexp at dest+64) must also fail fast.
+            let z1 = ExactComplex::from_real(ExactNum::from_u8(1, 64), 64);
+            let nm2 = compact_real(-2);
+            let t4 = std::time::Instant::now();
+            assert_refused_fast("J_(-2)(1)", z1.bessel_j_nu(&nm2, p, rm, &mut cc), t4);
         }
         Ok(())
     }

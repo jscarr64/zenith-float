@@ -71,7 +71,9 @@ fn const_c_step_count_exceeds(remain: &ExactNum, h: &ExactNum, wrk: usize) -> bo
     if !finite(remain) || !finite(h) || h.is_zero() || h.is_negative() || remain.is_zero() {
         return false;
     }
-    let n = remain.abs_ref().div(&h.abs_ref(), wrk, RoundingMode::None);
+    let n = remain
+        .abs_ref()
+        .div_body(&h.abs_ref(), wrk, RoundingMode::None);
     if !finite(&n) {
         return true;
     }
@@ -93,13 +95,22 @@ fn finite(x: &ExactNum) -> bool {
 }
 
 fn frac(n: i64, d: i64, p: usize, rm: RoundingMode) -> ExactNum {
-    ExactNum::from_i64(n, p).div(&ExactNum::from_i64(d, p), p, rm)
+    ExactNum::from_i64(n, p).div_body(&ExactNum::from_i64(d, p), p, rm)
 }
 
 /// Minimum representable step `2^{-p}` at precision `p`.
 pub fn ode_min_step(p: usize, rm: RoundingMode) -> ExactNum {
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    ode_min_step_body(p, rm)
+}
+
+/// Body of [`ode_min_step`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn ode_min_step_body(p: usize, rm: RoundingMode) -> ExactNum {
     let exp = i64::try_from(p).ok().map(|n| -n).unwrap_or(i64::MIN / 4);
-    ExactNum::from_u8(1, p).ldexp(exp, p, rm)
+    ExactNum::from_u8(1, p).ldexp_body(exp, p, rm)
 }
 
 /// Why an ODE call stopped.
@@ -156,7 +167,7 @@ pub struct OdeTol<'a> {
 
 fn to_row(p: usize, rm: RoundingMode, vals: &[ExactNum]) -> Option<ExactNumArray> {
     let rounded: Vec<ExactNum> = vals.iter().map(|x| x.rounded_to(p, rm)).collect();
-    ExactNumArray::from_shape(p, 1, rounded.len(), &rounded)
+    ExactNumArray::from_shape_body(p, 1, rounded.len(), &rounded)
 }
 
 fn push_pair(ts: &mut Vec<ExactNum>, ys: &mut Vec<ExactNum>, t: ExactNum, y: ExactNum) {
@@ -169,6 +180,25 @@ fn push_pair(ts: &mut Vec<ExactNum>, ys: &mut Vec<ExactNum>, t: ExactNum, y: Exa
 /// Returns row arrays `(t, y)` of length `n_steps+1`. `None` if `n_steps` is 0,
 /// `t1 ≤ t0`, or a value is non-finite. A huge `n_steps` may fail to allocate.
 pub fn rk4<F>(
+    f: F,
+    arg1: OdeSpan<'_>,
+    n_steps: usize,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<(ExactNumArray, ExactNumArray)>
+where
+    F: FnMut(&ExactNum, &ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
+{
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    rk4_body(f, arg1, n_steps, p, rm, cc)
+}
+
+/// Body of [`rk4`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn rk4_body<F>(
     mut f: F,
     OdeSpan { t0, y0, t1 }: OdeSpan<'_>,
     n_steps: usize,
@@ -187,10 +217,14 @@ where
     }
     let wrk = work_p(p);
     let n_f = ExactNum::from_u64(n_steps as u64, wrk);
-    let h = ExactNum::sub_ref(t1, t0, wrk, RoundingMode::None).div(&n_f, wrk, RoundingMode::None);
+    let h = ExactNum::sub_ref_body(t1, t0, wrk, RoundingMode::None).div_body(
+        &n_f,
+        wrk,
+        RoundingMode::None,
+    );
     let two = ExactNum::from_u8(2, wrk);
     let six = ExactNum::from_u8(6, wrk);
-    let half_h = ExactNum::div_ref(&h, &two, wrk, RoundingMode::None);
+    let half_h = ExactNum::div_ref_body(&h, &two, wrk, RoundingMode::None);
     let mut t = t0.rounded_to(wrk, RoundingMode::None);
     let mut y = y0.rounded_to(wrk, RoundingMode::None);
     let mut ts = Vec::with_capacity(n_steps + 1);
@@ -199,40 +233,43 @@ where
     ys.push(y.clone());
     for k in 0..n_steps {
         let k1 = f(&t, &y, wrk, RoundingMode::None, cc);
-        let y2 = ExactNum::mul_ref(&half_h, &k1, wrk, RoundingMode::None).add(
+        let y2 = ExactNum::mul_ref_body(&half_h, &k1, wrk, RoundingMode::None).add_body(
             &y,
             wrk,
             RoundingMode::None,
         );
-        let t2 = ExactNum::add_ref(&t, &half_h, wrk, RoundingMode::None);
+        let t2 = ExactNum::add_ref_body(&t, &half_h, wrk, RoundingMode::None);
         let k2 = f(&t2, &y2, wrk, RoundingMode::None, cc);
-        let y3 = ExactNum::mul_ref(&half_h, &k2, wrk, RoundingMode::None).add(
+        let y3 = ExactNum::mul_ref_body(&half_h, &k2, wrk, RoundingMode::None).add_body(
             &y,
             wrk,
             RoundingMode::None,
         );
         let k3 = f(&t2, &y3, wrk, RoundingMode::None, cc);
-        let y4 =
-            ExactNum::mul_ref(&h, &k3, wrk, RoundingMode::None).add(&y, wrk, RoundingMode::None);
-        let t4 = t.add(&h, wrk, RoundingMode::None);
+        let y4 = ExactNum::mul_ref_body(&h, &k3, wrk, RoundingMode::None).add_body(
+            &y,
+            wrk,
+            RoundingMode::None,
+        );
+        let t4 = t.add_body(&h, wrk, RoundingMode::None);
         let k4 = f(&t4, &y4, wrk, RoundingMode::None, cc);
         if !finite(&k1) || !finite(&k2) || !finite(&k3) || !finite(&k4) {
             return None;
         }
         let sum = k1
-            .add(
-                &ExactNum::from_u8(2, wrk).mul(&k2, wrk, RoundingMode::None),
+            .add_body(
+                &ExactNum::from_u8(2, wrk).mul_body(&k2, wrk, RoundingMode::None),
                 wrk,
                 RoundingMode::None,
             )
-            .add(
-                &ExactNum::from_u8(2, wrk).mul(&k3, wrk, RoundingMode::None),
+            .add_body(
+                &ExactNum::from_u8(2, wrk).mul_body(&k3, wrk, RoundingMode::None),
                 wrk,
                 RoundingMode::None,
             )
-            .add(&k4, wrk, RoundingMode::None);
-        y = y.add(
-            &ExactNum::div_ref(&h, &six, wrk, RoundingMode::None).mul(
+            .add_body(&k4, wrk, RoundingMode::None);
+        y = y.add_body(
+            &ExactNum::div_ref_body(&h, &six, wrk, RoundingMode::None).mul_body(
                 &sum,
                 wrk,
                 RoundingMode::None,
@@ -241,8 +278,8 @@ where
             RoundingMode::None,
         );
         t = ExactNum::from_u64((k + 1) as u64, wrk)
-            .mul(&h, wrk, RoundingMode::None)
-            .add(t0, wrk, RoundingMode::None);
+            .mul_body(&h, wrk, RoundingMode::None)
+            .add_body(t0, wrk, RoundingMode::None);
         if !finite(&t) || !finite(&y) {
             return None;
         }
@@ -256,6 +293,26 @@ where
 ///
 /// Returns row arrays `(t, y)` of length `n_steps+1`. Same rejection as [`rk4`].
 pub fn euler<F>(
+    f: F,
+    t0: &ExactNum,
+    y0: &ExactNum,
+    t1: &ExactNum,
+    n_steps: usize,
+    p: usize,
+    rm: RoundingMode,
+) -> Option<(ExactNumArray, ExactNumArray)>
+where
+    F: FnMut(&ExactNum, &ExactNum, usize, RoundingMode) -> ExactNum,
+{
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    euler_body(f, t0, y0, t1, n_steps, p, rm)
+}
+
+/// Body of [`euler`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn euler_body<F>(
     mut f: F,
     t0: &ExactNum,
     y0: &ExactNum,
@@ -275,7 +332,11 @@ where
     }
     let wrk = work_p(p);
     let n_f = ExactNum::from_u64(n_steps as u64, wrk);
-    let h = ExactNum::sub_ref(t1, t0, wrk, RoundingMode::None).div(&n_f, wrk, RoundingMode::None);
+    let h = ExactNum::sub_ref_body(t1, t0, wrk, RoundingMode::None).div_body(
+        &n_f,
+        wrk,
+        RoundingMode::None,
+    );
     let mut t = t0.rounded_to(wrk, RoundingMode::None);
     let mut y = y0.rounded_to(wrk, RoundingMode::None);
     let mut ts = Vec::with_capacity(n_steps + 1);
@@ -287,14 +348,14 @@ where
         if !finite(&yp) {
             return None;
         }
-        y = y.add(
-            &yp.mul(&h, wrk, RoundingMode::None),
+        y = y.add_body(
+            &yp.mul_body(&h, wrk, RoundingMode::None),
             wrk,
             RoundingMode::None,
         );
         t = ExactNum::from_u64((k + 1) as u64, wrk)
-            .mul(&h, wrk, RoundingMode::None)
-            .add(t0, wrk, RoundingMode::None);
+            .mul_body(&h, wrk, RoundingMode::None)
+            .add_body(t0, wrk, RoundingMode::None);
         if !finite(&t) || !finite(&y) {
             return None;
         }
@@ -382,7 +443,9 @@ fn axpy(
     p: usize,
     rm: RoundingMode,
 ) -> ExactNum {
-    ExactNum::mul_ref(h, a, p, rm).mul(k, p, rm).add(y, p, rm)
+    ExactNum::mul_ref_body(h, a, p, rm)
+        .mul_body(k, p, rm)
+        .add_body(y, p, rm)
 }
 
 fn dp45_step<F>(
@@ -398,15 +461,15 @@ where
     F: FnMut(&ExactNum, &ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
 {
     let k1 = f(t, y, p, rm, cc);
-    let t2 = ExactNum::mul_ref(h, &tab.c2, p, rm).add(t, p, rm);
+    let t2 = ExactNum::mul_ref_body(h, &tab.c2, p, rm).add_body(t, p, rm);
     let y2 = axpy(y, h, &tab.a21, &k1, p, rm);
     let k2 = f(&t2, &y2, p, rm, cc);
 
-    let t3 = ExactNum::mul_ref(h, &tab.c3, p, rm).add(t, p, rm);
+    let t3 = ExactNum::mul_ref_body(h, &tab.c3, p, rm).add_body(t, p, rm);
     let y3 = axpy(&axpy(y, h, &tab.a31, &k1, p, rm), h, &tab.a32, &k2, p, rm);
     let k3 = f(&t3, &y3, p, rm, cc);
 
-    let t4 = ExactNum::mul_ref(h, &tab.c4, p, rm).add(t, p, rm);
+    let t4 = ExactNum::mul_ref_body(h, &tab.c4, p, rm).add_body(t, p, rm);
     let y4s = axpy(
         &axpy(&axpy(y, h, &tab.a41, &k1, p, rm), h, &tab.a42, &k2, p, rm),
         h,
@@ -417,7 +480,7 @@ where
     );
     let k4 = f(&t4, &y4s, p, rm, cc);
 
-    let t5 = ExactNum::mul_ref(h, &tab.c5, p, rm).add(t, p, rm);
+    let t5 = ExactNum::mul_ref_body(h, &tab.c5, p, rm).add_body(t, p, rm);
     let y5s = axpy(
         &axpy(
             &axpy(&axpy(y, h, &tab.a51, &k1, p, rm), h, &tab.a52, &k2, p, rm),
@@ -435,7 +498,7 @@ where
     );
     let k5 = f(&t5, &y5s, p, rm, cc);
 
-    let t6 = ExactNum::add_ref(t, h, p, rm);
+    let t6 = ExactNum::add_ref_body(t, h, p, rm);
     let y6 = axpy(
         &axpy(
             &axpy(
@@ -535,7 +598,11 @@ fn step_scale(
     } else {
         big
     };
-    ExactNum::mul_ref(rtol, ymax, wrk, RoundingMode::None).add(atol, wrk, RoundingMode::None)
+    ExactNum::mul_ref_body(rtol, ymax, wrk, RoundingMode::None).add_body(
+        atol,
+        wrk,
+        RoundingMode::None,
+    )
 }
 
 fn step_ok(err: &ExactNum, scale: &ExactNum) -> bool {
@@ -550,8 +617,8 @@ fn wrk_supports_tol(atol: &ExactNum, rtol: &ExactNum, y: &ExactNum, wrk: usize) 
     if scale.is_zero() || !finite(&scale) {
         return false;
     }
-    let floor = ode_min_step(wrk, RoundingMode::None);
-    let padded = floor.ldexp(8, wrk, RoundingMode::None);
+    let floor = ode_min_step_body(wrk, RoundingMode::None);
+    let padded = floor.ldexp_body(8, wrk, RoundingMode::None);
     matches!(padded.compare(&scale), Some(c) if c < 0)
 }
 
@@ -642,25 +709,25 @@ where
     F: FnMut(&ExactNum, &ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
 {
     let tab = Dp45::new(wrk, RoundingMode::None);
-    let hmin = ode_min_step(wrk, RoundingMode::None);
+    let hmin = ode_min_step_body(wrk, RoundingMode::None);
     let fac = frac(ODE_FAC_NUM, ODE_FAC_DEN, wrk, RoundingMode::None);
     let grow = ExactNum::from_i64(ODE_H_GROW, wrk);
     let shrink = frac(1, ODE_H_SHRINK_DEN, wrk, RoundingMode::None);
     let mut t = t0.rounded_to(wrk, RoundingMode::None);
     let mut y = y0.rounded_to(wrk, RoundingMode::None);
-    let span = ExactNum::sub_ref(t1, t0, wrk, RoundingMode::None);
-    let mut h = span.ldexp_ref(-4, wrk, RoundingMode::None);
+    let span = ExactNum::sub_ref_body(t1, t0, wrk, RoundingMode::None);
+    let mut h = span.ldexp_ref_body(-4, wrk, RoundingMode::None);
     let mut ts = Vec::new();
     let mut ys = Vec::new();
     let mut stable_n: u32 = 0;
     let mut stable_h0: Option<ExactNum> = None;
     push_pair(&mut ts, &mut ys, t.clone(), y.clone());
     while t.compare(t1) == Some(-1) {
-        let remain = ExactNum::sub_ref(t1, &t, wrk, RoundingMode::None);
+        let remain = ExactNum::sub_ref_body(t1, &t, wrk, RoundingMode::None);
         if h.compare(&remain) == Some(1) {
             h = remain.clone();
         }
-        let t_try = ExactNum::add_ref(&t, &h, wrk, RoundingMode::None);
+        let t_try = ExactNum::add_ref_body(&t, &h, wrk, RoundingMode::None);
         let no_progress = t_try.compare(&t) == Some(0)
             || h.is_zero()
             || h.is_negative()
@@ -671,7 +738,7 @@ where
             if !finite(&yp) {
                 return Err(OdeError::InvalidArgument);
             }
-            let leftover = remain.abs().mul(&yp.abs(), wrk, RoundingMode::None);
+            let leftover = remain.abs().mul_body(&yp.abs(), wrk, RoundingMode::None);
             let scale = step_scale(atol, rtol, &y, &y, wrk);
             if leftover.is_zero()
                 || leftover.compare(&scale) == Some(-1)
@@ -685,11 +752,11 @@ where
         }
         let (y5, y4) = dp45_step(&tab, &mut f, &t, &y, &h, (wrk, RoundingMode::None), cc)
             .ok_or(OdeError::InvalidArgument)?;
-        let err = ExactNum::sub_ref(&y5, &y4, wrk, RoundingMode::None).abs();
+        let err = ExactNum::sub_ref_body(&y5, &y4, wrk, RoundingMode::None).abs();
         let scale = step_scale(atol, rtol, &y, &y5, wrk);
         let ok = step_ok(&err, &scale);
         if ok {
-            t = t.add(&h, wrk, RoundingMode::None);
+            t = t.add_body(&h, wrk, RoundingMode::None);
             y = y5;
             if t.compare(t1) == Some(1) {
                 t = t1.clone();
@@ -700,8 +767,8 @@ where
             push_pair(&mut ts, &mut ys, t.clone(), y.clone());
         } else {
             // Error stuck at the rounding floor cannot be driven down at this wrk.
-            let floor = ode_min_step(wrk, RoundingMode::None).mul(
-                &ExactNum::from_u8(1, wrk).add(&y.abs_ref(), wrk, RoundingMode::None),
+            let floor = ode_min_step_body(wrk, RoundingMode::None).mul_body(
+                &ExactNum::from_u8(1, wrk).add_body(&y.abs_ref(), wrk, RoundingMode::None),
                 wrk,
                 RoundingMode::None,
             );
@@ -716,10 +783,12 @@ where
         let ratio: &ExactNum = if err.is_zero() {
             &grow
         } else {
-            let q = scale
-                .div(&err, wrk, RoundingMode::None)
-                .nth_root(5, wrk, RoundingMode::None);
-            raw = q.mul(&fac, wrk, RoundingMode::None);
+            let q = scale.div_body(&err, wrk, RoundingMode::None).nth_root_body(
+                5,
+                wrk,
+                RoundingMode::None,
+            );
+            raw = q.mul_body(&fac, wrk, RoundingMode::None);
             if raw.compare(&grow) == Some(1) {
                 &grow
             } else if raw.compare(&shrink) == Some(-1) {
@@ -728,7 +797,7 @@ where
                 &raw
             }
         };
-        let h_next = ExactNum::mul_ref(&h, ratio, wrk, RoundingMode::None);
+        let h_next = ExactNum::mul_ref_body(&h, ratio, wrk, RoundingMode::None);
         let h_used = core::mem::replace(&mut h, h_next);
         if !ok && !finite(&h) {
             return Err(OdeError::InvalidArgument);
@@ -746,13 +815,13 @@ where
                 let grew = match stable_h0.as_ref() {
                     Some(h0) => {
                         let mark =
-                            h0.ldexp_ref(ODE_DP_STABILITY_GROW_BITS, wrk, RoundingMode::None);
+                            h0.ldexp_ref_body(ODE_DP_STABILITY_GROW_BITS, wrk, RoundingMode::None);
                         matches!(h_used.compare(&mark), Some(c) if c >= 0)
                     }
                     None => true,
                 };
                 if !grew {
-                    let rem = ExactNum::sub_ref(t1, &t, wrk, RoundingMode::None);
+                    let rem = ExactNum::sub_ref_body(t1, &t, wrk, RoundingMode::None);
                     if const_c_step_count_exceeds(&rem, &h, wrk) {
                         return Err(OdeError::ToleranceUnreachable);
                     }
@@ -785,25 +854,25 @@ where
         return Err(OdeError::InvalidArgument);
     }
     let rm = RoundingMode::None;
-    let h = ExactNum::div_ref(span, &ExactNum::from_u64(n, wrk), wrk, rm);
+    let h = ExactNum::div_ref_body(span, &ExactNum::from_u64(n, wrk), wrk, rm);
     if !finite(&h) || h.is_zero() {
         return Err(OdeError::InvalidArgument);
     }
-    let two_h = h.ldexp_ref(1, wrk, rm);
+    let two_h = h.ldexp_ref_body(1, wrk, rm);
     let yp = f(t, y, wrk, rm, cc);
     if !finite(&yp) {
         return Err(OdeError::InvalidArgument);
     }
     // z_{m-1}; `None` while it is the start value y (read in place).
     let mut z_prev_slot: Option<ExactNum> = None;
-    let mut z = ExactNum::add_ref(y, &ExactNum::mul_ref(&h, &yp, wrk, rm), wrk, rm);
+    let mut z = ExactNum::add_ref_body(y, &ExactNum::mul_ref_body(&h, &yp, wrk, rm), wrk, rm);
     if !finite(&z) {
         return Err(OdeError::InvalidArgument);
     }
     for i in 1..n {
-        let ti = ExactNum::add_ref(
+        let ti = ExactNum::add_ref_body(
             t,
-            &ExactNum::mul_ref(&h, &ExactNum::from_u64(i, wrk), wrk, rm),
+            &ExactNum::mul_ref_body(&h, &ExactNum::from_u64(i, wrk), wrk, rm),
             wrk,
             rm,
         );
@@ -812,25 +881,30 @@ where
             return Err(OdeError::InvalidArgument);
         }
         let z_prev = z_prev_slot.as_ref().unwrap_or(y);
-        let z_next = ExactNum::add_ref(z_prev, &ExactNum::mul_ref(&two_h, &fi, wrk, rm), wrk, rm);
+        let z_next = ExactNum::add_ref_body(
+            z_prev,
+            &ExactNum::mul_ref_body(&two_h, &fi, wrk, rm),
+            wrk,
+            rm,
+        );
         if !finite(&z_next) {
             return Err(OdeError::InvalidArgument);
         }
         z_prev_slot = Some(core::mem::replace(&mut z, z_next));
     }
-    let t_end = ExactNum::add_ref(t, span, wrk, rm);
+    let t_end = ExactNum::add_ref_body(t, span, wrk, rm);
     let f_end = f(&t_end, &z, wrk, rm, cc);
     if !finite(&f_end) {
         return Err(OdeError::InvalidArgument);
     }
     // (z_prev + z + h f(t+H, z)) / 2
     let z_prev = z_prev_slot.as_ref().unwrap_or(y);
-    let sum = ExactNum::add_ref(z_prev, &z, wrk, rm).add(
-        &ExactNum::mul_ref(&h, &f_end, wrk, rm),
+    let sum = ExactNum::add_ref_body(z_prev, &z, wrk, rm).add_body(
+        &ExactNum::mul_ref_body(&h, &f_end, wrk, rm),
         wrk,
         rm,
     );
-    Ok(sum.ldexp(-1, wrk, rm))
+    Ok(sum.ldexp_body(-1, wrk, rm))
 }
 
 /// One Bulirsch–Stoer attempt over `H`: modified midpoint with
@@ -861,21 +935,24 @@ where
             let n_k = 2 * (k as u64 + 1);
             let n_kj = 2 * ((k - j) as u64 + 1);
             // den = (n_k / n_{k-j})² - 1
-            let ratio = ExactNum::div_ref(
+            let ratio = ExactNum::div_ref_body(
                 &ExactNum::from_u64(n_k, wrk),
                 &ExactNum::from_u64(n_kj, wrk),
                 wrk,
                 rm,
             );
-            let den =
-                ExactNum::mul_ref(&ratio, &ratio, wrk, rm).sub(&ExactNum::from_u8(1, wrk), wrk, rm);
+            let den = ExactNum::mul_ref_body(&ratio, &ratio, wrk, rm).sub_body(
+                &ExactNum::from_u8(1, wrk),
+                wrk,
+                rm,
+            );
             if den.is_zero() || !finite(&den) {
                 return Err(OdeError::InvalidArgument);
             }
-            let diff = ExactNum::sub_ref(&cur[j - 1], &row[j - 1], wrk, rm);
-            let nxt = ExactNum::add_ref(
+            let diff = ExactNum::sub_ref_body(&cur[j - 1], &row[j - 1], wrk, rm);
+            let nxt = ExactNum::add_ref_body(
                 &cur[j - 1],
-                &ExactNum::div_ref(&diff, &den, wrk, rm),
+                &ExactNum::div_ref_body(&diff, &den, wrk, rm),
                 wrk,
                 rm,
             );
@@ -885,7 +962,7 @@ where
             cur.push(nxt);
         }
         if k >= 1 {
-            let err = ExactNum::sub_ref(&cur[k], &cur[k - 1], wrk, rm).abs();
+            let err = ExactNum::sub_ref_body(&cur[k], &cur[k - 1], wrk, rm).abs();
             let scale = step_scale(atol, rtol, y, &cur[k], wrk);
             if step_ok(&err, &scale) {
                 // cur[k] is the last entry: move it out as the result.
@@ -895,8 +972,8 @@ where
             // not meet the tolerance: shrink it rather than filling the
             // remaining rows.
             if k >= 3 {
-                let err_prev = ExactNum::sub_ref(&cur[k - 1], &cur[k - 2], wrk, rm).abs();
-                let err_prev2 = ExactNum::sub_ref(&row[k - 2], &row[k - 3], wrk, rm).abs();
+                let err_prev = ExactNum::sub_ref_body(&cur[k - 1], &cur[k - 2], wrk, rm).abs();
+                let err_prev2 = ExactNum::sub_ref_body(&row[k - 2], &row[k - 3], wrk, rm).abs();
                 if err.compare(&err_prev) != Some(-1) && err_prev.compare(&err_prev2) != Some(-1) {
                     return Ok(None);
                 }
@@ -921,15 +998,15 @@ where
     F: FnMut(&ExactNum, &ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
 {
     let rm = RoundingMode::None;
-    let hmin = ode_min_step(wrk, rm);
+    let hmin = ode_min_step_body(wrk, rm);
     let mut t = t0.rounded_to(wrk, rm);
     let mut y = y0.rounded_to(wrk, rm);
-    let mut h = ExactNum::sub_ref(t1, t0, wrk, rm);
+    let mut h = ExactNum::sub_ref_body(t1, t0, wrk, rm);
     let mut ts = Vec::new();
     let mut ys = Vec::new();
     push_pair(&mut ts, &mut ys, t.clone(), y.clone());
     while t.compare(t1) == Some(-1) {
-        let remain = ExactNum::sub_ref(t1, &t, wrk, rm);
+        let remain = ExactNum::sub_ref_body(t1, &t, wrk, rm);
         if h.compare(&remain) == Some(1) {
             h = remain;
         }
@@ -938,7 +1015,7 @@ where
         }
         match bs_try_step(f, &t, &y, &h, [atol, rtol], wrk, cc)? {
             Some(yn) => {
-                t = ExactNum::add_ref(&t, &h, wrk, rm);
+                t = ExactNum::add_ref_body(&t, &h, wrk, rm);
                 if t.compare(t1) == Some(1) {
                     t = t1.clone();
                 }
@@ -948,10 +1025,10 @@ where
                 y = yn;
                 push_pair(&mut ts, &mut ys, t.clone(), y.clone());
                 // Grow cautiously after an accepted step.
-                h = h.ldexp(1, wrk, rm);
+                h = h.ldexp_body(1, wrk, rm);
             }
             None => {
-                h = h.ldexp(-1, wrk, rm);
+                h = h.ldexp_body(-1, wrk, rm);
             }
         }
     }
@@ -1001,6 +1078,25 @@ where
 /// `h ≲ 2^{-102}` on `[0, 1]`) reaches equilibrium with
 /// `N ≈ 2^{102}` and switches.
 pub fn rk45_adaptive<F>(
+    f: F,
+    arg1: OdeSpan<'_>,
+    arg2: OdeTol<'_>,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Result<(ExactNumArray, ExactNumArray), OdeError>
+where
+    F: FnMut(&ExactNum, &ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
+{
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    rk45_adaptive_body(f, arg1, arg2, p, rm, cc)
+}
+
+/// Body of [`rk45_adaptive`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn rk45_adaptive_body<F>(
     mut f: F,
     OdeSpan { t0, y0, t1 }: OdeSpan<'_>,
     OdeTol { atol, rtol }: OdeTol<'_>,

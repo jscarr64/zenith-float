@@ -156,7 +156,7 @@ struct WynnValue {
 /// margin taken off the top. The working widths above it (a few words wider) are checked where they
 /// are allocated (`MemoryAllocation` / `None`), not refused here.
 fn gk_prec_ok(p: usize) -> bool {
-    (GK_MIN_PREC..=crate::defs::MAX_PRECISION).contains(&p)
+    (GK_MIN_PREC..=crate::defs::MAX_INTERNAL_WORKING_WIDTH).contains(&p)
 }
 
 fn work_p(p: usize) -> usize {
@@ -172,15 +172,15 @@ fn result_ulp(x: &ExactNum, p: usize) -> ExactNum {
     let width = p.max(GK_MIN_PREC);
     let e = x.exponent().unwrap_or(0);
     let shift = e.saturating_sub(p as Exponent);
-    ExactNum::from_u8(1, width).ldexp(shift, width, RoundingMode::Up)
+    ExactNum::from_u8(1, width).ldexp_body(shift, width, RoundingMode::Up)
 }
 
 /// `|raw|` plus one destination ulp, rounded away from zero.
 fn err_estimate(raw: ExactNum, result: &ExactNum, p: usize, wrk: usize) -> ExactNum {
     let ulp = result_ulp(result, p);
     let mut gap = raw.abs();
-    let _ = gap.set_precision(wrk, RoundingMode::Up);
-    let sum = gap.add(&ulp, wrk, RoundingMode::Up);
+    let _ = gap.set_precision_body(wrk, RoundingMode::Up);
+    let sum = gap.add_body(&ulp, wrk, RoundingMode::Up);
     round_out(sum, p, RoundingMode::Up)
 }
 
@@ -204,7 +204,7 @@ fn finite(x: &ExactNum) -> bool {
 
 fn tiny(p: usize, extra: Exponent) -> ExactNum {
     let e = (p as Exponent).saturating_sub(extra).saturating_neg();
-    ExactNum::from_u8(1, p).ldexp(e, p, RoundingMode::ToEven)
+    ExactNum::from_u8(1, p).ldexp_body(e, p, RoundingMode::ToEven)
 }
 
 fn leq(x: &ExactNum, limit: &ExactNum) -> bool {
@@ -212,7 +212,7 @@ fn leq(x: &ExactNum, limit: &ExactNum) -> bool {
 }
 
 fn round_out(mut x: ExactNum, p: usize, rm: RoundingMode) -> ExactNum {
-    let _ = x.set_precision(p, rm);
+    let _ = x.set_precision_body(p, rm);
     x
 }
 
@@ -231,9 +231,11 @@ fn legendre_beta_sq(count: usize, p: usize) -> Option<Vec<ExactNum>> {
     let mut b = Vec::with_capacity(count);
     for j in 1..=count {
         let jf = ExactNum::from_u32(j as u32, p);
-        let js = ExactNum::from_u32(j as u32, p).mul(&jf, p, rm);
-        let den = ExactNum::from_u8(4, p).mul(&js, p, rm).sub(&one, p, rm);
-        let beta = js.div(&den, p, rm);
+        let js = ExactNum::from_u32(j as u32, p).mul_body(&jf, p, rm);
+        let den = ExactNum::from_u8(4, p)
+            .mul_body(&js, p, rm)
+            .sub_body(&one, p, rm);
+        let beta = js.div_body(&den, p, rm);
         if !finite(&beta) || !beta.is_positive() {
             return None;
         }
@@ -251,26 +253,26 @@ fn legendre_beta_sq(count: usize, p: usize) -> Option<Vec<ExactNum>> {
 fn laurie_legendre_beta(n: usize, p: usize) -> Option<Vec<ExactNum>> {
     let known = (3 * n).div_ceil(2);
     let mut b = legendre_beta_sq(known, p)?;
-    b.resize(2 * n, ExactNum::new(p));
+    b.resize(2 * n, ExactNum::new_body(p));
     let slen = n / 2 + 2;
-    let mut s = vec![ExactNum::new(p); slen];
-    let mut t = vec![ExactNum::new(p); slen];
+    let mut s = vec![ExactNum::new_body(p); slen];
+    let mut t = vec![ExactNum::new_body(p); slen];
     let rm = RoundingMode::None;
     t[1] = b[n].clone();
 
     for m in 0..n.saturating_sub(1) {
-        let mut u = ExactNum::new(p);
+        let mut u = ExactNum::new_body(p);
         let k_hi = m.div_ceil(2);
         for k in (0..=k_hi).rev() {
-            let mut term = ExactNum::mul_ref(&b[k + n], &s[k], p, rm);
+            let mut term = ExactNum::mul_ref_body(&b[k + n], &s[k], p, rm);
             if m > k {
-                let bl = ExactNum::mul_ref(&b[m - k - 1], &s[k + 1], p, rm);
-                term = term.sub(&bl, p, rm);
+                let bl = ExactNum::mul_ref_body(&b[m - k - 1], &s[k + 1], p, rm);
+                term = term.sub_body(&bl, p, rm);
             }
             if !finite(&term) {
                 return None;
             }
-            u = u.add(&term, p, rm);
+            u = u.add_body(&term, p, rm);
             s[k + 1] = u.clone();
         }
         core::mem::swap(&mut s, &mut t);
@@ -282,7 +284,7 @@ fn laurie_legendre_beta(n: usize, p: usize) -> Option<Vec<ExactNum>> {
 
     let m_stop = 2 * n - 2;
     for m in (n - 1)..m_stop {
-        let mut u = ExactNum::new(p);
+        let mut u = ExactNum::new_body(p);
         let k0 = m + 1 - n;
         let k1 = (m - 1) / 2;
         if k0 <= k1 {
@@ -290,13 +292,13 @@ fn laurie_legendre_beta(n: usize, p: usize) -> Option<Vec<ExactNum>> {
                 let j = n as i32 - (m as i32 - k as i32) - 1;
                 let sj = s_at(&s, j + 1)?;
                 let sj1 = s_at(&s, j + 2)?;
-                let bk = ExactNum::mul_ref(sj, &b[k + n], p, rm);
-                let bl = ExactNum::mul_ref(sj1, &b[m - k - 1], p, rm);
-                let piece = bk.sub(&bl, p, rm);
+                let bk = ExactNum::mul_ref_body(sj, &b[k + n], p, rm);
+                let bl = ExactNum::mul_ref_body(sj1, &b[m - k - 1], p, rm);
+                let piece = bk.sub_body(&bl, p, rm);
                 if !finite(&piece) {
                     return None;
                 }
-                u = u.sub(&piece, p, rm);
+                u = u.sub_body(&piece, p, rm);
                 s_set(&mut s, j + 1, u.clone())?;
             }
         }
@@ -308,7 +310,7 @@ fn laurie_legendre_beta(n: usize, p: usize) -> Option<Vec<ExactNum>> {
             if den.is_zero() || !finite(den) || !finite(num) {
                 return None;
             }
-            let beta = ExactNum::div_ref(num, den, p, rm);
+            let beta = ExactNum::div_ref_body(num, den, p, rm);
             if !finite(&beta) {
                 return None;
             }
@@ -346,18 +348,17 @@ fn s_set(s: &mut [ExactNum], idx: i32, value: ExactNum) -> Option<()> {
 fn char_poly(lam: &ExactNum, beta: &[ExactNum], p: usize) -> Option<(ExactNum, ExactNum)> {
     let rm = RoundingMode::None;
     let mut p0 = ExactNum::from_u8(1, p);
-    let mut d0 = ExactNum::new(p);
+    let mut d0 = ExactNum::new_body(p);
     let mut p1 = lam.clone();
     let mut d1 = ExactNum::from_u8(1, p);
     if !finite(&p1) {
         return None;
     }
     for b in beta {
-        let p_new = ExactNum::mul_ref(lam, &p1, p, rm).sub(&p0.mul(b, p, rm), p, rm);
-        let d_new =
-            ExactNum::mul_ref(lam, &d1, p, rm)
-                .add(&p1, p, rm)
-                .sub(&d0.mul(b, p, rm), p, rm);
+        let p_new = ExactNum::mul_ref_body(lam, &p1, p, rm).sub_body(&p0.mul_body(b, p, rm), p, rm);
+        let d_new = ExactNum::mul_ref_body(lam, &d1, p, rm)
+            .add_body(&p1, p, rm)
+            .sub_body(&d0.mul_body(b, p, rm), p, rm);
         if !finite(&p_new) || !finite(&d_new) {
             return None;
         }
@@ -382,7 +383,7 @@ fn polish_root(
         return Some(lo);
     }
     for _ in 0..GK_BISECT_STEPS {
-        let mid = ExactNum::add_ref(&lo, &hi, p, rm).div(&two, p, rm);
+        let mid = ExactNum::add_ref_body(&lo, &hi, p, rm).div_body(&two, p, rm);
         let (fm, _) = char_poly(&mid, beta, p)?;
         if fm.is_zero() {
             return Some(mid);
@@ -394,7 +395,7 @@ fn polish_root(
             hi = mid;
         }
     }
-    let mut x = lo.add(&hi, p, rm).div(&two, p, rm);
+    let mut x = lo.add_body(&hi, p, rm).div_body(&two, p, rm);
     let guard = tiny(p, 8);
     let mut prev: Option<ExactNum> = None;
     loop {
@@ -402,12 +403,12 @@ fn polish_root(
         if d.is_zero() {
             break;
         }
-        let step = y.div(&d, p, rm);
+        let step = y.div_body(&d, p, rm);
         if !finite(&step) {
             break;
         }
         let sa = step.abs_ref();
-        let next = ExactNum::sub_ref(&x, &step, p, rm);
+        let next = ExactNum::sub_ref_body(&x, &step, p, rm);
         if !finite(&next) {
             break;
         }
@@ -444,14 +445,14 @@ fn positive_roots(beta: &[ExactNum], want: usize, p: usize) -> Option<Vec<ExactN
 fn isolate_roots(beta: &[ExactNum], want: usize, steps: usize, p: usize) -> Option<Vec<ExactNum>> {
     let rm = RoundingMode::None;
     let denom = ExactNum::from_u32(steps as u32, p);
-    let mut prev_x = ExactNum::from_u32(1, p).div(&denom, p, rm);
+    let mut prev_x = ExactNum::from_u32(1, p).div_body(&denom, p, rm);
     let (mut prev_y, _) = char_poly(&prev_x, beta, p)?;
     if !finite(&prev_y) {
         return None;
     }
     let mut brackets = Vec::new();
     for i in 2..=steps {
-        let x = ExactNum::from_u32(i as u32, p).div(&denom, p, rm);
+        let x = ExactNum::from_u32(i as u32, p).div_body(&denom, p, rm);
         let (y, _) = char_poly(&x, beta, p)?;
         if !finite(&y) {
             return None;
@@ -505,7 +506,7 @@ fn jacobi_weight(
         if !b.is_positive() {
             return None;
         }
-        let s = b.sqrt(p, rm);
+        let s = b.sqrt_body(p, rm);
         if !finite(&s) || s.is_zero() {
             return None;
         }
@@ -513,26 +514,29 @@ fn jacobi_weight(
     }
     let mut v_prev2 = ExactNum::from_u8(1, p);
     let mut sumsq = ExactNum::from_u8(1, p);
-    let mut v_prev = ExactNum::div_ref(lam, &off[0], p, rm);
+    let mut v_prev = ExactNum::div_ref_body(lam, &off[0], p, rm);
     if !finite(&v_prev) {
         return None;
     }
-    sumsq = sumsq.add(&v_prev.sqr(p, rm), p, rm);
+    sumsq = sumsq.add_body(&v_prev.sqr_body(p, rm), p, rm);
     for i in 2..m {
-        let numer =
-            ExactNum::mul_ref(lam, &v_prev, p, rm).sub(&v_prev2.mul(&off[i - 2], p, rm), p, rm);
-        let v = numer.div(&off[i - 1], p, rm);
+        let numer = ExactNum::mul_ref_body(lam, &v_prev, p, rm).sub_body(
+            &v_prev2.mul_body(&off[i - 2], p, rm),
+            p,
+            rm,
+        );
+        let v = numer.div_body(&off[i - 1], p, rm);
         if !finite(&v) {
             return None;
         }
-        sumsq = sumsq.add(&v.sqr(p, rm), p, rm);
+        sumsq = sumsq.add_body(&v.sqr_body(p, rm), p, rm);
         v_prev2 = v_prev;
         v_prev = v;
     }
     if !finite(&sumsq) || !sumsq.is_positive() {
         return None;
     }
-    let w = ExactNum::div_ref(mu0, &sumsq, p, rm);
+    let w = ExactNum::div_ref_body(mu0, &sumsq, p, rm);
     if finite(&w) && w.is_positive() {
         Some(w)
     } else {
@@ -542,11 +546,11 @@ fn jacobi_weight(
 
 fn weight_sum_ok(weights: &[ExactNum], target: &ExactNum, p: usize) -> bool {
     let rm = RoundingMode::None;
-    let mut acc = ExactNum::new(p);
+    let mut acc = ExactNum::new_body(p);
     for w in weights {
-        acc = acc.add(w, p, rm);
+        acc = acc.add_body(w, p, rm);
     }
-    let err = acc.sub(target, p, rm).abs();
+    let err = acc.sub_body(target, p, rm).abs();
     // Working precision is `p`. Losing a quarter of those bits still leaves
     // the caller's destination (`p - WORD_BIT_SIZE`) intact.
     let slack_bits = (p as Exponent) / 4;
@@ -571,8 +575,8 @@ fn kronrod_legendre_at(
     let gbeta = legendre_beta_sq(n - 1, p)?;
     let mut nodes = Vec::with_capacity(2 * n + 1);
     let mut w_kronrod = Vec::with_capacity(2 * n + 1);
-    let mut w_gauss = vec![ExactNum::new(p); 2 * n + 1];
-    let zero = ExactNum::new(p);
+    let mut w_gauss = vec![ExactNum::new_body(p); 2 * n + 1];
+    let zero = ExactNum::new_body(p);
     let w0 = jacobi_weight(&zero, &beta, &two, p)?;
     for r in negative_half.into_iter().rev() {
         let w = jacobi_weight(&r, &beta, &two, p)?;
@@ -615,6 +619,20 @@ pub fn kronrod_pair(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Option<(Vec<ExactNum>, Vec<ExactNum>, Vec<ExactNum>)> {
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    kronrod_pair_body(n_gauss, p, rm, cc)
+}
+
+/// Body of [`kronrod_pair`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn kronrod_pair_body(
+    n_gauss: usize,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<(Vec<ExactNum>, Vec<ExactNum>, Vec<ExactNum>)> {
     if n_gauss != GK_GAUSS_ORDER || !gk_prec_ok(p) {
         return None;
     }
@@ -637,28 +655,28 @@ where
 {
     let rm = RoundingMode::None;
     let two = ExactNum::from_u8(2, p);
-    let half = ExactNum::sub_ref(b, a, p, rm).div(&two, p, rm);
-    let mid = ExactNum::add_ref(a, b, p, rm).div(&two, p, rm);
+    let half = ExactNum::sub_ref_body(b, a, p, rm).div_body(&two, p, rm);
+    let mid = ExactNum::add_ref_body(a, b, p, rm).div_body(&two, p, rm);
     if !finite(&half) || !finite(&mid) || !half.is_positive() {
         return Err(QuadratureError::InvalidArgument);
     }
-    let mut sk = ExactNum::new(p);
-    let mut sg = ExactNum::new(p);
+    let mut sk = ExactNum::new_body(p);
+    let mut sg = ExactNum::new_body(p);
     for i in 0..nodes.len() {
-        let x = ExactNum::mul_ref(&half, &nodes[i], p, rm).add(&mid, p, rm);
+        let x = ExactNum::mul_ref_body(&half, &nodes[i], p, rm).add_body(&mid, p, rm);
         let y = f(&x, p, rm, cc);
         if !finite(&y) {
             return Err(QuadratureError::InvalidArgument);
         }
-        sk = sk.add(&ExactNum::mul_ref(&w_kronrod[i], &y, p, rm), p, rm);
+        sk = sk.add_body(&ExactNum::mul_ref_body(&w_kronrod[i], &y, p, rm), p, rm);
         if !w_gauss[i].is_zero() {
-            sg = sg.add(&y.mul(&w_gauss[i], p, rm), p, rm);
+            sg = sg.add_body(&y.mul_body(&w_gauss[i], p, rm), p, rm);
         }
         if !finite(&sk) || !finite(&sg) {
             return Err(QuadratureError::NotConverged);
         }
     }
-    Ok((sk.mul(&half, p, rm), half.mul(&sg, p, rm)))
+    Ok((sk.mul_body(&half, p, rm), half.mul_body(&sg, p, rm)))
 }
 
 fn interval_ok(a: &ExactNum, b: &ExactNum) -> bool {
@@ -682,6 +700,25 @@ fn interval_ok(a: &ExactNum, b: &ExactNum) -> bool {
 /// `a >= b`, or `f` returns a non-finite value.
 /// [`QuadratureError::NotConverged`] if the (7, 15) rule cannot be built.
 pub fn gauss_kronrod_interval<F>(
+    f: F,
+    a: &ExactNum,
+    b: &ExactNum,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Result<GkResult, QuadratureError>
+where
+    F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
+{
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    gauss_kronrod_interval_body(f, a, b, p, rm, cc)
+}
+
+/// Body of [`gauss_kronrod_interval`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn gauss_kronrod_interval_body<F>(
     mut f: F,
     a: &ExactNum,
     b: &ExactNum,
@@ -700,10 +737,10 @@ where
         kronrod_legendre_at(GK_GAUSS_ORDER, wrk, cc).ok_or(QuadratureError::NotConverged)?;
     let mut aa = a.clone();
     let mut bb = b.clone();
-    let _ = aa.set_precision(wrk, RoundingMode::None);
-    let _ = bb.set_precision(wrk, RoundingMode::None);
+    let _ = aa.set_precision_body(wrk, RoundingMode::None);
+    let _ = bb.set_precision_body(wrk, RoundingMode::None);
     let (k, g) = eval_panel(&mut f, [&aa, &bb], [&nodes, &w_gauss, &w_kronrod], wrk, cc)?;
-    let err = ExactNum::sub_ref(&k, &g, wrk, RoundingMode::None).abs();
+    let err = ExactNum::sub_ref_body(&k, &g, wrk, RoundingMode::None).abs();
     if !finite(&k) || !finite(&g) || !finite(&err) {
         return Err(QuadratureError::NotConverged);
     }
@@ -726,18 +763,18 @@ fn wynn_table(seq: &[ExactNum], p: usize) -> Option<WynnValue> {
         let mut next = Vec::with_capacity(cols[k].len() - 1);
         let mut broke = false;
         for i in 0..cols[k].len() - 1 {
-            let diff = ExactNum::sub_ref(&cols[k][i + 1], &cols[k][i], p, rm);
+            let diff = ExactNum::sub_ref_body(&cols[k][i + 1], &cols[k][i], p, rm);
             if !finite(&diff) || diff.is_zero() {
                 broke = true;
                 break;
             }
-            let inv = ExactNum::from_u8(1, p).div(&diff, p, rm);
+            let inv = ExactNum::from_u8(1, p).div_body(&diff, p, rm);
             if !finite(&inv) {
                 broke = true;
                 break;
             }
-            let base = if k == 0 { ExactNum::new(p) } else { cols[k - 1][i + 1].clone() };
-            let val = base.add(&inv, p, rm);
+            let base = if k == 0 { ExactNum::new_body(p) } else { cols[k - 1][i + 1].clone() };
+            let val = base.add_body(&inv, p, rm);
             if !finite(&val) {
                 broke = true;
                 break;
@@ -772,6 +809,15 @@ fn wynn_table(seq: &[ExactNum], p: usize) -> Option<WynnValue> {
 /// The table is built two words above the destination width and rounded to
 /// `p` with `rm`.
 pub fn wynn_epsilon(seq: &[ExactNum], p: usize, rm: RoundingMode) -> Option<ExactNum> {
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    wynn_epsilon_body(seq, p, rm)
+}
+
+/// Body of [`wynn_epsilon`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn wynn_epsilon_body(seq: &[ExactNum], p: usize, rm: RoundingMode) -> Option<ExactNum> {
     if !gk_prec_ok(p) {
         return None;
     }
@@ -800,9 +846,9 @@ fn abs_tolerance(tol_rel: &ExactNum, estimate: &ExactNum, p: usize) -> ExactNum 
         estimate
     };
     let rel = if leq(est, &one) {
-        one.mul(tol_rel, p, rm)
+        one.mul_body(tol_rel, p, rm)
     } else {
-        ExactNum::mul_ref(tol_rel, est, p, rm)
+        ExactNum::mul_ref_body(tol_rel, est, p, rm)
     };
     if !finite(&rel) || leq(&rel, &floor) {
         floor
@@ -813,13 +859,13 @@ fn abs_tolerance(tol_rel: &ExactNum, estimate: &ExactNum, p: usize) -> ExactNum 
 
 fn panel_totals(panels: &[Panel], p: usize) -> (ExactNum, ExactNum, ExactNum) {
     let rm = RoundingMode::None;
-    let mut k = ExactNum::new(p);
-    let mut g = ExactNum::new(p);
-    let mut e = ExactNum::new(p);
+    let mut k = ExactNum::new_body(p);
+    let mut g = ExactNum::new_body(p);
+    let mut e = ExactNum::new_body(p);
     for panel in panels {
-        k = k.add(&panel.kronrod, p, rm);
-        g = g.add(&panel.gauss, p, rm);
-        e = e.add(&panel.err, p, rm);
+        k = k.add_body(&panel.kronrod, p, rm);
+        g = g.add_body(&panel.gauss, p, rm);
+        e = e.add_body(&panel.err, p, rm);
     }
     (k, g, e)
 }
@@ -869,6 +915,26 @@ fn panel_totals(panels: &[Panel], p: usize) -> (ExactNum, ExactNum, ExactNum) {
 /// panel budget, returns the best estimate with its honest bound and `false`
 /// (QUADPACK's `ier != 0`, ZF-51). [`integrate_adaptive_gk`] keeps only `true`.
 pub fn integrate_adaptive_gk_estimate<F>(
+    f: F,
+    a: &ExactNum,
+    b: &ExactNum,
+    arg3: GkOptions<'_>,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Result<(GkResult, bool), QuadratureError>
+where
+    F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
+{
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    integrate_adaptive_gk_estimate_body(f, a, b, arg3, p, rm, cc)
+}
+
+/// Body of [`integrate_adaptive_gk_estimate`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn integrate_adaptive_gk_estimate_body<F>(
     mut f: F,
     a: &ExactNum,
     b: &ExactNum,
@@ -896,11 +962,11 @@ where
         kronrod_legendre_at(GK_GAUSS_ORDER, wrk, cc).ok_or(QuadratureError::NotConverged)?;
     let mut aa = a.clone();
     let mut bb = b.clone();
-    let _ = aa.set_precision(wrk, RoundingMode::None);
-    let _ = bb.set_precision(wrk, RoundingMode::None);
+    let _ = aa.set_precision_body(wrk, RoundingMode::None);
+    let _ = bb.set_precision_body(wrk, RoundingMode::None);
     let tol_work = tol_rel.rounded_to(wrk, RoundingMode::None);
     let (k0, g0) = eval_panel(&mut f, [&aa, &bb], [&nodes, &w_gauss, &w_kronrod], wrk, cc)?;
-    let err0 = ExactNum::sub_ref(&k0, &g0, wrk, RoundingMode::None).abs();
+    let err0 = ExactNum::sub_ref_body(&k0, &g0, wrk, RoundingMode::None).abs();
     let mut panels = vec![Panel {
         a: aa,
         b: bb,
@@ -941,7 +1007,8 @@ where
             if let Some(ex) = wynn_table(&seq, wrk) {
                 if ex.order >= 2 {
                     if let Some(prev) = &prev_eps {
-                        let de = ExactNum::sub_ref(&ex.value, prev, wrk, RoundingMode::None).abs();
+                        let de =
+                            ExactNum::sub_ref_body(&ex.value, prev, wrk, RoundingMode::None).abs();
                         if finite(&de) && leq(&de, &tol) {
                             let raw =
                                 if de.compare(&total_err) == Some(1) { de } else { total_err };
@@ -976,7 +1043,7 @@ where
         let left_a = panels[worst].a.clone();
         let right_b = panels[worst].b.clone();
         let two = ExactNum::from_u8(2, wrk);
-        let mid = ExactNum::add_ref(&left_a, &right_b, wrk, RoundingMode::None).div(
+        let mid = ExactNum::add_ref_body(&left_a, &right_b, wrk, RoundingMode::None).div_body(
             &two,
             wrk,
             RoundingMode::None,
@@ -998,8 +1065,8 @@ where
             wrk,
             cc,
         )?;
-        let e1 = ExactNum::sub_ref(&k1, &g1, wrk, RoundingMode::None).abs();
-        let e2 = ExactNum::sub_ref(&k2, &g2, wrk, RoundingMode::None).abs();
+        let e1 = ExactNum::sub_ref_body(&k1, &g1, wrk, RoundingMode::None).abs();
+        let e2 = ExactNum::sub_ref_body(&k2, &g2, wrk, RoundingMode::None).abs();
         panels[worst] = Panel {
             a: left_a,
             b: mid.clone(),
@@ -1025,6 +1092,26 @@ pub fn integrate_adaptive_gk<F>(
     f: F,
     a: &ExactNum,
     b: &ExactNum,
+    arg3: GkOptions<'_>,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Result<GkResult, QuadratureError>
+where
+    F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
+{
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    integrate_adaptive_gk_body(f, a, b, arg3, p, rm, cc)
+}
+
+/// Body of [`integrate_adaptive_gk`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn integrate_adaptive_gk_body<F>(
+    f: F,
+    a: &ExactNum,
+    b: &ExactNum,
     GkOptions {
         tol_rel,
         max_subintervals,
@@ -1036,7 +1123,7 @@ pub fn integrate_adaptive_gk<F>(
 where
     F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
 {
-    match integrate_adaptive_gk_estimate(
+    match integrate_adaptive_gk_estimate_body(
         f,
         a,
         b,
@@ -1067,25 +1154,25 @@ where
     F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
 {
     if !finite(&x) || !finite(&jac) || jac.is_zero() {
-        return ExactNum::new(p);
+        return ExactNum::new_body(p);
     }
     let y = f(&x, p, rm, cc);
     if !finite(&y) {
         return y;
     }
     if y.is_zero() {
-        return ExactNum::new(p);
+        return ExactNum::new_body(p);
     }
-    let z = y.mul(&jac, p, rm);
+    let z = y.mul_body(&jac, p, rm);
     if finite(&z) {
         z
     } else {
-        ExactNum::new(p)
+        ExactNum::new_body(p)
     }
 }
 
 fn at_prec(mut x: ExactNum, p: usize) -> ExactNum {
-    let _ = x.set_precision(p, RoundingMode::None);
+    let _ = x.set_precision_body(p, RoundingMode::None);
     x
 }
 
@@ -1103,17 +1190,17 @@ where
     F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
 {
     let one = ExactNum::from_u8(1, p);
-    let den = ExactNum::sub_ref(&one, t, p, rm);
+    let den = ExactNum::sub_ref_body(&one, t, p, rm);
     if !finite(&den) || !den.is_positive() {
-        return ExactNum::new(p);
+        return ExactNum::new_body(p);
     }
-    let step = ExactNum::div_ref(t, &den, p, rm);
+    let step = ExactNum::div_ref_body(t, &den, p, rm);
     if !finite(&step) {
-        return ExactNum::new(p);
+        return ExactNum::new_body(p);
     }
     let end = at_prec(end.clone(), p);
-    let x = if positive { end.add(&step, p, rm) } else { end.sub(&step, p, rm) };
-    let jac = one.div(&den.sqr(p, rm), p, rm);
+    let x = if positive { end.add_body(&step, p, rm) } else { end.sub_body(&step, p, rm) };
+    let jac = one.div_body(&den.sqr_body(p, rm), p, rm);
     weighted_sample(f, x, jac, p, rm, cc)
 }
 
@@ -1129,14 +1216,14 @@ where
     F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
 {
     let one = ExactNum::from_u8(1, p);
-    let t2 = t.sqr(p, rm);
-    let den = ExactNum::sub_ref(&one, &t2, p, rm);
+    let t2 = t.sqr_body(p, rm);
+    let den = ExactNum::sub_ref_body(&one, &t2, p, rm);
     if !finite(&den) || den.is_zero() || den.is_negative() {
-        return ExactNum::new(p);
+        return ExactNum::new_body(p);
     }
-    let x = ExactNum::div_ref(t, &den, p, rm);
-    let num = one.add(&t2, p, rm);
-    let jac = num.div(&den.sqr(p, rm), p, rm);
+    let x = ExactNum::div_ref_body(t, &den, p, rm);
+    let num = one.add_body(&t2, p, rm);
+    let jac = num.div_body(&den.sqr_body(p, rm), p, rm);
     weighted_sample(f, x, jac, p, rm, cc)
 }
 
@@ -1162,6 +1249,26 @@ pub fn integrate_adaptive_gk_infinite<F>(
     f: F,
     a: &ExactNum,
     b: &ExactNum,
+    arg3: GkOptions<'_>,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Result<GkResult, QuadratureError>
+where
+    F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
+{
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    integrate_adaptive_gk_infinite_body(f, a, b, arg3, p, rm, cc)
+}
+
+/// Body of [`integrate_adaptive_gk_infinite`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn integrate_adaptive_gk_infinite_body<F>(
+    f: F,
+    a: &ExactNum,
+    b: &ExactNum,
     GkOptions {
         tol_rel,
         max_subintervals,
@@ -1173,7 +1280,7 @@ pub fn integrate_adaptive_gk_infinite<F>(
 where
     F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
 {
-    match integrate_adaptive_gk_infinite_estimate(
+    match integrate_adaptive_gk_infinite_estimate_body(
         f,
         a,
         b,
@@ -1193,6 +1300,26 @@ where
 /// [`integrate_adaptive_gk_infinite`] returning `(result, tolerance_met)` like
 /// [`integrate_adaptive_gk_estimate`] (ZF-51).
 pub fn integrate_adaptive_gk_infinite_estimate<F>(
+    f: F,
+    a: &ExactNum,
+    b: &ExactNum,
+    arg3: GkOptions<'_>,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Result<(GkResult, bool), QuadratureError>
+where
+    F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
+{
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    integrate_adaptive_gk_infinite_estimate_body(f, a, b, arg3, p, rm, cc)
+}
+
+/// Body of [`integrate_adaptive_gk_infinite_estimate`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn integrate_adaptive_gk_infinite_estimate_body<F>(
     mut f: F,
     a: &ExactNum,
     b: &ExactNum,
@@ -1214,10 +1341,10 @@ where
     if a_pos || b_neg {
         return Err(QuadratureError::InvalidArgument);
     }
-    let zero = ExactNum::new(p);
+    let zero = ExactNum::new_body(p);
     let one = ExactNum::from_u8(1, p);
     if a_neg && b_pos {
-        return integrate_adaptive_gk_estimate(
+        return integrate_adaptive_gk_estimate_body(
             |t, wp, wrm, cc| whole_line_sample(&mut f, t, wp, wrm, cc),
             &ExactNum::from_i8(-1, p),
             &one,
@@ -1232,7 +1359,7 @@ where
     }
     if b_pos && finite(a) {
         let end = a;
-        return integrate_adaptive_gk_estimate(
+        return integrate_adaptive_gk_estimate_body(
             |t, wp, wrm, cc| semi_infinite_sample(&mut f, end, true, t, wp, wrm, cc),
             &zero,
             &one,
@@ -1247,7 +1374,7 @@ where
     }
     if a_neg && finite(b) {
         let end = b;
-        return integrate_adaptive_gk_estimate(
+        return integrate_adaptive_gk_estimate_body(
             |t, wp, wrm, cc| semi_infinite_sample(&mut f, end, false, t, wp, wrm, cc),
             &zero,
             &one,

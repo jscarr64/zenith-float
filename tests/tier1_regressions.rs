@@ -2687,7 +2687,11 @@ fn zf_70_terminating_2f1_no_size_threshold() -> Result<(), String> {
     let past = MAX_PRECISION + 1;
     let started = std::time::Instant::now();
     let refused = a.hypergeom_2f1(&one, &one, &half, past, rm, &mut cc);
-    assert_eq!(refused.err(), Some(zenith_float::Error::InvalidArgument), "2F1 at p = ceiling + 1");
+    assert_eq!(
+        refused.err(),
+        Some(zenith_float::Error::InvalidArgument),
+        "2F1 at p = ceiling + 1"
+    );
     assert!(
         test_time::within(started.elapsed(), std::time::Duration::from_secs(1)),
         "refusal at p = ceiling + 1 took {:?}",

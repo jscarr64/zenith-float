@@ -4,8 +4,8 @@
 
 use std::str::FromStr;
 use zenith_float_num::{
-    Consts, Error, ExactNum, Radix, RawKind, RawParts, RoundingMode, Word, BINARY_MAX_U32, DEFAULT_P, MAX_PRECISION,
-    WORD_BIT_SIZE, WORD_SIGNIFICANT_BIT,
+    Consts, Error, ExactNum, Radix, RawKind, RawParts, RoundingMode, Word, BINARY_MAX_U32,
+    DEFAULT_P, MAX_PRECISION, WORD_BIT_SIZE, WORD_SIGNIFICANT_BIT,
 };
 
 fn words(n: usize) -> Vec<Word> {
@@ -23,14 +23,13 @@ fn operators_use_default_p_whatever_the_operands_precision() {
     for pa in [DEFAULT_P, 4096, MAX_PRECISION] {
         let a = || ExactNum::from_u8(3, pa);
         let b = ExactNum::from_u8(5, MAX_PRECISION);
-        let got = [
-            ("+", a() + &b),
-            ("-", a() - &b),
-            ("*", a() * &b),
-            ("/", a() / &b),
-        ];
+        let got = [("+", a() + &b), ("-", a() - &b), ("*", a() * &b), ("/", a() / &b)];
         for (op, r) in got {
-            assert_eq!(r.precision(), Some(DEFAULT_P), "{op} with operand precision {pa}");
+            assert_eq!(
+                r.precision(),
+                Some(DEFAULT_P),
+                "{op} with operand precision {pa}"
+            );
         }
     }
 }
@@ -42,7 +41,16 @@ fn usize_max_is_the_auto_precision_sentinel_of_the_parsers() -> Result<(), Error
     let mut cc = Consts::new()?;
     let auto = ExactNum::parse("1.5", Radix::Dec, usize::MAX, RoundingMode::ToEven, &mut cc);
     assert_eq!(auto.err(), None);
-    assert_eq!(auto.compare(&ExactNum::parse("1.5", Radix::Dec, DEFAULT_P, RoundingMode::ToEven, &mut cc)), Some(0));
+    assert_eq!(
+        auto.compare(&ExactNum::parse(
+            "1.5",
+            Radix::Dec,
+            DEFAULT_P,
+            RoundingMode::ToEven,
+            &mut cc
+        )),
+        Some(0)
+    );
     assert_eq!(ExactNum::from_str("1.5")?.err(), None);
     for p in [MAX_PRECISION + 1, usize::MAX - 1] {
         let r = ExactNum::parse("1.5", Radix::Dec, p, RoundingMode::ToEven, &mut cc);
@@ -57,7 +65,10 @@ fn usize_max_is_the_auto_precision_sentinel_of_the_parsers() -> Result<(), Error
 fn data_driven_constructors_refuse_a_width_above_the_ceiling() {
     let at = words(MAX_PRECISION / WORD_BIT_SIZE);
     let over = words(MAX_PRECISION / WORD_BIT_SIZE + 1);
-    assert_eq!(ExactNum::from_words(&at, zenith_float_num::Sign::Pos, 1).err(), None);
+    assert_eq!(
+        ExactNum::from_words(&at, zenith_float_num::Sign::Pos, 1).err(),
+        None
+    );
     assert_eq!(
         ExactNum::from_words(&over, zenith_float_num::Sign::Pos, 1).err(),
         Some(Error::InvalidArgument)
@@ -73,8 +84,16 @@ fn data_driven_constructors_refuse_a_width_above_the_ceiling() {
             op_inexact: false,
         };
         match ExactNum::from_raw_parts(&parts) {
-            Ok(x) => assert!(ok && x.err().is_none(), "width {} accepted", parts.precision),
-            Err(e) => assert!(!ok && e == Error::InvalidArgument, "width {}: {e:?}", parts.precision),
+            Ok(x) => assert!(
+                ok && x.err().is_none(),
+                "width {} accepted",
+                parts.precision
+            ),
+            Err(e) => assert!(
+                !ok && e == Error::InvalidArgument,
+                "width {}: {e:?}",
+                parts.precision
+            ),
         }
     }
 }
@@ -82,13 +101,17 @@ fn data_driven_constructors_refuse_a_width_above_the_ceiling() {
 /// The binary decoder's own width bound, `BINARY_MAX_U32` words of 32 bits, is below the ceiling and is refused with
 /// `InvalidArgument`: a record that claims one word more than that is invalid data.
 #[test]
-fn the_binary_decoder_bound_is_below_the_ceiling_and_refuses_with_invalid_argument() -> Result<(), Error> {
-    assert!(BINARY_MAX_U32 * 32 < MAX_PRECISION);
+fn the_binary_decoder_bound_is_below_the_ceiling_and_refuses_with_invalid_argument(
+) -> Result<(), Error> {
+    const { assert!(BINARY_MAX_U32 * 32 < MAX_PRECISION) };
     let x = ExactNum::from_words(&words(BINARY_MAX_U32 / 2), zenith_float_num::Sign::Pos, 1);
     let mut bytes = x.to_bytes()?;
     assert_eq!(ExactNum::from_bytes(&bytes)?.compare(&x), Some(0));
     let claimed = u32::try_from(BINARY_MAX_U32 + 1).map_err(|_| Error::InvalidArgument)?;
     bytes[12..16].copy_from_slice(&claimed.to_be_bytes());
-    assert_eq!(ExactNum::from_bytes(&bytes).err(), Some(Error::InvalidArgument));
+    assert_eq!(
+        ExactNum::from_bytes(&bytes).err(),
+        Some(Error::InvalidArgument)
+    );
     Ok(())
 }

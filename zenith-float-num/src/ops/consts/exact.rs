@@ -1,7 +1,7 @@
 //! Constants correctly rounded at exactly `p` bits: [`Consts::get_exact_prec`].
 
 use crate::common::util::round_p;
-use crate::defs::{MAX_PRECISION, MIN_PRECISION};
+use crate::defs::{MAX_INTERNAL_WORKING_WIDTH, MIN_PRECISION};
 use crate::num::ExactNumNumber;
 use crate::ops::consts::Consts;
 use crate::Error;
@@ -80,7 +80,21 @@ impl Consts {
         p: usize,
         rm: RoundingMode,
     ) -> Result<ExactNum, Error> {
-        if !(MIN_PRECISION..=MAX_PRECISION).contains(&p) || rm == RoundingMode::None {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.get_exact_prec_body(c, p, rm)
+    }
+
+    /// Body of [`Self::get_exact_prec`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn get_exact_prec_body(
+        &mut self,
+        c: ConstantId,
+        p: usize,
+        rm: RoundingMode,
+    ) -> Result<ExactNum, Error> {
+        if !(MIN_PRECISION..=MAX_INTERNAL_WORKING_WIDTH).contains(&p) || rm == RoundingMode::None {
             return Err(Error::InvalidArgument);
         }
         let mut w = round_p(p)

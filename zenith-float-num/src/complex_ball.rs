@@ -245,31 +245,31 @@ impl RB {
     /// `self · 2^k` (exact).
     pub(crate) fn scale2(self, k: Exponent) -> Option<RB> {
         let pv = self.v.mantissa_max_bit_len().unwrap_or(WORD_BIT_SIZE);
-        let v = self.v.ldexp(k, pv, N);
+        let v = self.v.ldexp_body(k, pv, N);
         ball(v, self.r.mul_pow2(k))
     }
 
     /// [`Self::scale2`] of a borrowed ball (`ExactNum::ldexp_ref`, bit-identical).
     pub(crate) fn scale2_ref(&self, k: Exponent) -> Option<RB> {
         let pv = self.v.mantissa_max_bit_len().unwrap_or(WORD_BIT_SIZE);
-        let v = self.v.ldexp_ref(k, pv, N);
+        let v = self.v.ldexp_ref_body(k, pv, N);
         ball(v, self.r.mul_pow2(k))
     }
 
     pub(crate) fn add(&self, o: &RB, q: usize) -> Option<RB> {
-        let v = ExactNum::add_ref(&self.v, &o.v, q, N);
+        let v = ExactNum::add_ref_body(&self.v, &o.v, q, N);
         let r = self.r.add(o.r).add(rnd(&v, q));
         ball(v, r)
     }
 
     pub(crate) fn sub(&self, o: &RB, q: usize) -> Option<RB> {
-        let v = ExactNum::sub_ref(&self.v, &o.v, q, N);
+        let v = ExactNum::sub_ref_body(&self.v, &o.v, q, N);
         let r = self.r.add(o.r).add(rnd(&v, q));
         ball(v, r)
     }
 
     pub(crate) fn mul(&self, o: &RB, q: usize) -> Option<RB> {
-        let v = ExactNum::mul_ref(&self.v, &o.v, q, N);
+        let v = ExactNum::mul_ref_body(&self.v, &o.v, q, N);
         if v.is_zero() && !self.v.is_zero() && !o.v.is_zero() {
             return None; // underflow: a zero here is not exact
         }
@@ -291,7 +291,7 @@ impl RB {
     pub(crate) fn div(&self, o: &RB, q: usize) -> Option<RB> {
         let lb = o.lo_exp()?;
         let eb = ex(&o.v)?;
-        let v = ExactNum::div_ref(&self.v, &o.v, q, N);
+        let v = ExactNum::div_ref_body(&self.v, &o.v, q, N);
         if v.is_zero() && !self.v.is_zero() {
             return None; // underflow
         }
@@ -307,7 +307,7 @@ impl RB {
         if self.v.is_negative() && !self.v.is_zero() {
             return None;
         }
-        let v = self.v.sqrt(q, N);
+        let v = self.v.sqrt_body(q, N);
         if self.r.is_zero() {
             return RB::rounded(v, q);
         }
@@ -321,7 +321,7 @@ impl RB {
         if self.v.is_negative() || self.v.is_zero() {
             return None;
         }
-        let v = self.v.ln(q, N, cc);
+        let v = self.v.ln_body(q, N, cc);
         if self.r.is_zero() {
             return RB::rounded(v, q);
         }
@@ -332,7 +332,7 @@ impl RB {
 
     /// `ln(1 + self)`: the derivative `1/(1 + x)` is bounded over the ball of `1 + self`.
     pub(crate) fn log1p(&self, q: usize, cc: &mut Consts) -> Option<RB> {
-        let v = self.v.log1p(q, N, cc);
+        let v = self.v.log1p_body(q, N, cc);
         if self.r.is_zero() {
             return RB::rounded(v, q);
         }
@@ -346,7 +346,7 @@ impl RB {
     }
 
     pub(crate) fn exp(&self, q: usize, cc: &mut Consts) -> Option<RB> {
-        let v = self.v.exp(q, N, cc);
+        let v = self.v.exp_body(q, N, cc);
         if v.is_zero() {
             return None; // underflow: e^x is never zero
         }
@@ -364,7 +364,7 @@ impl RB {
 
     /// `(sin, cos)`: both are 1-Lipschitz.
     pub(crate) fn sin_cos(&self, q: usize, cc: &mut Consts) -> Option<(RB, RB)> {
-        let (s, c) = self.v.sin_cos(q, N, cc);
+        let (s, c) = self.v.sin_cos_body(q, N, cc);
         let rs = rnd(&s, q).add(self.r);
         let rc = rnd(&c, q).add(self.r);
         Some((ball(s, rs)?, ball(c, rc)?))
@@ -403,12 +403,12 @@ impl RB {
     }
 
     fn atan2_value(&self, x: &RB, q: usize, cc: &mut Consts) -> ExactNum {
-        self.v.atan2(&x.v, q, N, cc)
+        self.v.atan2_body(&x.v, q, N, cc)
     }
 
     /// `hypot(self, o)` (1-Lipschitz in each argument).
     pub(crate) fn hypot(&self, o: &RB, q: usize) -> Option<RB> {
-        let v = self.v.hypot(&o.v, q, N);
+        let v = self.v.hypot_body(&o.v, q, N);
         let r = rnd(&v, q).add(self.r).add(o.r);
         ball(v, r)
     }
@@ -434,7 +434,7 @@ impl CB {
     pub(crate) fn from_real(x: RB) -> CB {
         CB {
             re: x,
-            im: RB::exact(ExactNum::new(WORD_BIT_SIZE)),
+            im: RB::exact(ExactNum::new_body(WORD_BIT_SIZE)),
         }
     }
 
@@ -444,7 +444,7 @@ impl CB {
 
     pub(crate) fn i() -> CB {
         CB {
-            re: RB::exact(ExactNum::new(WORD_BIT_SIZE)),
+            re: RB::exact(ExactNum::new_body(WORD_BIT_SIZE)),
             im: RB::exact(ExactNum::from_u8(1, WORD_BIT_SIZE)),
         }
     }
@@ -600,7 +600,7 @@ impl CB {
         let t = h.sqrt(q)?;
         let ay = y.abs_ref();
         let u = if ay.v.is_zero() && ay.r.is_zero() {
-            RB::exact(ExactNum::new(WORD_BIT_SIZE))
+            RB::exact(ExactNum::new_body(WORD_BIT_SIZE))
         } else {
             ay.div(&t.scale2_ref(1)?, q)?
         };
@@ -634,7 +634,7 @@ fn round_part(b: &RB, p: usize, rm: RoundingMode) -> Option<ExactNum> {
     let mut v = b.v.clone();
     if b.r.is_zero() {
         v.set_inexact(false);
-        v.set_precision(p, rm).ok()?;
+        v.set_precision_body(p, rm).ok()?;
         return Some(v);
     }
     let e = ex(&v)?;
@@ -664,7 +664,7 @@ pub(crate) fn ziv_complex_ball<F>(p: usize, rm: RoundingMode, mut compute: F) ->
 where
     F: FnMut(usize) -> Option<CB>,
 {
-    if !crate::defs::precision_in_range(p) {
+    if p == 0 {
         return crate::complex_special::nan_pair(Error::InvalidArgument);
     }
     let p = round_p(p);

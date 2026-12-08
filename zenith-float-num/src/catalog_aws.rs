@@ -69,7 +69,7 @@ fn two(p: usize) -> ExactNum {
 }
 
 fn half(p: usize) -> ExactNum {
-    one(p).ldexp(-1, p, N)
+    one(p).ldexp_body(-1, p, N)
 }
 
 /// Working width `work_p(p)+WORD`, or `InvalidArgument` when a mantissa of
@@ -94,7 +94,7 @@ pub(crate) fn overflow_signed(neg: bool, p: usize, rm: RoundingMode) -> ExactNum
         (_, RoundingMode::ToZero) | (true, RoundingMode::Down) | (false, RoundingMode::Up)
     );
     if toward_zero {
-        let mut m = ExactNum::max_value(p);
+        let mut m = ExactNum::max_value_body(p);
         if neg {
             m.set_sign(Sign::Neg);
         }
@@ -107,7 +107,7 @@ pub(crate) fn overflow_signed(neg: bool, p: usize, rm: RoundingMode) -> ExactNum
 }
 
 fn signed_zero(neg: bool, p: usize) -> ExactNum {
-    let mut z = ExactNum::new(p);
+    let mut z = ExactNum::new_body(p);
     if neg {
         z.set_sign(Sign::Neg);
     }
@@ -122,7 +122,7 @@ fn is_odd_int(n: &ExactNum, p: usize) -> bool {
     if !n.is_int() {
         return false;
     }
-    !ExactNum::div_ref(n, &two(p), p, N).is_int()
+    !ExactNum::div_ref_body(n, &two(p), p, N).is_int()
 }
 
 #[cfg(test)]
@@ -195,7 +195,7 @@ fn gamma_or_pole(z: &ExactNum, p: usize, cc: &mut Consts) -> Option<ExactNum> {
     if nonpos_int(z) {
         return None;
     }
-    let g = z.gamma(p, N, cc);
+    let g = z.gamma_body(p, N, cc);
     if !finite(&g) || g.is_zero() {
         None
     } else {
@@ -216,7 +216,7 @@ fn gamma_real_sign(x: &ExactNum, wp: usize, cc: &mut Consts) -> Option<Sign> {
     if !x.is_negative() {
         return Some(Sign::Pos);
     }
-    let s = ExactNum::mul_ref(x, &cc.pi(wp, N), wp, N).sin(wp, N, cc);
+    let s = ExactNum::mul_ref_body(x, &cc.pi_body(wp, N), wp, N).sin_body(wp, N, cc);
     if !finite(&s) || s.is_zero() {
         return None;
     }
@@ -345,8 +345,8 @@ fn struve_at_zero(
     cc: &mut Consts,
 ) -> ExactNum {
     let wrk = work_p(p).saturating_add(WORD_BIT_SIZE);
-    let three_half = ExactNum::from_u8(3, wrk).div(&two(wrk), wrk, N);
-    let nu_p_th = ExactNum::add_ref(nu, &three_half, wrk, N);
+    let three_half = ExactNum::from_u8(3, wrk).div_body(&two(wrk), wrk, N);
+    let nu_p_th = ExactNum::add_ref_body(nu, &three_half, wrk, N);
     // ν = -3/2, -5/2, ... : leading 11.2.1 coefficient vanishes, value is 0.
     if nonpos_int(&nu_p_th) {
         return finish(
@@ -362,16 +362,16 @@ fn struve_at_zero(
     }
     // ν = -1: H_{-1}(0) = 2/π.
     if nu.compare(&minus_one) == Some(0) {
-        let pi = cc.pi(wrk, N);
-        return finish(two(wrk).div(&pi, wrk, N), p, rm);
+        let pi = cc.pi_body(wrk, N);
+        return finish(two(wrk).div_body(&pi, wrk, N), p, rm);
     }
     // Other ν < -1 with finite Γ(ν+3/2): signed Inf, sign of 1/(Γ(3/2)Γ(ν+3/2)), z→0+.
     // For z→0- the function is real only for integer ν; that sign follows the parity.
     if !nu.is_int() && z.is_negative() {
         return cat_nan();
     }
-    let g1 = three_half.gamma(wrk, N, cc);
-    let g2 = nu_p_th.gamma(wrk, N, cc);
+    let g1 = three_half.gamma_body(wrk, N, cc);
+    let g2 = nu_p_th.gamma_body(wrk, N, cc);
     if !finite(&g1) || !finite(&g2) {
         return cat_nan();
     }
@@ -397,30 +397,30 @@ fn struve_series(
     if z.is_zero() {
         return None;
     }
-    let halfz = ExactNum::div_ref(z, &two(wp), wp, N);
-    let z2 = halfz.sqr(wp, N);
-    let three_half = ExactNum::from_u8(3, wp).div(&two(wp), wp, N);
-    let mut sum = ExactNum::new(wp);
+    let halfz = ExactNum::div_ref_body(z, &two(wp), wp, N);
+    let z2 = halfz.sqr_body(wp, N);
+    let three_half = ExactNum::from_u8(3, wp).div_body(&two(wp), wp, N);
+    let mut sum = ExactNum::new_body(wp);
     let mut k = 0usize;
     // Fold the prefactor (z/2)^{ν+1} into the first term in log space so
     // (z/2)^{ν+1} / (Γ(3/2)Γ(ν+3/2)) does not overflow or underflow
     // intermediately when |ν| is large (H_{500.5}(100) is ~2^{-948}).
     let mut term = {
-        let nu_p = ExactNum::add_ref(nu, &three_half, wp, N);
+        let nu_p = ExactNum::add_ref_body(nu, &three_half, wp, N);
         if nonpos_int(&nu_p) {
-            ExactNum::new(wp)
+            ExactNum::new_body(wp)
         } else if !halfz.is_positive() {
             return None;
         } else {
-            let ln_h = halfz.ln(wp, N, cc);
-            let ln_g1 = three_half.ln_gamma(wp, N, cc);
-            let ln_g2 = nu_p.ln_gamma(wp, N, cc);
+            let ln_h = halfz.ln_body(wp, N, cc);
+            let ln_g1 = three_half.ln_gamma_body(wp, N, cc);
+            let ln_g2 = nu_p.ln_gamma_body(wp, N, cc);
             if finite(&ln_h) && finite(&ln_g1) && finite(&ln_g2) {
-                let ln = ExactNum::add_ref(nu, &one(wp), wp, N)
-                    .mul(&ln_h, wp, N)
-                    .sub(&ln_g1, wp, N)
-                    .sub(&ln_g2, wp, N);
-                let t = ln.exp(wp, N, cc);
+                let ln = ExactNum::add_ref_body(nu, &one(wp), wp, N)
+                    .mul_body(&ln_h, wp, N)
+                    .sub_body(&ln_g1, wp, N)
+                    .sub_body(&ln_g2, wp, N);
+                let t = ln.exp_body(wp, N, cc);
                 // ln_gamma is ln|Γ|; restore sign(Γ(3/2)Γ(ν+3/2)).
                 if finite(&t) {
                     apply_gamma_pair_sign(t, &three_half, &nu_p, wp, cc)?
@@ -428,22 +428,23 @@ fn struve_series(
                     // Fall back to the factored form when the log path
                     // overflows; the factored form may still be representable
                     // after the division, or may correctly overflow.
-                    let pref = halfz.pow(&ExactNum::add_ref(nu, &one(wp), wp, N), wp, N, cc);
+                    let pref =
+                        halfz.pow_body(&ExactNum::add_ref_body(nu, &one(wp), wp, N), wp, N, cc);
                     let g1 = gamma_or_pole(&three_half, wp, cc)?;
                     let g2 = gamma_or_pole(&nu_p, wp, cc)?;
                     if !finite(&pref) || !finite(&g1) || !finite(&g2) || g2.is_zero() {
                         return None;
                     }
-                    pref.div(&g1.mul(&g2, wp, N), wp, N)
+                    pref.div_body(&g1.mul_body(&g2, wp, N), wp, N)
                 }
             } else {
-                let pref = halfz.pow(&ExactNum::add_ref(nu, &one(wp), wp, N), wp, N, cc);
+                let pref = halfz.pow_body(&ExactNum::add_ref_body(nu, &one(wp), wp, N), wp, N, cc);
                 let g1 = gamma_or_pole(&three_half, wp, cc)?;
                 let g2 = gamma_or_pole(&nu_p, wp, cc)?;
                 if !finite(&pref) || !finite(&g1) || !finite(&g2) || g2.is_zero() {
                     return None;
                 }
-                pref.div(&g1.mul(&g2, wp, N), wp, N)
+                pref.div_body(&g1.mul_body(&g2, wp, N), wp, N)
             }
         }
     };
@@ -456,7 +457,7 @@ fn struve_series(
     // If ν+3/2 = −m is a non-positive integer, terms 0..=m vanish identically
     // (Γ(k+ν+3/2) is a pole). Start at the first k that can be non-zero.
     // An index that does not fit in usize is an index-type limit, not a cap.
-    let nu_p0 = ExactNum::add_ref(nu, &three_half, wp, N);
+    let nu_p0 = ExactNum::add_ref_body(nu, &three_half, wp, N);
     if nonpos_int(&nu_p0) {
         let m = nu_p0.neg().to_u64(RoundingMode::None).ok()?;
         let k0 = m.checked_add(1)?;
@@ -470,16 +471,16 @@ fn struve_series(
             // is zero"; rebuild from the closed form when the previous
             // term vanished.
             let kk = ExactNum::from_u64(k as u64, wp);
-            let a = ExactNum::add_ref(&kk, &three_half, wp, N);
-            let b = ExactNum::add_ref(&a, nu, wp, N);
+            let a = ExactNum::add_ref_body(&kk, &three_half, wp, N);
+            let b = ExactNum::add_ref_body(&a, nu, wp, N);
             if nonpos_int(&a) || nonpos_int(&b) {
-                term = ExactNum::new(wp);
+                term = ExactNum::new_body(wp);
             } else if term.is_zero() {
                 // Rebuild the full 11.2.1 term, including (z/2)^{ν+1},
                 // after a skipped pole: (z/2)^{2k+ν+1} (-1)^k /
                 // (Γ(k+3/2) Γ(k+ν+3/2)).
-                let a = ExactNum::from_u64(k as u64, wp).add(&three_half, wp, N);
-                let b = ExactNum::add_ref(&a, nu, wp, N);
+                let a = ExactNum::from_u64(k as u64, wp).add_body(&three_half, wp, N);
+                let b = ExactNum::add_ref_body(&a, nu, wp, N);
                 let ga = match gamma_or_pole(&a, wp, cc) {
                     Some(g) => g,
                     None => {
@@ -494,23 +495,23 @@ fn struve_series(
                         continue;
                     }
                 };
-                let ln_h = halfz.ln(wp, N, cc);
-                let ln_ga = a.ln_gamma(wp, N, cc);
-                let ln_gb = b.ln_gamma(wp, N, cc);
+                let ln_h = halfz.ln_body(wp, N, cc);
+                let ln_ga = a.ln_gamma_body(wp, N, cc);
+                let ln_gb = b.ln_gamma_body(wp, N, cc);
                 term = if finite(&ln_h) && finite(&ln_ga) && finite(&ln_gb) {
                     let two_k_nu1 = ExactNum::from_u64((k as u64).saturating_mul(2), wp)
-                        .add(nu, wp, N)
-                        .add(&one(wp), wp, N);
+                        .add_body(nu, wp, N)
+                        .add_body(&one(wp), wp, N);
                     let ln = two_k_nu1
-                        .mul(&ln_h, wp, N)
-                        .sub(&ln_ga, wp, N)
-                        .sub(&ln_gb, wp, N);
-                    let t = ln.exp(wp, N, cc);
+                        .mul_body(&ln_h, wp, N)
+                        .sub_body(&ln_ga, wp, N)
+                        .sub_body(&ln_gb, wp, N);
+                    let t = ln.exp_body(wp, N, cc);
                     let t = if finite(&t) {
                         apply_gamma_pair_sign(t, &a, &b, wp, cc)
-                            .unwrap_or_else(|| ExactNum::new(wp))
+                            .unwrap_or_else(|| ExactNum::new_body(wp))
                     } else {
-                        ExactNum::new(wp)
+                        ExactNum::new_body(wp)
                     };
                     if !k.is_multiple_of(2) {
                         t.neg()
@@ -518,51 +519,54 @@ fn struve_series(
                         t
                     }
                 } else if finite(&ga) && finite(&gb) && !gb.is_zero() {
-                    let pow = halfz.pow(
+                    let pow = halfz.pow_body(
                         &ExactNum::from_u64((k as u64).saturating_mul(2), wp)
-                            .add(nu, wp, N)
-                            .add(&one(wp), wp, N),
+                            .add_body(nu, wp, N)
+                            .add_body(&one(wp), wp, N),
                         wp,
                         N,
                         cc,
                     );
-                    let t = pow.div(&ga.mul(&gb, wp, N), wp, N);
+                    let t = pow.div_body(&ga.mul_body(&gb, wp, N), wp, N);
                     if !k.is_multiple_of(2) {
                         t.neg()
                     } else {
                         t
                     }
                 } else {
-                    ExactNum::new(wp)
+                    ExactNum::new_body(wp)
                 };
             } else {
-                let kp = ExactNum::add_ref(&kk, &half(wp), wp, N);
-                let kpn = ExactNum::add_ref(&kp, nu, wp, N);
-                let den = ExactNum::mul_ref(&kp, &kpn, wp, N);
+                let kp = ExactNum::add_ref_body(&kk, &half(wp), wp, N);
+                let kpn = ExactNum::add_ref_body(&kp, nu, wp, N);
+                let den = ExactNum::mul_ref_body(&kp, &kpn, wp, N);
                 if den.is_zero() || !finite(&den) {
-                    term = ExactNum::new(wp);
+                    term = ExactNum::new_body(wp);
                 } else {
-                    term = term.mul(&z2, wp, N).div(&den, wp, N).neg();
+                    term = term.mul_body(&z2, wp, N).div_body(&den, wp, N).neg();
                 }
             }
         }
         if finite(&term) && !term.is_zero() {
             peak = peak.max(exp_of(&term));
-            sum = sum.add(&term, wp, N);
+            sum = sum.add_body(&term, wp, N);
             // Geometric tail once |t_{k+1}/t_k| ≤ 1/2, i.e.
             // |(z/2)^2| / |(k+3/2)(k+ν+3/2)| ≤ 1/2.
-            let kp = ExactNum::from_u64(k as u64, wp).add(&three_half, wp, N);
-            let kpn = ExactNum::add_ref(&kp, nu, wp, N);
-            let den = ExactNum::mul_ref(&kp, &kpn, wp, N);
+            let kp = ExactNum::from_u64(k as u64, wp).add_body(&three_half, wp, N);
+            let kpn = ExactNum::add_ref_body(&kp, nu, wp, N);
+            let den = ExactNum::mul_ref_body(&kp, &kpn, wp, N);
             if finite(&den) && !den.is_zero() {
-                let ratio_up = ExactNum::div_ref(&z2, &den, wp, UP).abs();
+                let ratio_up = ExactNum::div_ref_body(&z2, &den, wp, UP).abs();
                 if ratio_up.compare(&half(wp)) != Some(1) {
                     // r ≤ 1/2: the remaining tail after this term is at most
                     // |term| r / (1-r) ≤ |term|. Stop once that is 2^{-(wp-lost)}
                     // below the sum; otherwise keep adding terms at this wp.
-                    let one_m = ExactNum::sub_ref(&one(wp), &ratio_up, wp, DN);
+                    let one_m = ExactNum::sub_ref_body(&one(wp), &ratio_up, wp, DN);
                     let tail_exp = if one_m.is_positive() {
-                        exp_of(&ExactNum::mul_ref(&term, &ratio_up, wp, UP).div(&one_m, wp, UP))
+                        exp_of(
+                            &ExactNum::mul_ref_body(&term, &ratio_up, wp, UP)
+                                .div_body(&one_m, wp, UP),
+                        )
                     } else {
                         exp_of(&term)
                     };
@@ -599,7 +603,7 @@ fn asym_gate(z: &ExactNum, nu: &ExactNum, wp: usize) -> bool {
         return false;
     }
     // |ν| ≥ z/2 → series / other methods only.
-    let bound = ExactNum::div_ref(z, &two(wp), wp, DN);
+    let bound = ExactNum::div_ref_body(z, &two(wp), wp, DN);
     if nu.abs_cmp(&bound) != Some(-1) {
         return false;
     }
@@ -610,7 +614,7 @@ fn ceil_m_min(nu: &ExactNum, wp: usize) -> Option<usize> {
     // m ≥ ν - 1/2, m ≥ 0. Compute ceil(ν-1/2) if positive.
     // If that integer does not fit in usize, this path is unavailable
     // (the caller falls back); that is an index-type limit, not a cap.
-    let t = ExactNum::sub_ref(nu, &half(wp), wp, UP);
+    let t = ExactNum::sub_ref_body(nu, &half(wp), wp, UP);
     if t.is_negative() || t.is_zero() {
         return Some(0);
     }
@@ -626,19 +630,21 @@ fn struve_asym(z: &ExactNum, nu: &ExactNum, wp: usize, cc: &mut Consts) -> Optio
         return None;
     }
     let m_min = ceil_m_min(nu, wp)?;
-    let halfz = ExactNum::div_ref(z, &two(wp), wp, N);
-    let pi = cc.pi(wp, N);
+    let halfz = ExactNum::div_ref_body(z, &two(wp), wp, N);
+    let pi = cc.pi_body(wp, N);
     let halfv = half(wp);
     // t_0 = Γ(1/2) (z/2)^{ν-1} / (π Γ(ν+1/2))
-    let g_half = halfv.gamma(wp, N, cc);
-    let nu_ph = ExactNum::add_ref(nu, &halfv, wp, N);
+    let g_half = halfv.gamma_body(wp, N, cc);
+    let nu_ph = ExactNum::add_ref_body(nu, &halfv, wp, N);
     let g_nup = gamma_or_pole(&nu_ph, wp, cc)?;
-    let pow0 = halfz.pow(&ExactNum::sub_ref(nu, &one(wp), wp, N), wp, N, cc);
+    let pow0 = halfz.pow_body(&ExactNum::sub_ref_body(nu, &one(wp), wp, N), wp, N, cc);
     if !finite(&g_half) || !finite(&pow0) {
         return None;
     }
-    let mut term = g_half.mul(&pow0, wp, N).div(&pi.mul(&g_nup, wp, N), wp, N);
-    let mut sum = ExactNum::new(wp);
+    let mut term = g_half
+        .mul_body(&pow0, wp, N)
+        .div_body(&pi.mul_body(&g_nup, wp, N), wp, N);
+    let mut sum = ExactNum::new_body(wp);
     let mut k = 0usize;
     // Unless the series terminates, the first omitted term is `term` when
     // the loops below stop (it is not yet added to `sum`).
@@ -654,9 +660,9 @@ fn struve_asym(z: &ExactNum, nu: &ExactNum, wp: usize, cc: &mut Consts) -> Optio
         }
         // Pole in the next factor means the series of 11.6.1 terminates exactly
         // after the terms already added (1/Γ = 0 from here on).
-        let den_shift = ExactNum::sub_ref(
+        let den_shift = ExactNum::sub_ref_body(
             nu,
-            &ExactNum::from_u64(k as u64, wp).add(&halfv, wp, N),
+            &ExactNum::from_u64(k as u64, wp).add_body(&halfv, wp, N),
             wp,
             N,
         );
@@ -667,22 +673,20 @@ fn struve_asym(z: &ExactNum, nu: &ExactNum, wp: usize, cc: &mut Consts) -> Optio
             break;
         }
         if !term.is_zero() {
-            sum = sum.add(&term, wp, N);
+            sum = sum.add_body(&term, wp, N);
         }
         // t_{k+1} = t_k * (k+1/2) * 4 / z^2 * (ν-k-1/2)
-        let num = ExactNum::from_u64(k as u64, wp).add(&halfv, wp, N).mul(
-            &ExactNum::from_u8(4, wp),
-            wp,
-            N,
-        );
-        let z2 = z.sqr(wp, N);
+        let num = ExactNum::from_u64(k as u64, wp)
+            .add_body(&halfv, wp, N)
+            .mul_body(&ExactNum::from_u8(4, wp), wp, N);
+        let z2 = z.sqr_body(wp, N);
         if den_shift.is_zero() || !finite(&den_shift) || !finite(&z2) || z2.is_zero() {
             terminated = true;
             break;
         }
-        let next = ExactNum::mul_ref(&term, &num, wp, N)
-            .mul(&den_shift, wp, N)
-            .div(&z2, wp, N);
+        let next = ExactNum::mul_ref_body(&term, &num, wp, N)
+            .mul_body(&den_shift, wp, N)
+            .div_body(&z2, wp, N);
         // If |next| > |term| we have passed the useful region before m_min.
         if k + 1 < m_min && finite(&next) && !term.is_zero() && next.abs_cmp(&term) == Some(1) {
             return None;
@@ -702,9 +706,9 @@ fn struve_asym(z: &ExactNum, nu: &ExactNum, wp: usize, cc: &mut Consts) -> Optio
             if !finite(&term) {
                 return None;
             }
-            let den_shift = ExactNum::sub_ref(
+            let den_shift = ExactNum::sub_ref_body(
                 nu,
-                &ExactNum::from_u64(k as u64, wp).add(&halfv, wp, N),
+                &ExactNum::from_u64(k as u64, wp).add_body(&halfv, wp, N),
                 wp,
                 N,
             );
@@ -712,7 +716,7 @@ fn struve_asym(z: &ExactNum, nu: &ExactNum, wp: usize, cc: &mut Consts) -> Optio
                 // Next term vanishes identically; current omitted can be added and
                 // the remainder is then zero.
                 if !term.is_zero() {
-                    sum = sum.add(&term, wp, N);
+                    sum = sum.add_body(&term, wp, N);
                 }
                 terminated = true;
                 break;
@@ -731,37 +735,35 @@ fn struve_asym(z: &ExactNum, nu: &ExactNum, wp: usize, cc: &mut Consts) -> Optio
             // keep going a few terms and leave the decision until after Y is
             // added, but cap the number of extra terms.
             if !term.is_zero() {
-                sum = sum.add(&term, wp, N);
+                sum = sum.add_body(&term, wp, N);
             }
-            let num = ExactNum::from_u64(k as u64, wp).add(&halfv, wp, N).mul(
-                &ExactNum::from_u8(4, wp),
-                wp,
-                N,
-            );
-            let z2 = z.sqr(wp, N);
+            let num = ExactNum::from_u64(k as u64, wp)
+                .add_body(&halfv, wp, N)
+                .mul_body(&ExactNum::from_u8(4, wp), wp, N);
+            let z2 = z.sqr_body(wp, N);
             if den_shift.is_zero() || z2.is_zero() {
                 terminated = true;
                 break;
             }
             let pv = prev.insert(term);
-            term = ExactNum::mul_ref(pv, &num, wp, N)
-                .mul(&den_shift, wp, N)
-                .div(&z2, wp, N);
+            term = ExactNum::mul_ref_body(pv, &num, wp, N)
+                .mul_body(&den_shift, wp, N)
+                .div_body(&z2, wp, N);
             k = k.checked_add(1)?;
             if k.saturating_sub(m_min) > 65_536 {
                 break;
             }
         }
     }
-    let y = z.bessel_y(nu, wp, N, cc);
+    let y = z.bessel_y_body(nu, wp, N, cc);
     if !finite(&y) {
         return None;
     }
-    let h = ExactNum::add_ref(&y, &sum, wp, N);
+    let h = ExactNum::add_ref_body(&y, &sum, wp, N);
     if !finite(&h) {
         return None;
     }
-    let rem = if terminated { ExactNum::new(wp) } else { term };
+    let rem = if terminated { ExactNum::new_body(wp) } else { term };
     let rem = rem.abs();
     let peak = exp_of(&y).max(exp_of(&sum)).max(exp_of(&h));
     let lost = 2 * bitlen(k.saturating_add(2)) + 8;
@@ -795,39 +797,42 @@ fn k_tail(
     wp: usize,
     cc: &mut Consts,
 ) -> Option<ExactNum> {
-    let tt = t.sqr(wp, UP);
-    let one_tt_dn = one(wp).add(&t.sqr(wp, DN), wp, DN);
+    let tt = t.sqr_body(wp, UP);
+    let one_tt_dn = one(wp).add_body(&t.sqr_body(wp, DN), wp, DN);
     if !one_tt_dn.is_positive() {
         return None;
     }
     // Upper bound of |2 μ t / (1+t^2)| on [T, ∞) for the decaying estimate.
-    let two_mu_abs = two(wp).mul(&mu.abs_ref(), wp, UP);
+    let two_mu_abs = two(wp).mul_body(&mu.abs_ref(), wp, UP);
     let frac_up = if ExactNum::from_u8(1, wp).abs_cmp(t) != Some(1) {
         // T >= 1: t/(1+t^2) <= T/(1+T^2)
         two_mu_abs
-            .mul(t, wp, UP)
-            .div(&one(wp).add(&tt, wp, DN), wp, UP)
+            .mul_body(t, wp, UP)
+            .div_body(&one(wp).add_body(&tt, wp, DN), wp, UP)
     } else {
         // T < 1: t/(1+t^2) <= T
-        two_mu_abs.mul(t, wp, UP)
+        two_mu_abs.mul_body(t, wp, UP)
     };
-    let den_dn = ExactNum::sub_ref(z, &frac_up, wp, DN);
+    let den_dn = ExactNum::sub_ref_body(z, &frac_up, wp, DN);
     if !den_dn.is_positive() {
         return None;
     }
-    let one_tt = one(wp).add(&tt, wp, UP);
-    let ln_u = one_tt.ln(wp, UP, cc);
+    let one_tt = one(wp).add_body(&tt, wp, UP);
+    let ln_u = one_tt.ln_body(wp, UP, cc);
     if !finite(&ln_u) {
         return None;
     }
     // f(T) = exp(-z T + μ ln(1+T^2)), upper bound.
-    let expo_up =
-        ExactNum::mul_ref(mu, &ln_u, wp, UP).sub(&ExactNum::mul_ref(z, t, wp, DN), wp, UP);
-    let f_up = expo_up.exp(wp, UP, cc);
+    let expo_up = ExactNum::mul_ref_body(mu, &ln_u, wp, UP).sub_body(
+        &ExactNum::mul_ref_body(z, t, wp, DN),
+        wp,
+        UP,
+    );
+    let f_up = expo_up.exp_body(wp, UP, cc);
     if !finite(&f_up) {
         return None;
     }
-    let tb = ExactNum::div_ref(&f_up, &den_dn, wp, UP);
+    let tb = ExactNum::div_ref_body(&f_up, &den_dn, wp, UP);
     if finite(&tb) {
         Some(tb)
     } else {
@@ -836,11 +841,11 @@ fn k_tail(
 }
 
 fn pick_k_t(z: &ExactNum, mu: &ExactNum, wp: usize, cc: &mut Consts) -> Option<ExactNum> {
-    let target = one(wp).ldexp(-((wp as i64) + 8), wp, N);
+    let target = one(wp).ldexp_body(-((wp as i64) + 8), wp, N);
     // T ≈ (wp+16) ln 2 / z, then bump until the tail is small.
-    let ln2 = two(wp).ln(wp, N, cc);
-    let num = ExactNum::from_u64((wp as u64).saturating_add(16), wp).mul(&ln2, wp, N);
-    let mut t = num.div(z, wp, UP);
+    let ln2 = two(wp).ln_body(wp, N, cc);
+    let num = ExactNum::from_u64((wp as u64).saturating_add(16), wp).mul_body(&ln2, wp, N);
+    let mut t = num.div_body(z, wp, UP);
     if !finite(&t) || t.is_negative() || t.is_zero() {
         t = one(wp);
     }
@@ -850,7 +855,7 @@ fn pick_k_t(z: &ExactNum, mu: &ExactNum, wp: usize, cc: &mut Consts) -> Option<E
                 return Some(t);
             }
         }
-        t = t.mul(&ExactNum::from_u8(3, wp).div(&two(wp), wp, N), wp, UP);
+        t = t.mul_body(&ExactNum::from_u8(3, wp).div_body(&two(wp), wp, N), wp, UP);
         if t.exponent()? > 16 {
             return None;
         }
@@ -867,15 +872,15 @@ fn g_jet(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Option<Vec<ExactNum>> {
-    let one_tt = one(wp).add(&t.sqr(wp, rm), wp, rm);
+    let one_tt = one(wp).add_body(&t.sqr_body(wp, rm), wp, rm);
     if !one_tt.is_positive() {
         return None;
     }
-    let ln = one_tt.ln(wp, rm, cc);
+    let ln = one_tt.ln_body(wp, rm, cc);
     if !finite(&ln) {
         return None;
     }
-    let g0 = ExactNum::mul_ref(mu, &ln, wp, rm).exp(wp, rm, cc);
+    let g0 = ExactNum::mul_ref_body(mu, &ln, wp, rm).exp_body(wp, rm, cc);
     if !finite(&g0) {
         return None;
     }
@@ -883,16 +888,17 @@ fn g_jet(
     for n in 1..=n_jet {
         // (1+t^2) g^{(n)} = 2t (μ-(n-1)) g^{(n-1)} + (n-1)(2μ-(n-2)) g^{(n-2)}
         let nm1 = ExactNum::from_u64(n as u64 - 1, wp);
-        let coef1 = two(wp)
-            .mul(t, wp, rm)
-            .mul(&ExactNum::sub_ref(mu, &nm1, wp, rm), wp, rm);
-        let mut rhs = ExactNum::mul_ref(&coef1, &g[n - 1], wp, rm);
+        let coef1 =
+            two(wp)
+                .mul_body(t, wp, rm)
+                .mul_body(&ExactNum::sub_ref_body(mu, &nm1, wp, rm), wp, rm);
+        let mut rhs = ExactNum::mul_ref_body(&coef1, &g[n - 1], wp, rm);
         if n >= 2 {
             let nm2 = ExactNum::from_u64(n as u64 - 2, wp);
-            let coef2 = nm1.mul(&two(wp).mul(mu, wp, rm).sub(&nm2, wp, rm), wp, rm);
-            rhs = rhs.add(&coef2.mul(&g[n - 2], wp, rm), wp, rm);
+            let coef2 = nm1.mul_body(&two(wp).mul_body(mu, wp, rm).sub_body(&nm2, wp, rm), wp, rm);
+            rhs = rhs.add_body(&coef2.mul_body(&g[n - 2], wp, rm), wp, rm);
         }
-        let gn = rhs.div(&one_tt, wp, rm);
+        let gn = rhs.div_body(&one_tt, wp, rm);
         if !finite(&gn) {
             return None;
         }
@@ -915,9 +921,9 @@ fn k_panel_width(wp: usize) -> ExactNum {
     let n = k_n_jet(wp);
     let need = (wp as i64).saturating_add(16);
     let bits = (need + n as i64) / (n as i64 + 1);
-    let rho = ExactNum::from_u8(9, wp).div(&ExactNum::from_u8(10, wp), wp, DN);
-    let h = rho.ldexp_ref(-bits, wp, DN);
-    let half_rho = rho.ldexp(-1, wp, DN);
+    let rho = ExactNum::from_u8(9, wp).div_body(&ExactNum::from_u8(10, wp), wp, DN);
+    let h = rho.ldexp_ref_body(-bits, wp, DN);
+    let half_rho = rho.ldexp_body(-1, wp, DN);
     if finite(&h) && h.is_positive() && h.abs_cmp(&half_rho) == Some(-1) {
         h
     } else {
@@ -941,11 +947,11 @@ fn inc_exp_moments(
     if !z.is_positive() || !h.is_positive() {
         return None;
     }
-    let zh = ExactNum::mul_ref(z, h, wp, N);
+    let zh = ExactNum::mul_ref_body(z, h, wp, N);
     if !finite(&zh) {
         return None;
     }
-    let ln_h = h.ln(wp, N, cc);
+    let ln_h = h.ln_body(wp, N, cc);
     if !finite(&ln_h) {
         return None;
     }
@@ -957,27 +963,27 @@ fn inc_exp_moments(
             return None;
         }
         let kp1 = ExactNum::from_u64((k as u64).saturating_add(1), wp);
-        let expo = ExactNum::mul_ref(&kp1, ln_h, wp, N).sub(zh, wp, N);
-        let mut sum = expo.exp(wp, N, cc).div(&kp1, wp, N);
+        let expo = ExactNum::mul_ref_body(&kp1, ln_h, wp, N).sub_body(zh, wp, N);
+        let mut sum = expo.exp_body(wp, N, cc).div_body(&kp1, wp, N);
         if !finite(&sum) {
             return None;
         }
         // The first term is `sum` itself: the next one is read from it (`mul_ref` is
         // bit-identical to `mul`), each later one from the term before.
-        let mut term = ExactNum::mul_ref(&sum, zh, wp, N);
+        let mut term = ExactNum::mul_ref_body(&sum, zh, wp, N);
         let mut j = 0usize;
         loop {
             let den = ExactNum::from_u64((k as u64).saturating_add(2).saturating_add(j as u64), wp);
             if j > 0 {
-                term = term.mul(zh, wp, N);
+                term = term.mul_body(zh, wp, N);
             }
-            term = term.div(&den, wp, N);
+            term = term.div_body(&den, wp, N);
             if !finite(&term) {
                 return None;
             }
-            sum = sum.add(&term, wp, N);
+            sum = sum.add_body(&term, wp, N);
             let small = term.is_zero()
-                || term.abs_cmp(&one(wp).ldexp(-((wp as i64) + 16), wp, N).mul(
+                || term.abs_cmp(&one(wp).ldexp_body(-((wp as i64) + 16), wp, N).mul_body(
                     &sum.abs_ref(),
                     wp,
                     UP,
@@ -993,18 +999,18 @@ fn inc_exp_moments(
             None
         }
     };
-    let mut out: Vec<ExactNum> = (0..=n).map(|_| ExactNum::new(wp)).collect();
+    let mut out: Vec<ExactNum> = (0..=n).map(|_| ExactNum::new_body(wp)).collect();
     out[n] = lower(n, &zh, &ln_h, cc)?;
     for k in (1..=n).rev() {
         let expo = ExactNum::from_u64(k as u64, wp)
-            .mul(&ln_h, wp, N)
-            .sub(&zh, wp, N);
-        let pow = expo.exp(wp, N, cc);
+            .mul_body(&ln_h, wp, N)
+            .sub_body(&zh, wp, N);
+        let pow = expo.exp_body(wp, N, cc);
         if !finite(&pow) {
             return None;
         }
-        let num = ExactNum::mul_ref(z, &out[k], wp, N).add(&pow, wp, N);
-        let ik = num.div(&ExactNum::from_u64(k as u64, wp), wp, N);
+        let num = ExactNum::mul_ref_body(z, &out[k], wp, N).add_body(&pow, wp, N);
+        let ik = num.div_body(&ExactNum::from_u64(k as u64, wp), wp, N);
         if !finite(&ik) {
             return None;
         }
@@ -1026,10 +1032,10 @@ fn k_panel(
     wp: usize,
     cc: &mut Consts,
 ) -> Option<(ExactNum, ExactNum)> {
-    if a.is_negative() || ExactNum::sub_ref(b, a, wp, DN).is_negative() {
+    if a.is_negative() || ExactNum::sub_ref_body(b, a, wp, DN).is_negative() {
         return None;
     }
-    let h = ExactNum::sub_ref(b, a, wp, N);
+    let h = ExactNum::sub_ref_body(b, a, wp, N);
     if !h.is_positive() || !finite(&h) {
         return None;
     }
@@ -1039,70 +1045,74 @@ fn k_panel(
         return None;
     }
     let moments = inc_exp_moments(z, &h, n, wp, cc)?;
-    let emza = ExactNum::mul_ref(z, a, wp, N).neg().exp(wp, N, cc);
+    let emza = ExactNum::mul_ref_body(z, a, wp, N)
+        .neg()
+        .exp_body(wp, N, cc);
     if !finite(&emza) {
         return None;
     }
-    let mut integ = ExactNum::new(wp);
+    let mut integ = ExactNum::new_body(wp);
     let mut fac = one(wp);
     for k in 0..n {
         if k > 0 {
-            fac = fac.mul(&ExactNum::from_u64(k as u64, wp), wp, N);
+            fac = fac.mul_body(&ExactNum::from_u64(k as u64, wp), wp, N);
         }
         if fac.is_zero() || !finite(&fac) || !finite(&moments[k]) || !finite(&g[k]) {
             return None;
         }
-        let term = ExactNum::div_ref(&g[k], &fac, wp, N).mul(&moments[k], wp, N);
-        integ = integ.add(&term, wp, N);
+        let term = ExactNum::div_ref_body(&g[k], &fac, wp, N).mul_body(&moments[k], wp, N);
+        integ = integ.add_body(&term, wp, N);
     }
-    integ = integ.mul(&emza, wp, N);
+    integ = integ.mul_body(&emza, wp, N);
     if !finite(&integ) {
         return None;
     }
     // |g^{(n)}(ξ)| ≤ n! / ρ^n * M,  |R| ≤ e^{-za} M I_n / ρ^n
     // ≤ e^{-za} M h^{n+1} / ((n+1) ρ^n).
-    let rho = ExactNum::from_u8(9, wp).div(&ExactNum::from_u8(10, wp), wp, DN);
+    let rho = ExactNum::from_u8(9, wp).div_body(&ExactNum::from_u8(10, wp), wp, DN);
     if !rho.is_positive() {
         return None;
     }
     // |1+ζ^2| ≥ 1-ρ^2 on the ρ-neighborhood of the real axis;
     // |1+ζ^2| ≤ 1+(|x|+ρ)^2 with |x| ≤ max(a,b).
-    let one_minus_rho2 = one(wp).sub(&rho.sqr(wp, UP), wp, DN);
+    let one_minus_rho2 = one(wp).sub_body(&rho.sqr_body(wp, UP), wp, DN);
     if !one_minus_rho2.is_positive() {
         return None;
     }
     let xmax = if b.abs_cmp(a) == Some(-1) { a.abs_ref() } else { b.abs_ref() };
-    let max_abs = one(wp).add(&xmax.add(&rho, wp, UP).sqr(wp, UP), wp, UP);
+    let max_abs = one(wp).add_body(&xmax.add_body(&rho, wp, UP).sqr_body(wp, UP), wp, UP);
     let m = if mu.is_negative() {
-        let ln = one_minus_rho2.ln(wp, DN, cc);
+        let ln = one_minus_rho2.ln_body(wp, DN, cc);
         if !finite(&ln) {
             return None;
         }
         // (min)^μ with μ<0: smaller min gives a larger value.
-        ExactNum::mul_ref(mu, &ln, wp, UP).exp(wp, UP, cc)
+        ExactNum::mul_ref_body(mu, &ln, wp, UP).exp_body(wp, UP, cc)
     } else {
-        let ln = max_abs.ln(wp, UP, cc);
+        let ln = max_abs.ln_body(wp, UP, cc);
         if !finite(&ln) {
             return None;
         }
-        ExactNum::mul_ref(mu, &ln, wp, UP).exp(wp, UP, cc)
+        ExactNum::mul_ref_body(mu, &ln, wp, UP).exp_body(wp, UP, cc)
     };
     if !finite(&m) {
         return None;
     }
-    let e_up = ExactNum::mul_ref(z, a, wp, DN).neg().exp(wp, UP, cc);
+    let e_up = ExactNum::mul_ref_body(z, a, wp, DN)
+        .neg()
+        .exp_body(wp, UP, cc);
     if !finite(&e_up) {
         return None;
     }
-    let h_up = ExactNum::sub_ref(b, a, wp, UP);
-    let h_over_rho = ExactNum::div_ref(&h_up, &rho, wp, UP);
-    let pow = h_over_rho.pow(&ExactNum::from_u64(n as u64, wp), wp, UP, cc);
+    let h_up = ExactNum::sub_ref_body(b, a, wp, UP);
+    let h_over_rho = ExactNum::div_ref_body(&h_up, &rho, wp, UP);
+    let pow = h_over_rho.pow_body(&ExactNum::from_u64(n as u64, wp), wp, UP, cc);
     let np1 = ExactNum::from_u64((n as u64).saturating_add(1), wp);
     let rem = e_up
-        .mul(&m, wp, UP)
-        .mul(&h_up, wp, UP)
-        .mul(&pow, wp, UP)
-        .div(&np1, wp, UP);
+        .mul_body(&m, wp, UP)
+        .mul_body(&h_up, wp, UP)
+        .mul_body(&pow, wp, UP)
+        .div_body(&np1, wp, UP);
     if !finite(&rem) {
         return None;
     }
@@ -1122,12 +1132,12 @@ fn panel_mid_or_stall(
     target: &ExactNum,
     wp: usize,
 ) -> Option<ExactNum> {
-    let w = ExactNum::sub_ref(b, a, wp, N);
+    let w = ExactNum::sub_ref_body(b, a, wp, N);
     let wexp = w.exponent()?;
     if wexp < -((wp as i64) + 16) {
         return None;
     }
-    let mid = ExactNum::add_ref(a, b, wp, N).ldexp(-1, wp, N);
+    let mid = ExactNum::add_ref_body(a, b, wp, N).ldexp_body(-1, wp, N);
     if let Some(rem) = rem {
         if !finite(rem) {
             return None;
@@ -1141,9 +1151,9 @@ fn panel_mid_or_stall(
         // fit (ρ ≲ half_h). If 0.9 mid already exceeds half_h, the
         // geometry is valid and bisection will not fix a failed majorant
         // or Taylor jet (the ν=100, z=1000 hang).
-        let half_h = w.ldexp(-1, wp, N);
-        let nine_tenth = ExactNum::from_u8(9, wp).div(&ExactNum::from_u8(10, wp), wp, DN);
-        let r1 = ExactNum::mul_ref(&mid, &nine_tenth, wp, DN);
+        let half_h = w.ldexp_body(-1, wp, N);
+        let nine_tenth = ExactNum::from_u8(9, wp).div_body(&ExactNum::from_u8(10, wp), wp, DN);
+        let r1 = ExactNum::mul_ref_body(&mid, &nine_tenth, wp, DN);
         if r1.abs_cmp(&half_h) == Some(1) {
             return None;
         }
@@ -1184,35 +1194,35 @@ fn struve_k_integral(
     if !z.is_positive() {
         return None;
     }
-    let mu = ExactNum::sub_ref(nu, &half(wp), wp, N);
+    let mu = ExactNum::sub_ref_body(nu, &half(wp), wp, N);
     let t_end = pick_k_t(z, &mu, wp, cc)?;
     let tb = k_tail(&t_end, z, &mu, wp, cc)?;
-    let target = one(wp).ldexp(-((wp as i64) + 8), wp, N);
+    let target = one(wp).ldexp_body(-((wp as i64) + 8), wp, N);
     // Panels sized so the Cauchy remainder on g, not a Taylor jet of the
     // exponential, meets the working precision (width ~ ρ/e, independent
     // of 1/z except for a last short panel).
     let width = k_panel_width(wp);
     let h_base: &ExactNum = if !finite(&width) || !width.is_positive() { &t_end } else { &width };
     let h_cap;
-    let h: &ExactNum = match ExactNum::div_ref(&t_end, h_base, wp, UP).exponent() {
+    let h: &ExactNum = match ExactNum::div_ref_body(&t_end, h_base, wp, UP).exponent() {
         Some(e) if e > 16 => {
-            h_cap = ExactNum::div_ref(&t_end, &ExactNum::from_u32(65_536, wp), wp, UP);
+            h_cap = ExactNum::div_ref_body(&t_end, &ExactNum::from_u32(65_536, wp), wp, UP);
             &h_cap
         }
         _ => h_base,
     };
     // Panel endpoints: `pts` and `t_end` (index END); panels hold indices.
     let mut pts: Vec<ExactNum> = Vec::new();
-    pts.push(ExactNum::new(wp));
+    pts.push(ExactNum::new_body(wp));
     let mut stack: Vec<(usize, usize, Option<i64>)> = Vec::new();
     let mut li = 0usize;
     loop {
-        if ExactNum::sub_ref(&t_end, &pts[li], wp, DN).is_negative()
-            || ExactNum::sub_ref(&t_end, &pts[li], wp, DN).is_zero()
+        if ExactNum::sub_ref_body(&t_end, &pts[li], wp, DN).is_negative()
+            || ExactNum::sub_ref_body(&t_end, &pts[li], wp, DN).is_zero()
         {
             break;
         }
-        let right = ExactNum::add_ref(&pts[li], h, wp, UP);
+        let right = ExactNum::add_ref_body(&pts[li], h, wp, UP);
         if right.abs_cmp(&t_end) != Some(-1) {
             stack.push((li, END, None));
             break;
@@ -1222,7 +1232,7 @@ fn struve_k_integral(
         stack.push((li, ri, None));
         li = ri;
     }
-    let mut acc = ExactNum::new(wp);
+    let mut acc = ExactNum::new_body(wp);
     let mut rem_acc = tb;
     let mut panels = 0usize;
     while let Some((ia, ib, parent_re)) = stack.pop() {
@@ -1232,8 +1242,8 @@ fn struve_k_integral(
         }
         match k_panel(at(&pts, &t_end, ia), at(&pts, &t_end, ib), z, &mu, wp, cc) {
             Some((val, rem)) if rem.abs_cmp(&target) != Some(1) => {
-                acc = acc.add(&val, wp, N);
-                rem_acc = rem_acc.add(&rem, wp, UP);
+                acc = acc.add_body(&val, wp, N);
+                rem_acc = rem_acc.add_body(&rem, wp, UP);
             }
             other => {
                 let rem_ref = other.as_ref().map(|(_, rem)| rem);
@@ -1259,27 +1269,29 @@ fn struve_k_integral(
         return None;
     }
     // C = 2 (z/2)^ν / (√π Γ(ν+1/2))
-    let nu_ph = ExactNum::add_ref(nu, &half(wp), wp, N);
+    let nu_ph = ExactNum::add_ref_body(nu, &half(wp), wp, N);
     if nonpos_int(&nu_ph) {
         return None;
     }
     let g = gamma_or_pole(&nu_ph, wp, cc)?;
-    let pi = cc.pi(wp, N);
-    let sqrt_pi = pi.sqrt(wp, N);
-    let halfz = ExactNum::div_ref(z, &two(wp), wp, N);
+    let pi = cc.pi_body(wp, N);
+    let sqrt_pi = pi.sqrt_body(wp, N);
+    let halfz = ExactNum::div_ref_body(z, &two(wp), wp, N);
     let c = if halfz.is_positive() {
-        let ln_h = halfz.ln(wp, N, cc);
-        let ln_g = nu_ph.ln_gamma(wp, N, cc);
-        let ln_spi = sqrt_pi.ln(wp, N, cc);
+        let ln_h = halfz.ln_body(wp, N, cc);
+        let ln_g = nu_ph.ln_gamma_body(wp, N, cc);
+        let ln_spi = sqrt_pi.ln_body(wp, N, cc);
         if finite(&ln_h) && finite(&ln_g) && finite(&ln_spi) && !g.is_negative() {
-            let ln = ExactNum::mul_ref(nu, &ln_h, wp, N)
-                .add(&two(wp).ln(wp, N, cc), wp, N)
-                .sub(&ln_spi, wp, N)
-                .sub(&ln_g, wp, N);
-            ln.exp(wp, N, cc)
+            let ln = ExactNum::mul_ref_body(nu, &ln_h, wp, N)
+                .add_body(&two(wp).ln_body(wp, N, cc), wp, N)
+                .sub_body(&ln_spi, wp, N)
+                .sub_body(&ln_g, wp, N);
+            ln.exp_body(wp, N, cc)
         } else {
-            let pow = halfz.pow(nu, wp, N, cc);
-            two(wp).mul(&pow, wp, N).div(&sqrt_pi.mul(&g, wp, N), wp, N)
+            let pow = halfz.pow_body(nu, wp, N, cc);
+            two(wp)
+                .mul_body(&pow, wp, N)
+                .div_body(&sqrt_pi.mul_body(&g, wp, N), wp, N)
         }
     } else {
         return None;
@@ -1287,11 +1299,11 @@ fn struve_k_integral(
     if !finite(&c) {
         return None;
     }
-    let k = ExactNum::mul_ref(&c, &acc, wp, N);
+    let k = ExactNum::mul_ref_body(&c, &acc, wp, N);
     if !finite(&k) {
         return None;
     }
-    let rem = c.abs().mul(&rem_acc, wp, UP);
+    let rem = c.abs().mul_body(&rem_acc, wp, UP);
     let lost = 2 * bitlen(panels) + 8;
     let tail = if rem.is_zero() || !finite(&rem) { i64::MIN / 4 } else { exp_of(&rem) };
     let good = bits_good(wp, exp_of(&k), exp_of(&k), lost, tail);
@@ -1309,11 +1321,11 @@ fn struve_via_k(
     cc: &mut Consts,
 ) -> Option<(ExactNum, i64)> {
     let (k, gk) = struve_k_integral(z, nu, wp, cc)?;
-    let y = z.bessel_y(nu, wp, N, cc);
+    let y = z.bessel_y_body(nu, wp, N, cc);
     if !finite(&y) {
         return None;
     }
-    let h = ExactNum::add_ref(&y, &k, wp, N);
+    let h = ExactNum::add_ref_body(&y, &k, wp, N);
     if !finite(&h) {
         return None;
     }
@@ -1340,7 +1352,7 @@ fn struve_h_positive(
     // 11.2.1 when it is cheap, or when |ν| is comparable to |z| (11.6.1
     // is gated at |ν| >= z/2) and the term count is not a hang.
     let nu_ge_half_z = {
-        let halfz = z.ldexp_ref(-1, 64, N);
+        let halfz = z.ldexp_ref_body(-1, 64, N);
         nu.abs_cmp(&halfz) != Some(-1)
     };
     let k_safe = maclaurin_k_est(z).is_some_and(|k| k <= 16_384);
@@ -1376,10 +1388,10 @@ pub(super) fn struve_h_word(
     // DLMF 11.6.1 + 10.7.8: H_ν(+∞) is 0, 2/π, or +∞ according as
     // ν<1, ν=1, or ν>1. Non-finite ν still refuses.
     if z.is_inf() && z.is_positive() && finite(nu) {
-        let d = ExactNum::sub_ref(nu, &one(work_p(p)), work_p(p), N);
+        let d = ExactNum::sub_ref_body(nu, &one(work_p(p)), work_p(p), N);
         if d.is_zero() {
             let wrk = work_p(p);
-            return finish(two(wrk).div(&cc.pi(wrk, N), wrk, N), p, rm);
+            return finish(two(wrk).div_body(&cc.pi_body(wrk, N), wrk, N), p, rm);
         }
         if d.is_negative() {
             return finish(signed_zero(false, p), p, rm);
@@ -1442,19 +1454,19 @@ fn anger_weber_at_zero(
         if !is_odd_int(nu, wrk) {
             return finish(signed_zero(false, p), p, rm);
         }
-        let pi = cc.pi(wrk, N);
-        let v = two(wrk).div(&ExactNum::mul_ref(nu, &pi, wrk, N), wrk, N);
+        let pi = cc.pi_body(wrk, N);
+        let v = two(wrk).div_body(&ExactNum::mul_ref_body(nu, &pi, wrk, N), wrk, N);
         return finish(v, p, rm);
     }
-    let pi = cc.pi(wrk, N);
-    let a = ExactNum::mul_ref(nu, &pi, wrk, N);
+    let pi = cc.pi_body(wrk, N);
+    let a = ExactNum::mul_ref_body(nu, &pi, wrk, N);
     if weber {
-        let c = a.cos(wrk, N, cc);
-        let num = ExactNum::sub_ref(&one(wrk), &c, wrk, N);
-        finish(num.div(&a, wrk, N), p, rm)
+        let c = a.cos_body(wrk, N, cc);
+        let num = ExactNum::sub_ref_body(&one(wrk), &c, wrk, N);
+        finish(num.div_body(&a, wrk, N), p, rm)
     } else {
-        let s = a.sin(wrk, N, cc);
-        finish(s.div(&a, wrk, N), p, rm)
+        let s = a.sin_body(wrk, N, cc);
+        finish(s.div_body(&a, wrk, N), p, rm)
     }
 }
 
@@ -1465,39 +1477,39 @@ fn maclaurin_s(
     wp: usize,
     cc: &mut Consts,
 ) -> Option<((ExactNum, ExactNum), i64)> {
-    let halfz = ExactNum::div_ref(z, &two(wp), wp, N);
-    let z2 = halfz.sqr(wp, N);
-    let half_nu = ExactNum::div_ref(nu, &two(wp), wp, N);
-    let mut s1 = ExactNum::new(wp);
-    let mut s2 = ExactNum::new(wp);
+    let halfz = ExactNum::div_ref_body(z, &two(wp), wp, N);
+    let z2 = halfz.sqr_body(wp, N);
+    let half_nu = ExactNum::div_ref_body(nu, &two(wp), wp, N);
+    let mut s1 = ExactNum::new_body(wp);
+    let mut s2 = ExactNum::new_body(wp);
     let mut peak = i64::MIN / 4;
     // S1 term k=0: 1 / (Γ(1+ν/2) Γ(1-ν/2))
     let form_s1 = |k: usize, cc: &mut Consts| -> Option<ExactNum> {
         let kk = ExactNum::from_u64(k as u64, wp);
-        let a = ExactNum::add_ref(&kk, &half_nu, wp, N).add(&one(wp), wp, N);
-        let b = ExactNum::sub_ref(&kk, &half_nu, wp, N).add(&one(wp), wp, N);
+        let a = ExactNum::add_ref_body(&kk, &half_nu, wp, N).add_body(&one(wp), wp, N);
+        let b = ExactNum::sub_ref_body(&kk, &half_nu, wp, N).add_body(&one(wp), wp, N);
         let ga = gamma_or_pole(&a, wp, cc)?;
         let gb = gamma_or_pole(&b, wp, cc)?;
         let mut zk = one(wp);
         for _ in 0..k {
-            zk = zk.mul(&z2, wp, N);
+            zk = zk.mul_body(&z2, wp, N);
         }
         if !k.is_multiple_of(2) {
             zk = zk.neg();
         }
-        Some(zk.div(&ga.mul(&gb, wp, N), wp, N))
+        Some(zk.div_body(&ga.mul_body(&gb, wp, N), wp, N))
     };
     let form_s2 = |k: usize, cc: &mut Consts| -> Option<ExactNum> {
         let kk = ExactNum::from_u64(k as u64, wp);
-        let three_half = ExactNum::from_u8(3, wp).div(&two(wp), wp, N);
-        let a = ExactNum::add_ref(&kk, &half_nu, wp, N).add(&three_half, wp, N);
-        let b = ExactNum::sub_ref(&kk, &half_nu, wp, N).add(&three_half, wp, N);
+        let three_half = ExactNum::from_u8(3, wp).div_body(&two(wp), wp, N);
+        let a = ExactNum::add_ref_body(&kk, &half_nu, wp, N).add_body(&three_half, wp, N);
+        let b = ExactNum::sub_ref_body(&kk, &half_nu, wp, N).add_body(&three_half, wp, N);
         let ga = gamma_or_pole(&a, wp, cc)?;
         let gb = gamma_or_pole(&b, wp, cc)?;
         // (z/2) z^{2k}; `None` while k = 0 (halfz read in place).
         let mut zpow: Option<ExactNum> = None;
         for _ in 0..k {
-            let next = ExactNum::mul_ref(zpow.as_ref().unwrap_or(&halfz), &z2, wp, N);
+            let next = ExactNum::mul_ref_body(zpow.as_ref().unwrap_or(&halfz), &z2, wp, N);
             zpow = Some(next);
         }
         let zk = zpow.as_ref().unwrap_or(&halfz);
@@ -1508,7 +1520,7 @@ fn maclaurin_s(
             zneg = zk.neg_ref();
             &zneg
         };
-        Some(ExactNum::div_ref(zk, &ga.mul(&gb, wp, N), wp, N))
+        Some(ExactNum::div_ref_body(zk, &ga.mul_body(&gb, wp, N), wp, N))
     };
     // Later terms follow the 11.10.10–11 ratio
     // t_{k+1}/t_k = −(z/2)^2 / ((k+1+ν/2)(k+1−ν/2)) (S1; S2 with 3/2).
@@ -1519,55 +1531,59 @@ fn maclaurin_s(
             return None;
         }
         let kp1 = ExactNum::from_u64((k as u64).saturating_add(1), wp);
-        let d = ExactNum::add_ref(&kp1, &half_nu, wp, N).mul(
-            &ExactNum::sub_ref(&kp1, &half_nu, wp, N),
+        let d = ExactNum::add_ref_body(&kp1, &half_nu, wp, N).mul_body(
+            &ExactNum::sub_ref_body(&kp1, &half_nu, wp, N),
             wp,
             N,
         );
         if !finite(&d) || d.is_zero() {
             return None;
         }
-        let nxt = ExactNum::mul_ref(t, &z2, wp, N).neg().div(&d, wp, N);
+        let nxt = ExactNum::mul_ref_body(t, &z2, wp, N)
+            .neg()
+            .div_body(&d, wp, N);
         finite(&nxt).then_some(nxt)
     };
-    let three_half_s2 = ExactNum::from_u8(3, wp).div(&two(wp), wp, N);
+    let three_half_s2 = ExactNum::from_u8(3, wp).div_body(&two(wp), wp, N);
     let step_s2 = |t: &ExactNum, k: usize| -> Option<ExactNum> {
         if !finite(t) || t.is_zero() {
             return None;
         }
-        let base = ExactNum::from_u64(k as u64, wp).add(&three_half_s2, wp, N);
-        let d = ExactNum::add_ref(&base, &half_nu, wp, N).mul(
-            &ExactNum::sub_ref(&base, &half_nu, wp, N),
+        let base = ExactNum::from_u64(k as u64, wp).add_body(&three_half_s2, wp, N);
+        let d = ExactNum::add_ref_body(&base, &half_nu, wp, N).mul_body(
+            &ExactNum::sub_ref_body(&base, &half_nu, wp, N),
             wp,
             N,
         );
         if !finite(&d) || d.is_zero() {
             return None;
         }
-        let nxt = ExactNum::mul_ref(t, &z2, wp, N).neg().div(&d, wp, N);
+        let nxt = ExactNum::mul_ref_body(t, &z2, wp, N)
+            .neg()
+            .div_body(&d, wp, N);
         finite(&nxt).then_some(nxt)
     };
-    let mut t1 = form_s1(0, cc).unwrap_or_else(|| ExactNum::new(wp));
-    let mut t2 = form_s2(0, cc).unwrap_or_else(|| ExactNum::new(wp));
+    let mut t1 = form_s1(0, cc).unwrap_or_else(|| ExactNum::new_body(wp));
+    let mut t2 = form_s2(0, cc).unwrap_or_else(|| ExactNum::new_body(wp));
     let mut k = 0usize;
     loop {
         if finite(&t1) && !t1.is_zero() {
             peak = peak.max(exp_of(&t1));
-            s1 = s1.add(&t1, wp, N);
+            s1 = s1.add_body(&t1, wp, N);
         }
         if finite(&t2) && !t2.is_zero() {
             peak = peak.max(exp_of(&t2));
-            s2 = s2.add(&t2, wp, N);
+            s2 = s2.add_body(&t2, wp, N);
         }
         // Ratio for S1: |t_{k+1}/t_k| = (z/2)^2 / |((k+1+ν/2)(k+1-ν/2))|
         let kp1 = ExactNum::from_u64((k as u64).saturating_add(1), wp);
-        let d1 = ExactNum::add_ref(&kp1, &half_nu, wp, N).mul(
-            &ExactNum::sub_ref(&kp1, &half_nu, wp, N),
+        let d1 = ExactNum::add_ref_body(&kp1, &half_nu, wp, N).mul_body(
+            &ExactNum::sub_ref_body(&kp1, &half_nu, wp, N),
             wp,
             N,
         );
         let ratio_ok = if finite(&d1) && !d1.is_zero() {
-            let r = ExactNum::div_ref(&z2, &d1, wp, UP).abs();
+            let r = ExactNum::div_ref_body(&z2, &d1, wp, UP).abs();
             r.compare(&half(wp)) != Some(1)
         } else {
             false
@@ -1597,10 +1613,10 @@ fn maclaurin_s(
         aws_test_hooks::note_k(k);
         t1 = step_s1(&t1, k - 1)
             .or_else(|| form_s1(k, cc))
-            .unwrap_or_else(|| ExactNum::new(wp));
+            .unwrap_or_else(|| ExactNum::new_body(wp));
         t2 = step_s2(&t2, k - 1)
             .or_else(|| form_s2(k, cc))
-            .unwrap_or_else(|| ExactNum::new(wp));
+            .unwrap_or_else(|| ExactNum::new_body(wp));
     }
 }
 
@@ -1612,14 +1628,25 @@ fn anger_weber_maclaurin(
     cc: &mut Consts,
 ) -> Option<(ExactNum, i64)> {
     let ((s1, s2), good) = maclaurin_s(z, nu, wp, cc)?;
-    let half_pi_nu = ExactNum::mul_ref(nu, &cc.pi(wp, N), wp, N).ldexp(-1, wp, N);
-    let (c, s) = (half_pi_nu.cos(wp, N, cc), half_pi_nu.sin(wp, N, cc));
+    let half_pi_nu = ExactNum::mul_ref_body(nu, &cc.pi_body(wp, N), wp, N).ldexp_body(-1, wp, N);
+    let (c, s) = (
+        half_pi_nu.cos_body(wp, N, cc),
+        half_pi_nu.sin_body(wp, N, cc),
+    );
     // J = cos(πν/2) S1 + sin(πν/2) S2
     // E = sin(πν/2) S1 - cos(πν/2) S2
     let v = if weber {
-        ExactNum::mul_ref(&s, &s1, wp, N).sub(&ExactNum::mul_ref(&c, &s2, wp, N), wp, N)
+        ExactNum::mul_ref_body(&s, &s1, wp, N).sub_body(
+            &ExactNum::mul_ref_body(&c, &s2, wp, N),
+            wp,
+            N,
+        )
     } else {
-        ExactNum::mul_ref(&c, &s1, wp, N).add(&ExactNum::mul_ref(&s, &s2, wp, N), wp, N)
+        ExactNum::mul_ref_body(&c, &s1, wp, N).add_body(
+            &ExactNum::mul_ref_body(&s, &s2, wp, N),
+            wp,
+            N,
+        )
     };
     if !finite(&v) {
         return None;
@@ -1631,23 +1658,21 @@ fn anger_weber_maclaurin(
 fn factorial_rm(n: usize, p: usize, rm: RoundingMode) -> ExactNum {
     let mut acc = one(p);
     for k in 2..=n {
-        acc = acc.mul(&ExactNum::from_u64(k as u64, p), p, rm);
+        acc = acc.mul_body(&ExactNum::from_u64(k as u64, p), p, rm);
     }
     acc
 }
 
 fn binom(n: usize, j: usize, p: usize, rm: RoundingMode) -> ExactNum {
     if j > n {
-        return ExactNum::new(p);
+        return ExactNum::new_body(p);
     }
     let j = j.min(n - j);
     let mut acc = one(p);
     for i in 0..j {
-        acc = acc.mul(&ExactNum::from_u64((n - i) as u64, p), p, rm).div(
-            &ExactNum::from_u64((i as u64).saturating_add(1), p),
-            p,
-            rm,
-        );
+        acc = acc
+            .mul_body(&ExactNum::from_u64((n - i) as u64, p), p, rm)
+            .div_body(&ExactNum::from_u64((i as u64).saturating_add(1), p), p, rm);
     }
     acc
 }
@@ -1661,18 +1686,20 @@ fn f_and_gprime(
     cc: &mut Consts,
 ) -> Option<(ExactNum, ExactNum, ExactNum, ExactNum)> {
     // returns (f, sinh t, cosh t, g' = -ν - z cosh t)
-    let (sh, ch) = t.sinh_cosh(wp, N, cc);
+    let (sh, ch) = t.sinh_cosh_body(wp, N, cc);
     if !finite(&sh) || !finite(&ch) {
         return None;
     }
-    let g = ExactNum::mul_ref(nu, t, wp, N)
-        .add(&ExactNum::mul_ref(z, &sh, wp, N), wp, N)
+    let g = ExactNum::mul_ref_body(nu, t, wp, N)
+        .add_body(&ExactNum::mul_ref_body(z, &sh, wp, N), wp, N)
         .neg();
-    let f = g.exp(wp, N, cc);
+    let f = g.exp_body(wp, N, cc);
     if !finite(&f) {
         return None;
     }
-    let gp = ExactNum::mul_ref(z, &ch, wp, N).add(nu, wp, N).neg();
+    let gp = ExactNum::mul_ref_body(z, &ch, wp, N)
+        .add_body(nu, wp, N)
+        .neg();
     Some((f, sh, ch, gp))
 }
 
@@ -1686,27 +1713,31 @@ fn tail_bound(
     wp: usize,
     cc: &mut Consts,
 ) -> Option<ExactNum> {
-    let (sh, ch) = t.sinh_cosh(wp, DN, cc); // DN on t>0: sinh, cosh are increasing, DN is a lower bound
-                                            // Wait: we need an UPPER bound of f(T)/(ν+z cosh T).
-                                            // f=exp(-νT-z sinh T). Larger f means smaller (νT+z sinh T).
-                                            // So we want sinh T and T rounded down, νT+z sinh rounded down if all positive.
-                                            // Denominator ν+z cosh T rounded down (positive). Then quotient rounded up.
-    let (sh_dn, ch_dn) = t.sinh_cosh(wp, DN, cc);
+    let (sh, ch) = t.sinh_cosh_body(wp, DN, cc); // DN on t>0: sinh, cosh are increasing, DN is a lower bound
+                                                 // Wait: we need an UPPER bound of f(T)/(ν+z cosh T).
+                                                 // f=exp(-νT-z sinh T). Larger f means smaller (νT+z sinh T).
+                                                 // So we want sinh T and T rounded down, νT+z sinh rounded down if all positive.
+                                                 // Denominator ν+z cosh T rounded down (positive). Then quotient rounded up.
+    let (sh_dn, ch_dn) = t.sinh_cosh_body(wp, DN, cc);
     if !finite(&sh_dn) || !finite(&ch_dn) {
         return None;
     }
     let _ = sh;
     let _ = ch;
-    let s_dn = ExactNum::mul_ref(nu, t, wp, DN).add(&ExactNum::mul_ref(z, &sh_dn, wp, DN), wp, DN);
+    let s_dn = ExactNum::mul_ref_body(nu, t, wp, DN).add_body(
+        &ExactNum::mul_ref_body(z, &sh_dn, wp, DN),
+        wp,
+        DN,
+    );
     if !s_dn.is_positive() {
         return None;
     }
-    let f_up = s_dn.neg().exp(wp, UP, cc);
-    let den_dn = ExactNum::mul_ref(z, &ch_dn, wp, DN).add(nu, wp, DN);
+    let f_up = s_dn.neg().exp_body(wp, UP, cc);
+    let den_dn = ExactNum::mul_ref_body(z, &ch_dn, wp, DN).add_body(nu, wp, DN);
     if !den_dn.is_positive() {
         return None;
     }
-    let tb = ExactNum::div_ref(&f_up, &den_dn, wp, UP);
+    let tb = ExactNum::div_ref_body(&f_up, &den_dn, wp, UP);
     if finite(&tb) {
         Some(tb)
     } else {
@@ -1716,11 +1747,11 @@ fn tail_bound(
 
 /// Pick \(T>0\) so the tail bound is below \(2^{-(wp+8)}\).
 fn pick_t(nu: &ExactNum, z: &ExactNum, wp: usize, cc: &mut Consts) -> Option<ExactNum> {
-    let target = one(wp).ldexp(-((wp as i64) + 8), wp, N);
+    let target = one(wp).ldexp_body(-((wp as i64) + 8), wp, N);
     // T ≈ asinh((wp+16) ln2 / z) is a good start when z is not tiny.
-    let ln2 = two(wp).ln(wp, N, cc);
-    let num = ExactNum::from_u64((wp as u64).saturating_add(16), wp).mul(&ln2, wp, N);
-    let mut t = num.div(z, wp, UP).asinh(wp, UP, cc);
+    let ln2 = two(wp).ln_body(wp, N, cc);
+    let num = ExactNum::from_u64((wp as u64).saturating_add(16), wp).mul_body(&ln2, wp, N);
+    let mut t = num.div_body(z, wp, UP).asinh_body(wp, UP, cc);
     if !finite(&t) || t.is_negative() || t.is_zero() {
         t = one(wp);
     }
@@ -1729,7 +1760,7 @@ fn pick_t(nu: &ExactNum, z: &ExactNum, wp: usize, cc: &mut Consts) -> Option<Exa
         if tb.abs_cmp(&target) != Some(1) {
             return Some(t);
         }
-        t = t.mul(&ExactNum::from_u8(3, wp).div(&two(wp), wp, N), wp, UP);
+        t = t.mul_body(&ExactNum::from_u8(3, wp).div_body(&two(wp), wp, N), wp, UP);
         if t.exponent()? > 16 {
             return None;
         }
@@ -1745,17 +1776,19 @@ fn panel_integral(
     wp: usize,
     cc: &mut Consts,
 ) -> Option<(ExactNum, ExactNum)> {
-    let mid = ExactNum::add_ref(a, b, wp, N).ldexp(-1, wp, N);
-    let h = ExactNum::sub_ref(b, a, wp, N);
-    let half_h = h.ldexp_ref(-1, wp, N);
+    let mid = ExactNum::add_ref_body(a, b, wp, N).ldexp_body(-1, wp, N);
+    let h = ExactNum::sub_ref_body(b, a, wp, N);
+    let half_h = h.ldexp_ref_body(-1, wp, N);
     let (f0, sh0, ch0, _) = f_and_gprime(&mid, nu, z, wp, cc)?;
     // Jet u_n = f^{(n)}(mid) via Leibniz: u_n = Σ_{j=0}^{n-1} C(n-1,j) a_{n-j} u_j
     // a_1 = -ν - z cosh(mid); a_k = -z sinh(mid) (k even ≥2); -z cosh(mid) (k odd ≥3).
     let n_jet = (16 + wp / 16).max(12);
     let mut jet: Vec<ExactNum> = vec![f0];
-    let a1 = ExactNum::mul_ref(z, &ch0, wp, N).add(nu, wp, N).neg();
-    let a_even = ExactNum::mul_ref(z, &sh0, wp, N).neg();
-    let a_odd = ExactNum::mul_ref(z, &ch0, wp, N).neg();
+    let a1 = ExactNum::mul_ref_body(z, &ch0, wp, N)
+        .add_body(nu, wp, N)
+        .neg();
+    let a_even = ExactNum::mul_ref_body(z, &sh0, wp, N).neg();
+    let a_odd = ExactNum::mul_ref_body(z, &ch0, wp, N).neg();
     let ak = |k: usize| -> &ExactNum {
         if k == 1 {
             &a1
@@ -1766,47 +1799,47 @@ fn panel_integral(
         }
     };
     for n in 1..=n_jet {
-        let mut un = ExactNum::new(wp);
+        let mut un = ExactNum::new_body(wp);
         // jet holds u_0..u_{n-1} here (len n).
         for (j, uj) in jet.iter().enumerate() {
             let c = binom(n - 1, j, wp, N);
-            let term = c.mul(ak(n - j), wp, N).mul(uj, wp, N);
-            un = un.add(&term, wp, N);
+            let term = c.mul_body(ak(n - j), wp, N).mul_body(uj, wp, N);
+            un = un.add_body(&term, wp, N);
         }
         jet.push(un);
     }
     // Integrate Σ u_k (t-mid)^k / k! over [a,b] = Σ u_k / k! * (h/2)^{k+1} / (k+1) * (1-(-1)^{k+1})
     // i.e. only even k survive: 2 (h/2)^{k+1} /(k+1)! * u_k
-    let mut integ = ExactNum::new(wp);
+    let mut integ = ExactNum::new_body(wp);
     // jet holds u_0..u_{n_jet}; even k only.
     for (k, uk) in jet.iter().enumerate().step_by(2) {
-        let pow = half_h.pow(
+        let pow = half_h.pow_body(
             &ExactNum::from_u64((k as u64).saturating_add(1), wp),
             wp,
             N,
             cc,
         );
         let fac = factorial_rm(k + 1, wp, N);
-        let term = ExactNum::mul_ref(uk, &pow, wp, N)
-            .div(&fac, wp, N)
-            .mul(&two(wp), wp, N);
-        integ = integ.add(&term, wp, N);
+        let term = ExactNum::mul_ref_body(uk, &pow, wp, N)
+            .div_body(&fac, wp, N)
+            .mul_body(&two(wp), wp, N);
+        integ = integ.add_body(&term, wp, N);
     }
     // Majorant of |f^{(n_jet+1)}| on [a,b]:
     // A_1 = |ν| + z cosh(t_max), A_k = z cosh(t_max) (k≥2), t_max = b (all positive here).
     let t_max = if b.abs_cmp(a) == Some(-1) { a } else { b };
-    let ch_max = t_max.cosh(wp, UP, cc);
+    let ch_max = t_max.cosh_body(wp, UP, cc);
     if !finite(&ch_max) {
         return None;
     }
-    let a1u = ExactNum::mul_ref(z, &ch_max, wp, UP).add(&nu.abs_ref(), wp, UP);
-    let aku = ExactNum::mul_ref(z, &ch_max, wp, UP);
+    let a1u = ExactNum::mul_ref_body(z, &ch_max, wp, UP).add_body(&nu.abs_ref(), wp, UP);
+    let aku = ExactNum::mul_ref_body(z, &ch_max, wp, UP);
     // U_0 = max f on the panel. f is decreasing, so max is f(a), upper rounded.
     let (fa, _, _, _) = f_and_gprime(a, nu, z, wp, cc)?;
     // Slightly inflate fa to cover rounding in the sample.
-    let mut u0 = ExactNum::mul_ref(
+    let mut u0 = ExactNum::mul_ref_body(
         &fa,
-        &one(wp).add(&one(wp).ldexp(-((wp as i64) / 2), wp, N), wp, UP),
+        &one(wp).add_body(&one(wp).ldexp_body(-((wp as i64) / 2), wp, N), wp, UP),
         wp,
         UP,
     );
@@ -1816,18 +1849,18 @@ fn panel_integral(
     }
     let mut major: Vec<ExactNum> = vec![u0];
     for n in 1..=n_jet + 1 {
-        let mut un = ExactNum::new(wp);
+        let mut un = ExactNum::new_body(wp);
         // major holds U_0..U_{n-1} here (len n).
         for (j, uj) in major.iter().enumerate() {
             let c = binom(n - 1, j, wp, UP);
             let ak = if n - j == 1 { &a1u } else { &aku };
-            let term = c.mul(ak, wp, UP).mul(uj, wp, UP);
-            un = un.add(&term, wp, UP);
+            let term = c.mul_body(ak, wp, UP).mul_body(uj, wp, UP);
+            un = un.add_body(&term, wp, UP);
         }
         major.push(un);
     }
     // |R| ≤ (h/2)^{n_jet+1} / (n_jet+1)! * U_{n_jet+1} * h  (bound the integral of the remainder)
-    let pow = half_h.pow(
+    let pow = half_h.pow_body(
         &ExactNum::from_u64((n_jet as u64).saturating_add(1), wp),
         wp,
         UP,
@@ -1838,9 +1871,9 @@ fn panel_integral(
         return None;
     }
     let rem = pow
-        .div(&fac, wp, UP)
-        .mul(&major[n_jet + 1], wp, UP)
-        .mul(&h, wp, UP);
+        .div_body(&fac, wp, UP)
+        .mul_body(&major[n_jet + 1], wp, UP)
+        .mul_body(&h, wp, UP);
     if !finite(&rem) || !finite(&integ) {
         return None;
     }
@@ -1859,7 +1892,8 @@ fn anger_a_integral(
         return None;
     }
     // Monotone decreasing iff ν + z > 0.
-    if ExactNum::add_ref(nu, z, wp, DN).is_negative() || ExactNum::add_ref(nu, z, wp, DN).is_zero()
+    if ExactNum::add_ref_body(nu, z, wp, DN).is_negative()
+        || ExactNum::add_ref_body(nu, z, wp, DN).is_zero()
     {
         return None;
     }
@@ -1868,10 +1902,10 @@ fn anger_a_integral(
     // Panels sized to the decay scale ~ 1/(ν+z), then bisect any whose
     // remainder is still above the target. A single [0, T] panel at large
     // z produces many failed jets, so the first grid follows the decay.
-    let target = one(wp).ldexp(-((wp as i64) + 8), wp, N);
-    let scale = ExactNum::add_ref(nu, z, wp, UP);
+    let target = one(wp).ldexp_body(-((wp as i64) + 8), wp, N);
+    let scale = ExactNum::add_ref_body(nu, z, wp, UP);
     let width = if scale.is_positive() && finite(&scale) {
-        Some(one(wp).div(&scale, wp, UP))
+        Some(one(wp).div_body(&scale, wp, UP))
     } else {
         None
     };
@@ -1880,25 +1914,25 @@ fn anger_a_integral(
         _ => &t_end,
     };
     let h_cap;
-    let h: &ExactNum = match ExactNum::div_ref(&t_end, h_base, wp, UP).exponent() {
+    let h: &ExactNum = match ExactNum::div_ref_body(&t_end, h_base, wp, UP).exponent() {
         Some(e) if e > 16 => {
-            h_cap = ExactNum::div_ref(&t_end, &ExactNum::from_u32(65_536, wp), wp, UP);
+            h_cap = ExactNum::div_ref_body(&t_end, &ExactNum::from_u32(65_536, wp), wp, UP);
             &h_cap
         }
         _ => h_base,
     };
     // Panel endpoints: `pts` and `t_end` (index END); panels hold indices.
     let mut pts: Vec<ExactNum> = Vec::new();
-    pts.push(ExactNum::new(wp));
+    pts.push(ExactNum::new_body(wp));
     let mut stack: Vec<(usize, usize, Option<i64>)> = Vec::new();
     let mut li = 0usize;
     loop {
-        if ExactNum::sub_ref(&t_end, &pts[li], wp, DN).is_negative()
-            || ExactNum::sub_ref(&t_end, &pts[li], wp, DN).is_zero()
+        if ExactNum::sub_ref_body(&t_end, &pts[li], wp, DN).is_negative()
+            || ExactNum::sub_ref_body(&t_end, &pts[li], wp, DN).is_zero()
         {
             break;
         }
-        let right = ExactNum::add_ref(&pts[li], h, wp, UP);
+        let right = ExactNum::add_ref_body(&pts[li], h, wp, UP);
         if right.abs_cmp(&t_end) != Some(-1) {
             stack.push((li, END, None));
             break;
@@ -1908,7 +1942,7 @@ fn anger_a_integral(
         stack.push((li, ri, None));
         li = ri;
     }
-    let mut acc = ExactNum::new(wp);
+    let mut acc = ExactNum::new_body(wp);
     let mut rem_acc = tb;
     let mut panels = 0usize;
     while let Some((ia, ib, parent_re)) = stack.pop() {
@@ -1918,8 +1952,8 @@ fn anger_a_integral(
         }
         match panel_integral(at(&pts, &t_end, ia), at(&pts, &t_end, ib), nu, z, wp, cc) {
             Some((val, rem)) if rem.abs_cmp(&target) != Some(1) => {
-                acc = acc.add(&val, wp, N);
-                rem_acc = rem_acc.add(&rem, wp, UP);
+                acc = acc.add_body(&val, wp, N);
+                rem_acc = rem_acc.add_body(&rem, wp, UP);
             }
             other => {
                 let rem_ref = other.as_ref().map(|(_, rem)| rem);
@@ -1959,31 +1993,31 @@ fn h_circle_majorant(nu: &ExactNum, wp: usize, cc: &mut Consts) -> Option<ExactN
     let _ = cc;
     // |1+u^2| lies in [3/4, 5/4], so |sqrt(1+u^2)| is in [sqrt(3/4), sqrt(5/4)]
     // and |sqrt(1+u^2)-u| is in [sqrt(3/4)-1/2, sqrt(5/4)+1/2].
-    let three_q = ExactNum::from_u8(3, wp).ldexp(-2, wp, DN);
-    let five_q = ExactNum::from_u8(5, wp).ldexp(-2, wp, UP);
-    let lo = three_q.sqrt(wp, DN);
+    let three_q = ExactNum::from_u8(3, wp).ldexp_body(-2, wp, DN);
+    let five_q = ExactNum::from_u8(5, wp).ldexp_body(-2, wp, UP);
+    let lo = three_q.sqrt_body(wp, DN);
     if !finite(&lo) {
         return None;
     }
-    let hi = five_q.sqrt(wp, UP);
+    let hi = five_q.sqrt_body(wp, UP);
     if !finite(&hi) {
         return None;
     }
     let halfv = half(wp);
-    let diff_lo = ExactNum::sub_ref(&lo, &halfv, wp, DN);
+    let diff_lo = ExactNum::sub_ref_body(&lo, &halfv, wp, DN);
     if !diff_lo.is_positive() {
         return None;
     }
-    let sum_hi = ExactNum::add_ref(&hi, &halfv, wp, UP);
+    let sum_hi = ExactNum::add_ref_body(&hi, &halfv, wp, UP);
     // |(sqrt-u)^ν| = |sqrt-u|^ν for real ν: use the larger endpoint.
     let base = if nu.is_negative() { diff_lo } else { sum_hi };
-    let pow = if nu.is_zero() { one(wp) } else { base.pow(nu, wp, UP, cc) };
+    let pow = if nu.is_zero() { one(wp) } else { base.pow_body(nu, wp, UP, cc) };
     if !finite(&pow) {
         return None;
     }
     // |1/sqrt(1+u^2)| ≤ 1/sqrt(3/4)
-    let inv = one(wp).div(&lo, wp, UP);
-    let m = pow.mul(&inv, wp, UP);
+    let inv = one(wp).div_body(&lo, wp, UP);
+    let m = pow.mul_body(&inv, wp, UP);
     if finite(&m) {
         Some(m)
     } else {
@@ -2003,24 +2037,24 @@ fn incgamma_tail_uk(
     if !z_dn.is_positive() {
         return None;
     }
-    let ztau_dn = ExactNum::mul_ref(&z_dn, tau, wp, DN);
+    let ztau_dn = ExactNum::mul_ref_body(&z_dn, tau, wp, DN);
     if !ztau_dn.is_positive() {
         return None;
     }
-    let exp_up = ztau_dn.neg().exp(wp, UP, cc);
+    let exp_up = ztau_dn.neg().exp_body(wp, UP, cc);
     if !finite(&exp_up) {
         return None;
     }
-    let e_over_z = ExactNum::div_ref(&exp_up, &z_dn, wp, UP);
+    let e_over_z = ExactNum::div_ref_body(&exp_up, &z_dn, wp, UP);
     let mut out = Vec::with_capacity(kmax + 1);
     // out[0] = e^{-zτ}/z, read in place by every later step.
     out.push(e_over_z);
     let mut tau_pow = one(wp);
     for k in 1..=kmax {
-        tau_pow = tau_pow.mul(tau, wp, UP);
-        let term1 = ExactNum::mul_ref(&tau_pow, &out[0], wp, UP);
-        let k_over_z = ExactNum::from_u64(k as u64, wp).div(&z_dn, wp, UP);
-        let nxt = term1.add(&k_over_z.mul(&out[k - 1], wp, UP), wp, UP);
+        tau_pow = tau_pow.mul_body(tau, wp, UP);
+        let term1 = ExactNum::mul_ref_body(&tau_pow, &out[0], wp, UP);
+        let k_over_z = ExactNum::from_u64(k as u64, wp).div_body(&z_dn, wp, UP);
+        let nxt = term1.add_body(&k_over_z.mul_body(&out[k - 1], wp, UP), wp, UP);
         if !finite(&nxt) {
             return None;
         }
@@ -2042,33 +2076,33 @@ fn h_real_tail(
         return None;
     }
     if !nu.is_negative() {
-        let ztau_dn = ExactNum::mul_ref(&z_dn, tau, wp, DN);
+        let ztau_dn = ExactNum::mul_ref_body(&z_dn, tau, wp, DN);
         if !ztau_dn.is_positive() {
             return None;
         }
-        let exp_up = ztau_dn.neg().exp(wp, UP, cc);
+        let exp_up = ztau_dn.neg().exp_body(wp, UP, cc);
         if !finite(&exp_up) {
             return None;
         }
-        let tb = ExactNum::div_ref(&exp_up, &z_dn, wp, UP);
+        let tb = ExactNum::div_ref_body(&exp_up, &z_dn, wp, UP);
         return if finite(&tb) { Some(tb) } else { None };
     }
     // ν<0: |h(u)| ≤ (1+2u)^{-ν} ≤ exp(-2ν u), so the tail is at most
     // e^{-(z+2ν)τ}/(z+2ν) provided z+2ν>0 (true when |ν|<z/2).
-    let two_nu = nu.ldexp_ref(1, wp, DN); // more negative if ν<0
-    let den = ExactNum::add_ref(z, &two_nu, wp, DN);
+    let two_nu = nu.ldexp_ref_body(1, wp, DN); // more negative if ν<0
+    let den = ExactNum::add_ref_body(z, &two_nu, wp, DN);
     if !den.is_positive() {
         return None;
     }
-    let ztau_dn = ExactNum::mul_ref(&den, tau, wp, DN);
+    let ztau_dn = ExactNum::mul_ref_body(&den, tau, wp, DN);
     if !ztau_dn.is_positive() {
         return None;
     }
-    let exp_up = ztau_dn.neg().exp(wp, UP, cc);
+    let exp_up = ztau_dn.neg().exp_body(wp, UP, cc);
     if !finite(&exp_up) {
         return None;
     }
-    let tb = ExactNum::div_ref(&exp_up, &den, wp, UP);
+    let tb = ExactNum::div_ref_body(&exp_up, &den, wp, UP);
     if finite(&tb) {
         Some(tb)
     } else {
@@ -2091,7 +2125,8 @@ fn anger_a_laplace(
     if !z.is_positive() {
         return None;
     }
-    if ExactNum::add_ref(nu, z, wp, DN).is_negative() || ExactNum::add_ref(nu, z, wp, DN).is_zero()
+    if ExactNum::add_ref_body(nu, z, wp, DN).is_negative()
+        || ExactNum::add_ref_body(nu, z, wp, DN).is_zero()
     {
         return None;
     }
@@ -2102,8 +2137,8 @@ fn anger_a_laplace(
     }
     let m_maj = h_circle_majorant(nu, wp, cc)?;
     let rho = half(wp);
-    let tau = one(wp).ldexp(-2, wp, N);
-    let pi = cc.pi(wp, N);
+    let tau = one(wp).ldexp_body(-2, wp, N);
+    let pi = cc.pi_body(wp, N);
     let z_dn = z.rounded_to(wp, DN);
     if !z_dn.is_positive() {
         return None;
@@ -2112,11 +2147,11 @@ fn anger_a_laplace(
 
     // Build terms t_n = a_n n! / (π z^{n+1}) and a running Cauchy bound.
     // a_{2p} = F_p / (2p)!, a_{2p+1} = -ν G_p / (2p+1)!.
-    let nu2 = nu.sqr(wp, N);
+    let nu2 = nu.sqr_body(wp, N);
     let mut f = one(wp);
     let mut g = one(wp);
-    let mut sum = ExactNum::new(wp);
-    let mut prev_abs = ExactNum::new(wp);
+    let mut sum = ExactNum::new_body(wp);
+    let mut prev_abs = ExactNum::new_body(wp);
     let mut best: Option<(ExactNum, ExactNum, usize)> = None;
     let mut used = 0usize;
 
@@ -2139,24 +2174,26 @@ fn anger_a_laplace(
     // z^{n+2}; `None` before step 0 (z_dn read in place).
     let mut zpow_slot: Option<ExactNum> = None;
     let mut zpow_term = one(wp); // becomes z^{n+1} at the start of step n
-    let mut r_poly = ExactNum::new(wp);
+    let mut r_poly = ExactNum::new_body(wp);
     let mut rho_k = one(wp); // ρ^k for the newest poly term
 
     let mut n = 0usize;
     loop {
         let p = n / 2;
-        zpow_term = zpow_term.mul(z, wp, N);
+        zpow_term = zpow_term.mul_body(z, wp, N);
         if !finite(&zpow_term) || zpow_term.is_zero() {
             return None;
         }
         let term = if n.is_multiple_of(2) {
             // F_p / (π z^{2p+1})
-            ExactNum::div_ref(&f, &ExactNum::mul_ref(&pi, &zpow_term, wp, N), wp, N)
+            ExactNum::div_ref_body(&f, &ExactNum::mul_ref_body(&pi, &zpow_term, wp, N), wp, N)
         } else {
             // -ν G_p / (π z^{2p+2})
-            nu.neg_ref()
-                .mul(&g, wp, N)
-                .div(&ExactNum::mul_ref(&pi, &zpow_term, wp, N), wp, N)
+            nu.neg_ref().mul_body(&g, wp, N).div_body(
+                &ExactNum::mul_ref_body(&pi, &zpow_term, wp, N),
+                wp,
+                N,
+            )
         };
         if !finite(&term) {
             return None;
@@ -2165,7 +2202,7 @@ fn anger_a_laplace(
         if grow {
             break;
         }
-        sum = sum.add(&term, wp, N);
+        sum = sum.add_body(&term, wp, N);
         used = n + 1;
         prev_abs = term.abs();
 
@@ -2178,8 +2215,16 @@ fn anger_a_laplace(
             // Finished the pair (F_p, G_p). Advance to p+1.
             let odd = ExactNum::from_u64((p as u64).saturating_mul(2).saturating_add(1), wp);
             let even = ExactNum::from_u64((p as u64).saturating_mul(2).saturating_add(2), wp);
-            f = f.mul(&ExactNum::sub_ref(&nu2, &odd.sqr(wp, N), wp, N), wp, N);
-            g = g.mul(&ExactNum::sub_ref(&nu2, &even.sqr(wp, N), wp, N), wp, N);
+            f = f.mul_body(
+                &ExactNum::sub_ref_body(&nu2, &odd.sqr_body(wp, N), wp, N),
+                wp,
+                N,
+            );
+            g = g.mul_body(
+                &ExactNum::sub_ref_body(&nu2, &even.sqr_body(wp, N), wp, N),
+                wp,
+                N,
+            );
             if !finite(&f) || !finite(&g) {
                 break;
             }
@@ -2190,9 +2235,9 @@ fn anger_a_laplace(
         // |R_poly tail| ≤ (M/π) Σ_{k=0}^{N-1} ρ^{-k} I_k
         // |R_h tail| ≤ h_tail / π
         let n_terms = n + 1;
-        fac = fac.mul(&ExactNum::from_u64(n_terms as u64, wp), wp, UP);
-        rho_pow = rho_pow.mul(&rho, wp, DN);
-        let next = ExactNum::mul_ref(zpow_slot.as_ref().unwrap_or(&z_dn), &z_dn, wp, DN);
+        fac = fac.mul_body(&ExactNum::from_u64(n_terms as u64, wp), wp, UP);
+        rho_pow = rho_pow.mul_body(&rho, wp, DN);
+        let next = ExactNum::mul_ref_body(zpow_slot.as_ref().unwrap_or(&z_dn), &z_dn, wp, DN);
         let zpow_rem: &ExactNum = zpow_slot.insert(next);
         if !finite(&fac)
             || !finite(&rho_pow)
@@ -2203,27 +2248,27 @@ fn anger_a_laplace(
             break;
         }
         let r_series = two(wp)
-            .mul(&m_maj, wp, UP)
-            .mul(&fac, wp, UP)
-            .div(&rho_pow, wp, UP)
-            .div(zpow_rem, wp, UP)
-            .div(&pi, wp, UP);
+            .mul_body(&m_maj, wp, UP)
+            .mul_body(&fac, wp, UP)
+            .div_body(&rho_pow, wp, UP)
+            .div_body(zpow_rem, wp, UP)
+            .div_body(&pi, wp, UP);
         ensure_ik(&mut ik, n, cc)?;
         // Add the new k=n term of the poly tail (k=0 uses rho_k=1).
         if n > 0 {
-            rho_k = rho_k.mul(&rho, wp, DN);
+            rho_k = rho_k.mul_body(&rho, wp, DN);
         }
         if rho_k.is_zero() || !finite(&rho_k) {
             return None;
         }
         if n < ik.len() {
-            let piece = ExactNum::mul_ref(&m_maj, &ik[n], wp, UP)
-                .div(&rho_k, wp, UP)
-                .div(&pi, wp, UP);
-            r_poly = r_poly.add(&piece, wp, UP);
+            let piece = ExactNum::mul_ref_body(&m_maj, &ik[n], wp, UP)
+                .div_body(&rho_k, wp, UP)
+                .div_body(&pi, wp, UP);
+            r_poly = r_poly.add_body(&piece, wp, UP);
         }
-        let r_h = ExactNum::div_ref(&h_tail, &pi, wp, UP);
-        let rem = r_series.add(&r_poly, wp, UP).add(&r_h, wp, UP);
+        let r_h = ExactNum::div_ref_body(&h_tail, &pi, wp, UP);
+        let rem = r_series.add_body(&r_poly, wp, UP).add_body(&r_h, wp, UP);
         if !finite(&rem) {
             break;
         }
@@ -2243,8 +2288,11 @@ fn anger_a_laplace(
         // start growing, or a tighter rem is not coming).
         if let Some((bs, brem, _)) = &best {
             if !bs.is_zero()
-                && brem.abs_cmp(&one(wp).ldexp(-((wp as i64) + 8), wp, N).mul(bs, wp, UP))
-                    != Some(1)
+                && brem.abs_cmp(
+                    &one(wp)
+                        .ldexp_body(-((wp as i64) + 8), wp, N)
+                        .mul_body(bs, wp, UP),
+                ) != Some(1)
             {
                 break;
             }
@@ -2290,40 +2338,40 @@ fn exp_uk_0_tau_series_k(
     wp: usize,
 ) -> Option<(ExactNum, ExactNum)> {
     let k1 = ExactNum::from_u64((k as u64).saturating_add(1), wp);
-    let mut u_lo = one(wp).div(&k1, wp, DN);
-    let mut u_hi = one(wp).div(&k1, wp, UP);
+    let mut u_lo = one(wp).div_body(&k1, wp, DN);
+    let mut u_hi = one(wp).div_body(&k1, wp, UP);
     let mut s_lo = u_lo.clone();
     let mut s_hi = u_hi.clone();
     let mut n = 0usize;
     loop {
         let den = ExactNum::from_u64((k as u64).saturating_add(n as u64).saturating_add(2), wp);
-        let ratio = ExactNum::div_ref(ztau_up, &den, wp, UP);
+        let ratio = ExactNum::div_ref_body(ztau_up, &den, wp, UP);
         if ratio.compare(&one(wp)) == Some(-1) {
-            let gap = ExactNum::sub_ref(&one(wp), &ratio, wp, DN);
+            let gap = ExactNum::sub_ref_body(&one(wp), &ratio, wp, DN);
             if gap.is_positive() {
-                let tb = ExactNum::mul_ref(&u_hi, &ratio, wp, UP).div(&gap, wp, UP);
+                let tb = ExactNum::mul_ref_body(&u_hi, &ratio, wp, UP).div_body(&gap, wp, UP);
                 if tb.abs_cmp(target) != Some(1)
-                    && tb.abs_cmp(&ExactNum::mul_ref(&s_hi, target, wp, UP)) != Some(1)
+                    && tb.abs_cmp(&ExactNum::mul_ref_body(&s_hi, target, wp, UP)) != Some(1)
                 {
-                    s_hi = s_hi.add(&tb, wp, UP);
+                    s_hi = s_hi.add_body(&tb, wp, UP);
                     break;
                 }
             }
         }
         n = n.checked_add(1)?;
-        u_lo = u_lo.mul(ztau_dn, wp, DN).div(&den, wp, DN);
-        u_hi = u_hi.mul(ztau_up, wp, UP).div(&den, wp, UP);
+        u_lo = u_lo.mul_body(ztau_dn, wp, DN).div_body(&den, wp, DN);
+        u_hi = u_hi.mul_body(ztau_up, wp, UP).div_body(&den, wp, UP);
         if !finite(&u_lo) || !finite(&u_hi) {
             return None;
         }
-        s_lo = s_lo.add(&u_lo, wp, DN);
-        s_hi = s_hi.add(&u_hi, wp, UP);
+        s_lo = s_lo.add_body(&u_lo, wp, DN);
+        s_hi = s_hi.add_body(&u_hi, wp, UP);
         if n > wp.saturating_mul(4).saturating_add(k).saturating_add(64) {
             return None;
         }
     }
-    let j_lo = ExactNum::mul_ref(exp_dn, tau_pow_dn, wp, DN).mul(&s_lo, wp, DN);
-    let j_hi = ExactNum::mul_ref(exp_up, tau_pow_up, wp, UP).mul(&s_hi, wp, UP);
+    let j_lo = ExactNum::mul_ref_body(exp_dn, tau_pow_dn, wp, DN).mul_body(&s_lo, wp, DN);
+    let j_hi = ExactNum::mul_ref_body(exp_up, tau_pow_up, wp, UP).mul_body(&s_hi, wp, UP);
     if !finite(&j_lo) || !finite(&j_hi) || j_lo.abs_cmp(&j_hi) == Some(1) {
         return None;
     }
@@ -2336,18 +2384,18 @@ fn exp_uk_jk_tight(j_lo: &ExactNum, j_hi: &ExactNum, wp: usize) -> bool {
     if !finite(j_lo) || !finite(j_hi) || j_lo.abs_cmp(j_hi) == Some(1) {
         return false;
     }
-    let wid = ExactNum::sub_ref(j_hi, j_lo, wp, UP);
+    let wid = ExactNum::sub_ref_body(j_hi, j_lo, wp, UP);
     if !finite(&wid) || wid.is_negative() {
         return false;
     }
     let mag = if j_hi.abs_cmp(j_lo) == Some(1) { j_hi.abs_ref() } else { j_lo.abs_ref() };
     let scale = if mag.is_zero() || mag.exponent().is_some_and(|e| e < -(wp as i64)) {
-        one(wp).ldexp(-(wp as i64), wp, N)
+        one(wp).ldexp_body(-(wp as i64), wp, N)
     } else {
         mag
     };
     // A few dozen ulps of J_k; looser than this inflates the head remainder.
-    let cap = scale.ldexp(-((wp as i64).saturating_sub(24)), wp, UP);
+    let cap = scale.ldexp_body(-((wp as i64).saturating_sub(24)), wp, UP);
     wid.abs_cmp(&cap) != Some(1)
 }
 
@@ -2371,17 +2419,17 @@ fn exp_uk_0_tau(
     if !z_dn.is_positive() {
         return None;
     }
-    let ztau_dn = ExactNum::mul_ref(&z_dn, &tau_dn, wp, DN);
-    let ztau_up = ExactNum::mul_ref(&z_up, &tau_up, wp, UP);
+    let ztau_dn = ExactNum::mul_ref_body(&z_dn, &tau_dn, wp, DN);
+    let ztau_up = ExactNum::mul_ref_body(&z_up, &tau_up, wp, UP);
     if !ztau_dn.is_positive() {
         return None;
     }
-    let exp_dn = ztau_up.neg_ref().exp(wp, DN, cc);
-    let exp_up = ztau_dn.neg_ref().exp(wp, UP, cc);
+    let exp_dn = ztau_up.neg_ref().exp_body(wp, DN, cc);
+    let exp_up = ztau_dn.neg_ref().exp_body(wp, UP, cc);
     if !finite(&exp_dn) || !finite(&exp_up) {
         return None;
     }
-    let target = one(wp).ldexp(-((wp as i64) + 32), wp, N);
+    let target = one(wp).ldexp_body(-((wp as i64) + 32), wp, N);
     let mut mid = Vec::with_capacity(kmax + 1);
     let mut wid = Vec::with_capacity(kmax + 1);
     // τ^k enclosures; start at k=0 with τ^0 = 1.
@@ -2390,18 +2438,18 @@ fn exp_uk_0_tau(
     // The stored tau_pow used by the series helper is τ^{k+1}.
     let mut tau_pow_up = tau_up.clone();
     let mut tau_pow_dn = tau_dn.clone();
-    let mut j_lo = ExactNum::new(wp);
-    let mut j_hi = ExactNum::new(wp);
+    let mut j_lo = ExactNum::new_body(wp);
+    let mut j_hi = ExactNum::new_body(wp);
     let mut have = false;
     for k in 0..=kmax {
         let mut got = None;
         if k == 0 {
             // J_0 = (1 - e^{-zτ})/z.
-            let one_m_e_lo = ExactNum::sub_ref(&one(wp), &exp_up, wp, DN);
-            let one_m_e_hi = ExactNum::sub_ref(&one(wp), &exp_dn, wp, UP);
+            let one_m_e_lo = ExactNum::sub_ref_body(&one(wp), &exp_up, wp, DN);
+            let one_m_e_hi = ExactNum::sub_ref_body(&one(wp), &exp_dn, wp, UP);
             if one_m_e_lo.is_positive() && one_m_e_hi.is_positive() {
-                let lo = one_m_e_lo.div(&z_up, wp, DN);
-                let hi = one_m_e_hi.div(&z_dn, wp, UP);
+                let lo = one_m_e_lo.div_body(&z_up, wp, DN);
+                let hi = one_m_e_hi.div_body(&z_dn, wp, UP);
                 if exp_uk_jk_tight(&lo, &hi, wp) {
                     got = Some((lo, hi));
                 }
@@ -2410,13 +2458,15 @@ fn exp_uk_0_tau(
             // DLMF 8.8.5 / integration by parts:
             // J_k = (k/z) J_{k-1} - e^{-zτ} τ^k / z.
             let kk = ExactNum::from_u64(k as u64, wp);
-            let k_z_lo = ExactNum::div_ref(&kk, &z_up, wp, DN);
-            let k_z_hi = kk.div(&z_dn, wp, UP);
-            let term_lo = ExactNum::mul_ref(&exp_dn, &tau_pow_k_dn, wp, DN).div(&z_up, wp, DN);
-            let term_hi = ExactNum::mul_ref(&exp_up, &tau_pow_k_up, wp, UP).div(&z_dn, wp, UP);
+            let k_z_lo = ExactNum::div_ref_body(&kk, &z_up, wp, DN);
+            let k_z_hi = kk.div_body(&z_dn, wp, UP);
+            let term_lo =
+                ExactNum::mul_ref_body(&exp_dn, &tau_pow_k_dn, wp, DN).div_body(&z_up, wp, DN);
+            let term_hi =
+                ExactNum::mul_ref_body(&exp_up, &tau_pow_k_up, wp, UP).div_body(&z_dn, wp, UP);
             if finite(&term_lo) && finite(&term_hi) {
-                let lo = k_z_lo.mul(&j_lo, wp, DN).sub(&term_hi, wp, DN);
-                let hi = k_z_hi.mul(&j_hi, wp, UP).sub(&term_lo, wp, UP);
+                let lo = k_z_lo.mul_body(&j_lo, wp, DN).sub_body(&term_hi, wp, DN);
+                let hi = k_z_hi.mul_body(&j_hi, wp, UP).sub_body(&term_lo, wp, UP);
                 if exp_uk_jk_tight(&lo, &hi, wp) {
                     got = Some((lo, hi));
                 }
@@ -2433,15 +2483,15 @@ fn exp_uk_0_tau(
             );
         }
         let (lo, hi) = got?;
-        let s = ExactNum::add_ref(&lo, &hi, wp, N);
-        mid.push(s.ldexp(-1, wp, N));
-        wid.push(ExactNum::sub_ref(&hi, &lo, wp, UP));
+        let s = ExactNum::add_ref_body(&lo, &hi, wp, N);
+        mid.push(s.ldexp_body(-1, wp, N));
+        wid.push(ExactNum::sub_ref_body(&hi, &lo, wp, UP));
         j_lo = lo;
         j_hi = hi;
         have = true;
         // τ^{k+1} becomes τ^k; τ^{k+2} takes its place.
-        let next_up = ExactNum::mul_ref(&tau_pow_up, &tau_up, wp, UP);
-        let next_dn = ExactNum::mul_ref(&tau_pow_dn, &tau_dn, wp, DN);
+        let next_up = ExactNum::mul_ref_body(&tau_pow_up, &tau_up, wp, UP);
+        let next_dn = ExactNum::mul_ref_body(&tau_pow_dn, &tau_dn, wp, DN);
         tau_pow_k_up = core::mem::replace(&mut tau_pow_up, next_up);
         tau_pow_k_dn = core::mem::replace(&mut tau_pow_dn, next_dn);
     }
@@ -2465,40 +2515,51 @@ fn anger_a_u_head(
     let nmax = wp.saturating_add(32);
     let (jk, jw) = exp_uk_0_tau(z, tau, nmax, wp, cc)?;
     let m_maj = h_circle_majorant(nu, wp, cc)?;
-    let nu2 = nu.sqr(wp, N);
+    let nu2 = nu.sqr_body(wp, N);
     let mut f = one(wp);
     let mut g = one(wp);
     let mut fac = one(wp);
-    let mut sum = ExactNum::new(wp);
-    let mut jrem = ExactNum::new(wp);
+    let mut sum = ExactNum::new_body(wp);
+    let mut jrem = ExactNum::new_body(wp);
     for n in 0..nmax {
         if n >= 1 {
-            fac = fac.mul(&ExactNum::from_u64(n as u64, wp), wp, N);
+            fac = fac.mul_body(&ExactNum::from_u64(n as u64, wp), wp, N);
         }
         if n >= 2 && n.is_multiple_of(2) {
             let p = n / 2;
             let odd = ExactNum::from_u64((p as u64).saturating_mul(2).saturating_sub(1), wp);
-            f = f.mul(&ExactNum::sub_ref(&nu2, &odd.sqr(wp, N), wp, N), wp, N);
+            f = f.mul_body(
+                &ExactNum::sub_ref_body(&nu2, &odd.sqr_body(wp, N), wp, N),
+                wp,
+                N,
+            );
             let even = ExactNum::from_u64((p as u64).saturating_mul(2), wp);
-            g = g.mul(&ExactNum::sub_ref(&nu2, &even.sqr(wp, N), wp, N), wp, N);
+            g = g.mul_body(
+                &ExactNum::sub_ref_body(&nu2, &even.sqr_body(wp, N), wp, N),
+                wp,
+                N,
+            );
         }
         let odd_num;
         let ak_num: &ExactNum = if n.is_multiple_of(2) {
             &f
         } else {
-            odd_num = nu.neg_ref().mul(&g, wp, N);
+            odd_num = nu.neg_ref().mul_body(&g, wp, N);
             &odd_num
         };
         if !finite(ak_num) || fac.is_zero() {
             return None;
         }
-        let term = ExactNum::div_ref(ak_num, &fac, wp, N).mul(&jk[n], wp, N);
+        let term = ExactNum::div_ref_body(ak_num, &fac, wp, N).mul_body(&jk[n], wp, N);
         if !finite(&term) {
             return None;
         }
-        sum = sum.add(&term, wp, N);
-        let wterm = ak_num.abs_ref().div(&fac, wp, UP).mul(&jw[n], wp, UP);
-        jrem = jrem.add(&wterm, wp, UP);
+        sum = sum.add_body(&term, wp, N);
+        let wterm = ak_num
+            .abs_ref()
+            .div_body(&fac, wp, UP)
+            .mul_body(&jw[n], wp, UP);
+        jrem = jrem.add_body(&wterm, wp, UP);
         if n >= 2 && n.is_multiple_of(2) {
             // F_{p} and G_{p} already stepped at the start of this even n=2p.
         }
@@ -2506,20 +2567,20 @@ fn anger_a_u_head(
     // Advance F,G: at even n=2p we need F_p before using a_{2p}. The loop
     // above steps F,G when n>=2 is even, *before* using a_n, which for n=2
     // (p=1) multiplies F_0 by (ν^2-1) to get F_1, as required. For n=0, F_0=1.
-    let ratio = ExactNum::div_ref(tau, &rho, wp, UP);
+    let ratio = ExactNum::div_ref_body(tau, &rho, wp, UP);
     let mut rpow = one(wp);
     for _ in 0..nmax {
-        rpow = rpow.mul(&ratio, wp, UP);
+        rpow = rpow.mul_body(&ratio, wp, UP);
     }
-    let one_m = ExactNum::sub_ref(&one(wp), &ratio, wp, DN);
+    let one_m = ExactNum::sub_ref_body(&one(wp), &ratio, wp, DN);
     if !one_m.is_positive() {
         return None;
     }
     let cauchy = m_maj
-        .mul(&rpow, wp, UP)
-        .div(&one_m, wp, UP)
-        .mul(&jk[0], wp, UP);
-    let rem = cauchy.add(&jrem, wp, UP);
+        .mul_body(&rpow, wp, UP)
+        .div_body(&one_m, wp, UP)
+        .mul_body(&jk[0], wp, UP);
+    let rem = cauchy.add_body(&jrem, wp, UP);
     if !finite(&sum) || !finite(&rem) {
         return None;
     }
@@ -2544,33 +2605,33 @@ fn h_disk_majorant(
     let mid_up = mid.rounded_to(wp, UP);
     let mid_dn = mid.rounded_to(wp, DN);
     let rho_up = rho.rounded_to(wp, UP);
-    let d_lo = ExactNum::add_ref(&mid_dn.sqr(wp, DN), &one(wp), wp, DN).sqrt(wp, DN);
-    let d_hi = ExactNum::add_ref(&mid_up.sqr(wp, UP), &one(wp), wp, UP).sqrt(wp, UP);
+    let d_lo = ExactNum::add_ref_body(&mid_dn.sqr_body(wp, DN), &one(wp), wp, DN).sqrt_body(wp, DN);
+    let d_hi = ExactNum::add_ref_body(&mid_up.sqr_body(wp, UP), &one(wp), wp, UP).sqrt_body(wp, UP);
     if !finite(&d_lo) || !finite(&d_hi) {
         return None;
     }
-    let s_lo = ExactNum::sub_ref(&d_lo, &rho_up, wp, DN);
+    let s_lo = ExactNum::sub_ref_body(&d_lo, &rho_up, wp, DN);
     if !s_lo.is_positive() {
         return None;
     }
-    let s_hi = ExactNum::add_ref(&d_hi, &rho_up, wp, UP);
-    let su_lo = ExactNum::sub_ref(&mid_dn, &rho_up, wp, DN);
+    let s_hi = ExactNum::add_ref_body(&d_hi, &rho_up, wp, UP);
+    let su_lo = ExactNum::sub_ref_body(&mid_dn, &rho_up, wp, DN);
     if !su_lo.is_positive() {
         return None;
     }
-    let u_hi = ExactNum::add_ref(&mid_up, &rho_up, wp, UP);
-    let su_hi = ExactNum::add_ref(&s_hi, &u_hi, wp, UP);
+    let u_hi = ExactNum::add_ref_body(&mid_up, &rho_up, wp, UP);
+    let su_hi = ExactNum::add_ref_body(&s_hi, &u_hi, wp, UP);
     let m = if nu.is_zero() {
-        one(wp).div(&s_lo, wp, UP)
+        one(wp).div_body(&s_lo, wp, UP)
     } else if nu.is_negative() {
         let nabs = nu.abs_ref();
-        su_hi.pow(&nabs, wp, UP, cc).div(&s_lo, wp, UP)
+        su_hi.pow_body(&nabs, wp, UP, cc).div_body(&s_lo, wp, UP)
     } else {
-        let den = su_lo.pow(nu, wp, DN, cc).mul(&s_lo, wp, DN);
+        let den = su_lo.pow_body(nu, wp, DN, cc).mul_body(&s_lo, wp, DN);
         if !den.is_positive() {
             return None;
         }
-        one(wp).div(&den, wp, UP)
+        one(wp).div_body(&den, wp, UP)
     };
     if finite(&m) {
         Some(m)
@@ -2586,7 +2647,7 @@ fn derivs_w_alpha(
     nmax: usize,
     wp: usize,
 ) -> Option<Vec<ExactNum>> {
-    let w = ExactNum::add_ref(&mid.sqr(wp, N), &one(wp), wp, N);
+    let w = ExactNum::add_ref_body(&mid.sqr_body(wp, N), &one(wp), wp, N);
     if !w.is_positive() || !finite(&w) {
         return None;
     }
@@ -2595,16 +2656,16 @@ fn derivs_w_alpha(
         one(wp)
     } else {
         // Caller only uses α = -1 and α = -1/2.
-        let s = w.sqrt(wp, N);
+        let s = w.sqrt_body(wp, N);
         if !finite(&s) || s.is_zero() {
             return None;
         }
         // α = -1/2 ⇒ 1/s; α = -1 ⇒ 1/w. Distinguish by α+1 == 1/2.
-        let a1 = ExactNum::add_ref(alpha, &one(wp), wp, N);
+        let a1 = ExactNum::add_ref_body(alpha, &one(wp), wp, N);
         if a1.is_zero() {
-            one(wp).div(&w, wp, N)
+            one(wp).div_body(&w, wp, N)
         } else {
-            one(wp).div(&s, wp, N)
+            one(wp).div_body(&s, wp, N)
         }
     };
     if !finite(&f0) {
@@ -2616,10 +2677,10 @@ fn derivs_w_alpha(
         return Some(d);
     }
     let f1 = two(wp)
-        .mul(alpha, wp, N)
-        .mul(mid, wp, N)
-        .mul(&f0, wp, N)
-        .div(&w, wp, N);
+        .mul_body(alpha, wp, N)
+        .mul_body(mid, wp, N)
+        .mul_body(&f0, wp, N)
+        .div_body(&w, wp, N);
     if !finite(&f1) {
         return None;
     }
@@ -2628,13 +2689,16 @@ fn derivs_w_alpha(
     for n in 1..nmax {
         let nn = ExactNum::from_u64(n as u64, wp);
         let n1 = ExactNum::from_u64(n as u64 - 1, wp);
-        let t1 = ExactNum::sub_ref(alpha, &nn, wp, N)
-            .mul(&two(wp), wp, N)
-            .mul(mid, wp, N)
-            .mul(&d[n], wp, N);
-        let coeff2 = two(wp).mul(alpha, wp, N).sub(&n1, wp, N).mul(&nn, wp, N);
-        let t2 = coeff2.mul(&d[n - 1], wp, N);
-        let nxt = t1.add(&t2, wp, N).div(&w, wp, N);
+        let t1 = ExactNum::sub_ref_body(alpha, &nn, wp, N)
+            .mul_body(&two(wp), wp, N)
+            .mul_body(mid, wp, N)
+            .mul_body(&d[n], wp, N);
+        let coeff2 = two(wp)
+            .mul_body(alpha, wp, N)
+            .sub_body(&n1, wp, N)
+            .mul_body(&nn, wp, N);
+        let t2 = coeff2.mul_body(&d[n - 1], wp, N);
+        let nxt = t1.add_body(&t2, wp, N).div_body(&w, wp, N);
         if !finite(&nxt) {
             return None;
         }
@@ -2644,17 +2708,17 @@ fn derivs_w_alpha(
 }
 
 fn h_value(nu: &ExactNum, mid: &ExactNum, wp: usize, cc: &mut Consts) -> Option<ExactNum> {
-    let w = ExactNum::add_ref(&mid.sqr(wp, N), &one(wp), wp, N);
-    let s = w.sqrt(wp, N);
+    let w = ExactNum::add_ref_body(&mid.sqr_body(wp, N), &one(wp), wp, N);
+    let s = w.sqrt_body(wp, N);
     if !finite(&s) || !s.is_positive() {
         return None;
     }
-    let p = ExactNum::sub_ref(&s, mid, wp, N);
+    let p = ExactNum::sub_ref_body(&s, mid, wp, N);
     if !p.is_positive() {
         return None;
     }
-    let pow = if nu.is_zero() { one(wp) } else { p.pow(nu, wp, N, cc) };
-    let h = pow.div(&s, wp, N);
+    let pow = if nu.is_zero() { one(wp) } else { p.pow_body(nu, wp, N, cc) };
+    let h = pow.div_body(&s, wp, N);
     if finite(&h) {
         Some(h)
     } else {
@@ -2676,22 +2740,23 @@ fn h_taylor_coeffs(
     }
     let w_half = derivs_w_alpha(mid, &half(wp).neg(), nmax, wp)?;
     let w_inv = derivs_w_alpha(mid, &one(wp).neg(), nmax, wp)?;
-    let mut ld = vec![ExactNum::new(wp)];
-    let lp = ExactNum::mul_ref(nu, &w_half[0], wp, N).neg().sub(
-        &ExactNum::mul_ref(mid, &w_inv[0], wp, N),
-        wp,
-        N,
-    );
+    let mut ld = vec![ExactNum::new_body(wp)];
+    let lp = ExactNum::mul_ref_body(nu, &w_half[0], wp, N)
+        .neg()
+        .sub_body(&ExactNum::mul_ref_body(mid, &w_inv[0], wp, N), wp, N);
     if !finite(&lp) {
         return None;
     }
     ld.push(lp);
     for n in 2..=nmax {
-        let term_s = nu.neg_ref().mul(&w_half[n - 1], wp, N);
+        let term_s = nu.neg_ref().mul_body(&w_half[n - 1], wp, N);
         let n1 = ExactNum::from_u64(n as u64 - 1, wp);
-        let term_u =
-            ExactNum::mul_ref(mid, &w_inv[n - 1], wp, N).add(&n1.mul(&w_inv[n - 2], wp, N), wp, N);
-        let ln = term_s.sub(&term_u, wp, N);
+        let term_u = ExactNum::mul_ref_body(mid, &w_inv[n - 1], wp, N).add_body(
+            &n1.mul_body(&w_inv[n - 2], wp, N),
+            wp,
+            N,
+        );
+        let ln = term_s.sub_body(&term_u, wp, N);
         if !finite(&ln) {
             return None;
         }
@@ -2701,10 +2766,11 @@ fn h_taylor_coeffs(
     // Pascal row C(n-1, j), updated in O(n) so the jet is O(n^2) muls, not O(n^3).
     let mut binom_row = vec![one(wp)];
     for n in 1..=nmax {
-        let mut un = ExactNum::new(wp);
+        let mut un = ExactNum::new_body(wp);
         for j in 0..n {
-            let term = ExactNum::mul_ref(&binom_row[j], &ld[n - j], wp, N).mul(&hd[j], wp, N);
-            un = un.add(&term, wp, N);
+            let term =
+                ExactNum::mul_ref_body(&binom_row[j], &ld[n - j], wp, N).mul_body(&hd[j], wp, N);
+            un = un.add_body(&term, wp, N);
         }
         if !finite(&un) {
             return None;
@@ -2713,7 +2779,12 @@ fn h_taylor_coeffs(
         let mut next = Vec::with_capacity(n + 1);
         next.push(one(wp));
         for j in 1..n {
-            next.push(ExactNum::add_ref(&binom_row[j - 1], &binom_row[j], wp, N));
+            next.push(ExactNum::add_ref_body(
+                &binom_row[j - 1],
+                &binom_row[j],
+                wp,
+                N,
+            ));
         }
         if n >= 1 {
             next.push(one(wp));
@@ -2724,9 +2795,9 @@ fn h_taylor_coeffs(
     let mut fac = one(wp);
     for (k, hk) in hd.into_iter().enumerate() {
         if k >= 2 {
-            fac = fac.mul(&ExactNum::from_u64(k as u64, wp), wp, N);
+            fac = fac.mul_body(&ExactNum::from_u64(k as u64, wp), wp, N);
         }
-        let ck = if k <= 1 { hk } else { hk.div(&fac, wp, N) };
+        let ck = if k <= 1 { hk } else { hk.div_body(&fac, wp, N) };
         if !finite(&ck) {
             return None;
         }
@@ -2753,22 +2824,26 @@ fn exp_uk_panel(
     wp: usize,
     cc: &mut Consts,
 ) -> Option<(Vec<ExactNum>, ExactNum)> {
-    let alpha = ExactNum::sub_ref(a, mid, wp, N);
-    let beta = ExactNum::sub_ref(b, mid, wp, N);
+    let alpha = ExactNum::sub_ref_body(a, mid, wp, N);
+    let beta = ExactNum::sub_ref_body(b, mid, wp, N);
     if !z.is_positive() {
         return None;
     }
-    let width = ExactNum::sub_ref(b, a, wp, N);
+    let width = ExactNum::sub_ref_body(b, a, wp, N);
     if !width.is_positive() {
         return None;
     }
-    let e_a = ExactNum::mul_ref(a, z, wp, N).neg().exp(wp, N, cc);
-    let e_w = ExactNum::mul_ref(&width, z, wp, N).neg().exp(wp, N, cc);
+    let e_a = ExactNum::mul_ref_body(a, z, wp, N)
+        .neg()
+        .exp_body(wp, N, cc);
+    let e_w = ExactNum::mul_ref_body(&width, z, wp, N)
+        .neg()
+        .exp_body(wp, N, cc);
     if !finite(&e_a) || !finite(&e_w) {
         return None;
     }
     // L_0 = (1 - e^{-z(b-a)})/z,  I_0 = e^{-z a} L_0
-    let l0 = ExactNum::sub_ref(&one(wp), &e_w, wp, N).div(z, wp, N);
+    let l0 = ExactNum::sub_ref_body(&one(wp), &e_w, wp, N).div_body(z, wp, N);
     if !finite(&l0) {
         return None;
     }
@@ -2776,24 +2851,25 @@ fn exp_uk_panel(
     let mut a_pow = one(wp);
     let mut b_pow = one(wp);
     let mut out = Vec::with_capacity(kmax + 1);
-    out.push(ExactNum::mul_ref(&e_a, &l, wp, N));
+    out.push(ExactNum::mul_ref_body(&e_a, &l, wp, N));
     let mut peak = out[0].abs_ref();
     for k in 1..=kmax {
-        a_pow = a_pow.mul(&alpha, wp, N);
-        b_pow = b_pow.mul(&beta, wp, N);
+        a_pow = a_pow.mul_body(&alpha, wp, N);
+        b_pow = b_pow.mul_body(&beta, wp, N);
         if !finite(&a_pow) || !finite(&b_pow) {
             return None;
         }
         let kk = ExactNum::from_u64(k as u64, wp);
         // L_k = (α^k - e^{-z(b-a)} β^k)/z + (k/z) L_{k-1}
-        let num = ExactNum::sub_ref(&a_pow, &ExactNum::mul_ref(&e_w, &b_pow, wp, N), wp, N);
+        let num =
+            ExactNum::sub_ref_body(&a_pow, &ExactNum::mul_ref_body(&e_w, &b_pow, wp, N), wp, N);
         l = num
-            .div(z, wp, N)
-            .add(&kk.div(z, wp, N).mul(&l, wp, N), wp, N);
+            .div_body(z, wp, N)
+            .add_body(&kk.div_body(z, wp, N).mul_body(&l, wp, N), wp, N);
         if !finite(&l) {
             return None;
         }
-        let ik = ExactNum::mul_ref(&e_a, &l, wp, N);
+        let ik = ExactNum::mul_ref_body(&e_a, &l, wp, N);
         if !finite(&ik) {
             return None;
         }
@@ -2804,7 +2880,7 @@ fn exp_uk_panel(
     }
     // Rounding remainder: a few ulps per step, scaled by the peak moment.
     let lost = 2 * bitlen(kmax.saturating_add(2)) + 8;
-    let rem = peak.ldexp(-((wp as i64).saturating_sub(lost)), wp, UP);
+    let rem = peak.ldexp_body(-((wp as i64).saturating_sub(lost)), wp, UP);
     if !finite(&rem) {
         return None;
     }
@@ -2812,11 +2888,11 @@ fn exp_uk_panel(
 }
 
 fn pick_u_end(nu: &ExactNum, z: &ExactNum, wp: usize, cc: &mut Consts) -> Option<ExactNum> {
-    let target = one(wp).ldexp(-((wp as i64) + 8), wp, N);
-    let ln2 = two(wp).ln(wp, N, cc);
+    let target = one(wp).ldexp_body(-((wp as i64) + 8), wp, N);
+    let ln2 = two(wp).ln_body(wp, N, cc);
     let mut u = ExactNum::from_u64((wp as u64).saturating_add(16), wp)
-        .mul(&ln2, wp, UP)
-        .div(z, wp, UP);
+        .mul_body(&ln2, wp, UP)
+        .div_body(z, wp, UP);
     if !finite(&u) || !u.is_positive() {
         u = half(wp);
     }
@@ -2825,7 +2901,7 @@ fn pick_u_end(nu: &ExactNum, z: &ExactNum, wp: usize, cc: &mut Consts) -> Option
         if tb.abs_cmp(&target) != Some(1) {
             return Some(u);
         }
-        u = u.mul(&ExactNum::from_u8(3, wp).div(&two(wp), wp, N), wp, UP);
+        u = u.mul_body(&ExactNum::from_u8(3, wp).div_body(&two(wp), wp, N), wp, UP);
         if u.exponent()? > 16 {
             return None;
         }
@@ -2840,37 +2916,37 @@ fn anger_a_u_panel(
     wp: usize,
     cc: &mut Consts,
 ) -> Option<(ExactNum, ExactNum)> {
-    let mid = ExactNum::add_ref(a, b, wp, N).ldexp(-1, wp, N);
-    let half_h = ExactNum::sub_ref(b, a, wp, N).ldexp(-1, wp, N);
+    let mid = ExactNum::add_ref_body(a, b, wp, N).ldexp_body(-1, wp, N);
+    let half_h = ExactNum::sub_ref_body(b, a, wp, N).ldexp_body(-1, wp, N);
     if !mid.is_positive() || !half_h.is_positive() {
         return None;
     }
     // Disk radius: mid>R>half_h, and R < dist(mid, i).
-    let d = ExactNum::add_ref(&mid.sqr(wp, DN), &one(wp), wp, DN).sqrt(wp, DN);
+    let d = ExactNum::add_ref_body(&mid.sqr_body(wp, DN), &one(wp), wp, DN).sqrt_body(wp, DN);
     if !finite(&d) {
         return None;
     }
     // R = min(0.9 mid, 0.75 d). Need R > half_h.
     // 0.9 = 9/10
-    let nine_tenth = ExactNum::from_u8(9, wp).div(&ExactNum::from_u8(10, wp), wp, DN);
-    let r1 = ExactNum::mul_ref(&mid, &nine_tenth, wp, DN);
-    let three_fourth = ExactNum::from_u8(3, wp).div(&ExactNum::from_u8(4, wp), wp, DN);
-    let r2 = d.mul(&three_fourth, wp, DN);
+    let nine_tenth = ExactNum::from_u8(9, wp).div_body(&ExactNum::from_u8(10, wp), wp, DN);
+    let r1 = ExactNum::mul_ref_body(&mid, &nine_tenth, wp, DN);
+    let three_fourth = ExactNum::from_u8(3, wp).div_body(&ExactNum::from_u8(4, wp), wp, DN);
+    let r2 = d.mul_body(&three_fourth, wp, DN);
     let rho = if r1.abs_cmp(&r2) == Some(-1) { r1 } else { r2 };
     if rho.abs_cmp(&half_h) != Some(1) {
         return None;
     }
     let m_maj = h_disk_majorant(nu, &mid, &rho, wp, cc)?;
     // Degree: (half_h/ρ)^{n} ≲ 2^{-(wp+32)}
-    let ratio = ExactNum::div_ref(&half_h, &rho, wp, UP);
+    let ratio = ExactNum::div_ref_body(&half_h, &rho, wp, UP);
     if ratio.compare(&one(wp)) != Some(-1) {
         return None;
     }
-    let target = one(wp).ldexp(-((wp as i64) + 32), wp, N);
+    let target = one(wp).ldexp_body(-((wp as i64) + 32), wp, N);
     let mut rpow = one(wp);
     let mut nmax = 0usize;
     loop {
-        rpow = rpow.mul(&ratio, wp, UP);
+        rpow = rpow.mul_body(&ratio, wp, UP);
         if rpow.abs_cmp(&target) != Some(1) {
             break;
         }
@@ -2882,27 +2958,27 @@ fn anger_a_u_panel(
     nmax = nmax.max(4);
     let coeffs = h_taylor_coeffs(nu, &mid, nmax, wp, cc)?;
     let (iks, mrem) = exp_uk_panel(z, a, b, &mid, nmax, wp, cc)?;
-    let mut acc = ExactNum::new(wp);
+    let mut acc = ExactNum::new_body(wp);
     for k in 0..=nmax {
-        acc = acc.add(&ExactNum::mul_ref(&coeffs[k], &iks[k], wp, N), wp, N);
+        acc = acc.add_body(&ExactNum::mul_ref_body(&coeffs[k], &iks[k], wp, N), wp, N);
     }
     if !finite(&acc) {
         return None;
     }
     // Cauchy rem of h, times e^{-z a} (b-a)
-    let one_m = ExactNum::sub_ref(&one(wp), &ratio, wp, DN);
+    let one_m = ExactNum::sub_ref_body(&one(wp), &ratio, wp, DN);
     if !one_m.is_positive() {
         return None;
     }
-    let hrem = m_maj.mul(&rpow, wp, UP).div(&one_m, wp, UP);
+    let hrem = m_maj.mul_body(&rpow, wp, UP).div_body(&one_m, wp, UP);
     let z_dn = z.rounded_to(wp, DN);
     let a_dn = a.rounded_to(wp, DN);
-    let e_a = ExactNum::mul_ref(&z_dn, &a_dn, wp, DN)
+    let e_a = ExactNum::mul_ref_body(&z_dn, &a_dn, wp, DN)
         .neg()
-        .exp(wp, UP, cc);
-    let hlen = ExactNum::sub_ref(b, a, wp, UP);
-    let crem = hrem.mul(&e_a, wp, UP).mul(&hlen, wp, UP);
-    let rem = crem.add(&mrem, wp, UP);
+        .exp_body(wp, UP, cc);
+    let hlen = ExactNum::sub_ref_body(b, a, wp, UP);
+    let crem = hrem.mul_body(&e_a, wp, UP).mul_body(&hlen, wp, UP);
+    let rem = crem.add_body(&mrem, wp, UP);
     if !finite(&rem) {
         return None;
     }
@@ -2922,35 +2998,36 @@ fn anger_a_u_path(
     if !z.is_positive() {
         return None;
     }
-    if ExactNum::add_ref(nu, z, wp, DN).is_negative() || ExactNum::add_ref(nu, z, wp, DN).is_zero()
+    if ExactNum::add_ref_body(nu, z, wp, DN).is_negative()
+        || ExactNum::add_ref_body(nu, z, wp, DN).is_zero()
     {
         return None;
     }
-    let tau = one(wp).ldexp(-2, wp, N);
+    let tau = one(wp).ldexp_body(-2, wp, N);
     let u_end = pick_u_end(nu, z, wp, cc)?;
     let (head, hrem) = anger_a_u_head(nu, z, &tau, wp, cc)?;
     let mut acc = head;
     let mut rem_acc = hrem;
     // If the tail past τ is already small, skip the middle panels.
-    let need_mid = ExactNum::sub_ref(&u_end, &tau, wp, DN).is_positive();
+    let need_mid = ExactNum::sub_ref_body(&u_end, &tau, wp, DN).is_positive();
     let mut panels = 0usize;
     if need_mid {
-        let target = one(wp).ldexp(-((wp as i64) + 8), wp, N);
+        let target = one(wp).ldexp_body(-((wp as i64) + 8), wp, N);
         // Initial grid from τ: width min(1/5, τ) so mid > radius is possible.
-        let fifth = one(wp).div(&ExactNum::from_u8(5, wp), wp, N);
+        let fifth = one(wp).div_body(&ExactNum::from_u8(5, wp), wp, N);
         let h = if tau.abs_cmp(&fifth) == Some(-1) && tau.is_positive() { &tau } else { &fifth };
         // Panel endpoints: `pts` and `u_end` (index END); panels hold indices.
         let mut pts: Vec<ExactNum> = Vec::new();
-        pts.push(one(wp).ldexp(-2, wp, N));
+        pts.push(one(wp).ldexp_body(-2, wp, N));
         let mut stack: Vec<(usize, usize, Option<i64>)> = Vec::new();
         let mut li = 0usize;
         loop {
-            if ExactNum::sub_ref(&u_end, &pts[li], wp, DN).is_negative()
-                || ExactNum::sub_ref(&u_end, &pts[li], wp, DN).is_zero()
+            if ExactNum::sub_ref_body(&u_end, &pts[li], wp, DN).is_negative()
+                || ExactNum::sub_ref_body(&u_end, &pts[li], wp, DN).is_zero()
             {
                 break;
             }
-            let right = ExactNum::add_ref(&pts[li], h, wp, UP);
+            let right = ExactNum::add_ref_body(&pts[li], h, wp, UP);
             if right.abs_cmp(&u_end) != Some(-1) {
                 stack.push((li, END, None));
                 break;
@@ -2974,8 +3051,8 @@ fn anger_a_u_path(
             }
             match anger_a_u_panel(nu, z, at(&pts, &u_end, ia), at(&pts, &u_end, ib), wp, cc) {
                 Some((val, rem)) if rem.abs_cmp(&target) != Some(1) => {
-                    acc = acc.add(&val, wp, N);
-                    rem_acc = rem_acc.add(&rem, wp, UP);
+                    acc = acc.add_body(&val, wp, N);
+                    rem_acc = rem_acc.add_body(&rem, wp, UP);
                 }
                 other => {
                     let rem_ref = other.as_ref().map(|(_, rem)| rem);
@@ -3000,13 +3077,13 @@ fn anger_a_u_path(
     }
     let u_tail = if u_end.abs_cmp(&tau) == Some(-1) { &tau } else { &u_end };
     let tb = h_real_tail(nu, z, u_tail, wp, cc)?;
-    rem_acc = rem_acc.add(&tb, wp, UP);
+    rem_acc = rem_acc.add_body(&tb, wp, UP);
     if !finite(&acc) || !finite(&rem_acc) {
         return None;
     }
-    let pi = cc.pi(wp, N);
-    let val = acc.div(&pi, wp, N);
-    let rem = rem_acc.div(&pi, wp, UP);
+    let pi = cc.pi_body(wp, N);
+    let val = acc.div_body(&pi, wp, N);
+    let rem = rem_acc.div_body(&pi, wp, UP);
     if !finite(&val) || !finite(&rem) {
         return None;
     }
@@ -3054,8 +3131,8 @@ fn anger_a(nu: &ExactNum, z: &ExactNum, wp: usize, cc: &mut Consts) -> Option<(E
         return None;
     }
     let (i, good) = anger_a_integral(nu, z, wp, cc)?;
-    let pi = cc.pi(wp, N);
-    let a = i.div(&pi, wp, N);
+    let pi = cc.pi_body(wp, N);
+    let a = i.div_body(&pi, wp, N);
     if !finite(&a) {
         return None;
     }
@@ -3076,20 +3153,21 @@ fn anger_weber_connection(
     // 11.10.4 needs ν > -z for A_ν. Weber also needs A_{-ν}, so ν < z.
     // The old |ν| < z/2 cut refused J_{500.5}(1000) and E_{500.5}(1000),
     // which are finite.
-    if ExactNum::add_ref(nu, z, wp, DN).is_negative() || ExactNum::add_ref(nu, z, wp, DN).is_zero()
+    if ExactNum::add_ref_body(nu, z, wp, DN).is_negative()
+        || ExactNum::add_ref_body(nu, z, wp, DN).is_zero()
     {
         return None;
     }
     if weber
-        && (ExactNum::sub_ref(z, nu, wp, DN).is_negative()
-            || ExactNum::sub_ref(z, nu, wp, DN).is_zero())
+        && (ExactNum::sub_ref_body(z, nu, wp, DN).is_negative()
+            || ExactNum::sub_ref_body(z, nu, wp, DN).is_zero())
     {
         return None;
     }
-    let pi_nu = ExactNum::mul_ref(nu, &cc.pi(wp, N), wp, N);
-    let (s_pi, c_pi) = (pi_nu.sin(wp, N, cc), pi_nu.cos(wp, N, cc));
+    let pi_nu = ExactNum::mul_ref_body(nu, &cc.pi_body(wp, N), wp, N);
+    let (s_pi, c_pi) = (pi_nu.sin_body(wp, N, cc), pi_nu.cos_body(wp, N, cc));
     if weber {
-        let y = z.bessel_y(nu, wp, N, cc);
+        let y = z.bessel_y_body(nu, wp, N, cc);
         if !finite(&y) {
             return None;
         }
@@ -3106,8 +3184,8 @@ fn anger_weber_connection(
         // E = -Y - cos(πν) A_ν - A_{-ν}
         let v = y
             .neg_ref()
-            .sub(&ExactNum::mul_ref(&c_pi, &ap, wp, N), wp, N)
-            .sub(am, wp, N);
+            .sub_body(&ExactNum::mul_ref_body(&c_pi, &ap, wp, N), wp, N)
+            .sub_body(am, wp, N);
         if !finite(&v) {
             return None;
         }
@@ -3120,7 +3198,7 @@ fn anger_weber_connection(
         }
         Some((v, good))
     } else {
-        let j = z.bessel_j_nu(nu, wp, N, cc);
+        let j = z.bessel_j_nu_body(nu, wp, N, cc);
         if !finite(&j) {
             return None;
         }
@@ -3129,7 +3207,7 @@ fn anger_weber_connection(
             return Some((j, wp as i64 - 8));
         }
         let (ap, gp) = anger_a(nu, z, wp, cc)?;
-        let v = ExactNum::add_ref(&j, &ExactNum::mul_ref(&s_pi, &ap, wp, N), wp, N);
+        let v = ExactNum::add_ref_body(&j, &ExactNum::mul_ref_body(&s_pi, &ap, wp, N), wp, N);
         if !finite(&v) {
             return None;
         }
@@ -3187,7 +3265,7 @@ fn anger_weber_positive(
     let cheap = series_cheap(z, nu, p);
     if !weber && nu.is_int() {
         return ziv_round(p, rm, |wp| {
-            let j = z.bessel_j_nu(nu, wp, N, cc);
+            let j = z.bessel_j_nu_body(nu, wp, N, cc);
             if finite(&j) {
                 Some((j, wp as i64 - 8))
             } else {

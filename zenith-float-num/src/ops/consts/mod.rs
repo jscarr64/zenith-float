@@ -70,6 +70,15 @@ impl CachedFBig {
 
     /// Round the cached value to `p` bits.
     pub fn round(&self, p: usize, rm: RoundingMode) -> ExactNum {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.round_body(p, rm)
+    }
+
+    /// Body of [`Self::round`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn round_body(&self, p: usize, rm: RoundingMode) -> ExactNum {
         self.inner.rounded_to(p, rm)
     }
 }
@@ -211,24 +220,60 @@ impl Consts {
     /// Returns the value of the pi number rounded at exactly `p` bits using rounding mode `rm`.
     /// The function returns NaN if the precision `p` is incorrect.
     pub fn pi(&mut self, p: usize, rm: RoundingMode) -> ExactNum {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.pi_body(p, rm)
+    }
+
+    /// Body of [`Self::pi`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn pi_body(&mut self, p: usize, rm: RoundingMode) -> ExactNum {
         self.exact_p(p, rm, Self::pi_num)
     }
 
     /// Returns the value of the Euler number rounded at exactly `p` bits using rounding mode `rm`.
     /// The function returns NaN if the precision `p` is incorrect.
     pub fn e(&mut self, p: usize, rm: RoundingMode) -> ExactNum {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.e_body(p, rm)
+    }
+
+    /// Body of [`Self::e`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn e_body(&mut self, p: usize, rm: RoundingMode) -> ExactNum {
         self.exact_p(p, rm, Self::e_num)
     }
 
     /// Returns the value of the natural logarithm of 2 rounded at exactly `p` bits using rounding mode `rm`.
     /// The function returns NaN if the precision `p` is incorrect.
     pub fn ln_2(&mut self, p: usize, rm: RoundingMode) -> ExactNum {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.ln_2_body(p, rm)
+    }
+
+    /// Body of [`Self::ln_2`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn ln_2_body(&mut self, p: usize, rm: RoundingMode) -> ExactNum {
         self.exact_p(p, rm, Self::ln_2_num)
     }
 
     /// Returns the value of the natural logarithm of 10 rounded at exactly `p` bits using rounding mode `rm`.
     /// The function returns NaN if the precision `p` is incorrect.
     pub fn ln_10(&mut self, p: usize, rm: RoundingMode) -> ExactNum {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.ln_10_body(p, rm)
+    }
+
+    /// Body of [`Self::ln_10`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn ln_10_body(&mut self, p: usize, rm: RoundingMode) -> ExactNum {
         self.exact_p(p, rm, Self::ln_10_num)
     }
 
@@ -288,9 +333,15 @@ impl Consts {
     /// √2 with precision `p` using rounding mode `rm`.
     /// Higher requests extend the cache; lower requests reuse it.
     pub fn sqrt2(&mut self, p: usize, rm: RoundingMode) -> ExactNum {
-        if let Err(e) = ExactNumNumber::prec_assertion(p) {
-            return ExactNum::nan(Some(e));
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
         }
+        self.sqrt2_body(p, rm)
+    }
+
+    /// Body of [`Self::sqrt2`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn sqrt2_body(&mut self, p: usize, rm: RoundingMode) -> ExactNum {
         match self.sqrt2_num(p, rm) {
             Ok(v) => v.into(),
             Err(e) => ExactNum::nan(Some(e)),
@@ -300,9 +351,15 @@ impl Consts {
     /// Golden ratio φ = (1+√5)/2 with precision `p` using rounding mode `rm`.
     /// Higher requests extend the cache; lower requests reuse it.
     pub fn phi(&mut self, p: usize, rm: RoundingMode) -> ExactNum {
-        if let Err(e) = ExactNumNumber::prec_assertion(p) {
-            return ExactNum::nan(Some(e));
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
         }
+        self.phi_body(p, rm)
+    }
+
+    /// Body of [`Self::phi`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn phi_body(&mut self, p: usize, rm: RoundingMode) -> ExactNum {
         match self.phi_num(p, rm) {
             Ok(v) => v.into(),
             Err(e) => ExactNum::nan(Some(e)),
@@ -336,6 +393,15 @@ impl Consts {
     /// [`Self::pi`]; `RoundingMode::None` keeps the word-precision value. Cached: higher
     /// requests extend the cache, lower ones re-round it. Returns NaN if `p` is incorrect.
     pub fn euler_gamma(&mut self, p: usize, rm: RoundingMode) -> ExactNum {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.euler_gamma_body(p, rm)
+    }
+
+    /// Body of [`Self::euler_gamma`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn euler_gamma_body(&mut self, p: usize, rm: RoundingMode) -> ExactNum {
         self.exact_p(p, rm, Self::euler_gamma_num)
     }
 }

@@ -3,7 +3,11 @@
 // the precision; every operation that uses a stored precision refuses it. Whether they should refuse is awaiting Jeff's call.
 
 use crate::precision_ceiling::show;
-use zenith_float_num::{Bfloat16, Consts, ConstantId, ExactComplex, ExactInt, ExactNum, ExactNumArray, ExactNumPoly, ExactRational, Ieee16, Ieee32, Ieee64, RadixFloat, Radix, RoundingMode, Sign, Ball, ComplexBall};
+use zenith_float_num::{
+    Ball, Bfloat16, ComplexBall, ConstantId, Consts, ExactComplex, ExactInt, ExactNum,
+    ExactNumArray, ExactNumPoly, ExactRational, Ieee16, Ieee32, Ieee64, Radix, RadixFloat,
+    RoundingMode, Sign,
+};
 
 pub const ROWS: &[(&str, bool)] = &[
     ("<free>::beta", false),
@@ -416,15 +420,33 @@ pub const ROWS: &[(&str, bool)] = &[
 fn mk(a: u64, b: u64) -> ExactNum {
     ExactNum::from_word(a, 128).div(&ExactNum::from_word(b, 128), 128, RoundingMode::ToEven)
 }
-fn fx_x0() -> ExactNum { mk(1, 3) }
-fn fx_x1() -> ExactNum { mk(2, 5) }
-fn fx_x2() -> ExactNum { mk(1, 7) }
-fn fx_cx0() -> ExactComplex { ExactComplex::from_real(fx_x0(), 128) }
-fn fx_cx1() -> ExactComplex { ExactComplex::from_real(fx_x1(), 128) }
-fn fx_arr() -> ExactNumArray { ExactNumArray::from_values(128, &[fx_x0(), fx_x1()]) }
-fn fx_poly() -> ExactNumPoly { ExactNumPoly::from_i64_coeffs(128, RoundingMode::ToEven, &[1, 2, 3]) }
-fn fx_ball() -> Ball { Ball::new(fx_x0(), fx_x2()) }
-fn fx_cball() -> ComplexBall { ComplexBall::new(fx_cx0(), fx_x2()) }
+fn fx_x0() -> ExactNum {
+    mk(1, 3)
+}
+fn fx_x1() -> ExactNum {
+    mk(2, 5)
+}
+fn fx_x2() -> ExactNum {
+    mk(1, 7)
+}
+fn fx_cx0() -> ExactComplex {
+    ExactComplex::from_real(fx_x0(), 128)
+}
+fn fx_cx1() -> ExactComplex {
+    ExactComplex::from_real(fx_x1(), 128)
+}
+fn fx_arr() -> ExactNumArray {
+    ExactNumArray::from_values(128, &[fx_x0(), fx_x1()])
+}
+fn fx_poly() -> ExactNumPoly {
+    ExactNumPoly::from_i64_coeffs(128, RoundingMode::ToEven, &[1, 2, 3])
+}
+fn fx_ball() -> Ball {
+    Ball::new(fx_x0(), fx_x2())
+}
+fn fx_cball() -> ComplexBall {
+    ComplexBall::new(fx_cx0(), fx_x2())
+}
 
 /// Calls the entry point `name` with precision `p` (every other argument is a small valid value) and returns the Debug text of the result.
 pub fn run(name: &str, p: usize) -> Result<String, String> {
@@ -439,31 +461,154 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
     let eint = ExactInt::from_u64(5);
     let erat = ExactRational::from_i64(1, 3);
     Ok(match name {
-        "<free>::beta" => show(&zenith_float_num::beta(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
-        "<free>::blackman_window" => show(&zenith_float_num::blackman_window(3, p, RoundingMode::ToEven, &mut cc)),
-        "<free>::chebyshev_error_bound" => show(&zenith_float_num::chebyshev_error_bound(&[fx_x0(), fx_x1()], p)),
-        "<free>::chebyshev_eval" => show(&zenith_float_num::chebyshev_eval(&[fx_x0(), fx_x1()], &x0, &x1, &x2, p, RoundingMode::ToEven)),
-        "<free>::clenshaw" => show(&zenith_float_num::clenshaw(&[fx_x0(), fx_x1()], &x0, p, RoundingMode::ToEven)),
-        "<free>::dct" => show(&zenith_float_num::dct(&arr, p, RoundingMode::ToEven, &mut cc)),
-        "<free>::dct_with_max_points" => show(&zenith_float_num::dct_with_max_points(&arr, 3, p, RoundingMode::ToEven, &mut cc)),
-        "<free>::dst" => show(&zenith_float_num::dst(&arr, p, RoundingMode::ToEven, &mut cc)),
-        "<free>::dst_with_max_points" => show(&zenith_float_num::dst_with_max_points(&arr, 3, p, RoundingMode::ToEven, &mut cc)),
-        "<free>::fft_real" => show(&zenith_float_num::fft_real(&arr, p, RoundingMode::ToEven, &mut cc)),
-        "<free>::fft_real_with_max_points" => show(&zenith_float_num::fft_real_with_max_points(&arr, 3, p, RoundingMode::ToEven, &mut cc)),
-        "<free>::hamming_window" => show(&zenith_float_num::hamming_window(3, p, RoundingMode::ToEven, &mut cc)),
-        "<free>::hann_window" => show(&zenith_float_num::hann_window(3, p, RoundingMode::ToEven, &mut cc)),
-        "<free>::idct" => show(&zenith_float_num::idct(&arr, p, RoundingMode::ToEven, &mut cc)),
-        "<free>::idct_with_max_points" => show(&zenith_float_num::idct_with_max_points(&arr, 3, p, RoundingMode::ToEven, &mut cc)),
-        "<free>::idst" => show(&zenith_float_num::idst(&arr, p, RoundingMode::ToEven, &mut cc)),
-        "<free>::idst_with_max_points" => show(&zenith_float_num::idst_with_max_points(&arr, 3, p, RoundingMode::ToEven, &mut cc)),
-        "<free>::ifft_real" => show(&zenith_float_num::ifft_real(&arr, p, RoundingMode::ToEven, &mut cc)),
-        "<free>::ifft_real_with_max_points" => show(&zenith_float_num::ifft_real_with_max_points(&arr, 3, p, RoundingMode::ToEven, &mut cc)),
-        "<free>::kaiser_window" => show(&zenith_float_num::kaiser_window(3, &x0, p, RoundingMode::ToEven, &mut cc)),
-        "<free>::kronrod_pair" => show(&zenith_float_num::kronrod_pair(3, p, RoundingMode::ToEven, &mut cc)),
+        "<free>::beta" => show(&zenith_float_num::beta(
+            &x0,
+            &x1,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "<free>::blackman_window" => show(&zenith_float_num::blackman_window(
+            3,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "<free>::chebyshev_error_bound" => show(&zenith_float_num::chebyshev_error_bound(
+            &[fx_x0(), fx_x1()],
+            p,
+        )),
+        "<free>::chebyshev_eval" => show(&zenith_float_num::chebyshev_eval(
+            &[fx_x0(), fx_x1()],
+            &x0,
+            &x1,
+            &x2,
+            p,
+            RoundingMode::ToEven,
+        )),
+        "<free>::clenshaw" => show(&zenith_float_num::clenshaw(
+            &[fx_x0(), fx_x1()],
+            &x0,
+            p,
+            RoundingMode::ToEven,
+        )),
+        "<free>::dct" => show(&zenith_float_num::dct(
+            &arr,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "<free>::dct_with_max_points" => show(&zenith_float_num::dct_with_max_points(
+            &arr,
+            3,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "<free>::dst" => show(&zenith_float_num::dst(
+            &arr,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "<free>::dst_with_max_points" => show(&zenith_float_num::dst_with_max_points(
+            &arr,
+            3,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "<free>::fft_real" => show(&zenith_float_num::fft_real(
+            &arr,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "<free>::fft_real_with_max_points" => show(&zenith_float_num::fft_real_with_max_points(
+            &arr,
+            3,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "<free>::hamming_window" => show(&zenith_float_num::hamming_window(
+            3,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "<free>::hann_window" => show(&zenith_float_num::hann_window(
+            3,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "<free>::idct" => show(&zenith_float_num::idct(
+            &arr,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "<free>::idct_with_max_points" => show(&zenith_float_num::idct_with_max_points(
+            &arr,
+            3,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "<free>::idst" => show(&zenith_float_num::idst(
+            &arr,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "<free>::idst_with_max_points" => show(&zenith_float_num::idst_with_max_points(
+            &arr,
+            3,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "<free>::ifft_real" => show(&zenith_float_num::ifft_real(
+            &arr,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "<free>::ifft_real_with_max_points" => show(&zenith_float_num::ifft_real_with_max_points(
+            &arr,
+            3,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "<free>::kaiser_window" => show(&zenith_float_num::kaiser_window(
+            3,
+            &x0,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "<free>::kronrod_pair" => show(&zenith_float_num::kronrod_pair(
+            3,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
         "<free>::ode_min_step" => show(&zenith_float_num::ode_min_step(p, RoundingMode::ToEven)),
-        "<free>::rectangular_window" => show(&zenith_float_num::rectangular_window(3, p, RoundingMode::ToEven)),
-        "<free>::root_default_tol" => show(&zenith_float_num::root_default_tol(p, RoundingMode::ToEven)),
-        "<free>::wynn_epsilon" => show(&zenith_float_num::wynn_epsilon(&[fx_x0(), fx_x1()], p, RoundingMode::ToEven)),
+        "<free>::rectangular_window" => show(&zenith_float_num::rectangular_window(
+            3,
+            p,
+            RoundingMode::ToEven,
+        )),
+        "<free>::root_default_tol" => {
+            show(&zenith_float_num::root_default_tol(p, RoundingMode::ToEven))
+        }
+        "<free>::wynn_epsilon" => show(&zenith_float_num::wynn_epsilon(
+            &[fx_x0(), fx_x1()],
+            p,
+            RoundingMode::ToEven,
+        )),
         "Ball::add" => show(&fx_ball().add(&fx_ball(), p, RoundingMode::ToEven)),
         "Ball::bessel_j0" => show(&fx_ball().bessel_j0(p, RoundingMode::ToEven, &mut cc)),
         "Ball::bessel_j1" => show(&fx_ball().bessel_j1(p, RoundingMode::ToEven, &mut cc)),
@@ -485,7 +630,9 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ComplexBall::sin" => show(&fx_cball().sin(p, RoundingMode::ToEven, &mut cc)),
         "Consts::e" => show(&cc.e(p, RoundingMode::ToEven)),
         "Consts::euler_gamma" => show(&cc.euler_gamma(p, RoundingMode::ToEven)),
-        "Consts::get_exact_prec" => show(&cc.get_exact_prec(ConstantId::Pi, p, RoundingMode::ToEven)),
+        "Consts::get_exact_prec" => {
+            show(&cc.get_exact_prec(ConstantId::Pi, p, RoundingMode::ToEven))
+        }
         "Consts::ln_10" => show(&cc.ln_10(p, RoundingMode::ToEven)),
         "Consts::ln_2" => show(&cc.ln_2(p, RoundingMode::ToEven)),
         "Consts::phi" => show(&cc.phi(p, RoundingMode::ToEven)),
@@ -495,7 +642,9 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactComplex::acos" => show(&cx0.acos(p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::acosh" => show(&cx0.acosh(p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::add" => show(&fx_cx0().add(&cx1, p, RoundingMode::ToEven)),
-        "ExactComplex::add_ref" => show(&ExactComplex::add_ref(&cx1, &cx1, p, RoundingMode::ToEven)),
+        "ExactComplex::add_ref" => {
+            show(&ExactComplex::add_ref(&cx1, &cx1, p, RoundingMode::ToEven))
+        }
         "ExactComplex::ai" => show(&cx0.ai(p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::arg" => show(&cx0.arg(p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::asin" => show(&cx0.asin(p, RoundingMode::ToEven, &mut cc)),
@@ -503,7 +652,9 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactComplex::atan" => show(&cx0.atan(p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::atanh" => show(&cx0.atanh(p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::bessel_i" => show(&cx0.bessel_i(&cx1, p, RoundingMode::ToEven, &mut cc)),
-        "ExactComplex::bessel_j_nu" => show(&cx0.bessel_j_nu(&cx1, p, RoundingMode::ToEven, &mut cc)),
+        "ExactComplex::bessel_j_nu" => {
+            show(&cx0.bessel_j_nu(&cx1, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactComplex::bessel_k" => show(&cx0.bessel_k(&cx1, p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::bessel_y" => show(&cx0.bessel_y(&cx1, p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::bi" => show(&cx0.bi(p, RoundingMode::ToEven, &mut cc)),
@@ -515,11 +666,17 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactComplex::div" => show(&cx0.div(&cx1, p, RoundingMode::ToEven)),
         "ExactComplex::ei" => show(&cx0.ei(p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::elliptic_e" => show(&cx0.elliptic_e(&cx1, p, RoundingMode::ToEven, &mut cc)),
-        "ExactComplex::elliptic_e_complete" => show(&cx0.elliptic_e_complete(p, RoundingMode::ToEven, &mut cc)),
+        "ExactComplex::elliptic_e_complete" => {
+            show(&cx0.elliptic_e_complete(p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactComplex::elliptic_f" => show(&cx0.elliptic_f(&cx1, p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::elliptic_k" => show(&cx0.elliptic_k(p, RoundingMode::ToEven, &mut cc)),
-        "ExactComplex::elliptic_pi" => show(&cx0.elliptic_pi(&cx1, &cx1, p, RoundingMode::ToEven, &mut cc)),
-        "ExactComplex::elliptic_pi_complete" => show(&cx0.elliptic_pi_complete(&cx1, p, RoundingMode::ToEven, &mut cc)),
+        "ExactComplex::elliptic_pi" => {
+            show(&cx0.elliptic_pi(&cx1, &cx1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactComplex::elliptic_pi_complete" => {
+            show(&cx0.elliptic_pi_complete(&cx1, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactComplex::erf" => show(&cx0.erf(p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::erfc" => show(&cx0.erfc(p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::exp" => show(&cx0.exp(p, RoundingMode::ToEven, &mut cc)),
@@ -531,7 +688,9 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactComplex::fresnel_s" => show(&cx0.fresnel_s(p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::from_real" => show(&ExactComplex::from_real(fx_x0(), p)),
         "ExactComplex::gamma" => show(&cx0.gamma(p, RoundingMode::ToEven, &mut cc)),
-        "ExactComplex::hypergeom_2f1" => show(&cx0.hypergeom_2f1(&cx1, &cx1, &cx1, p, RoundingMode::ToEven, &mut cc)),
+        "ExactComplex::hypergeom_2f1" => {
+            show(&cx0.hypergeom_2f1(&cx1, &cx1, &cx1, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactComplex::hypot" => show(&cx0.hypot(&cx1, p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::i" => show(&ExactComplex::i(p)),
         "ExactComplex::ldexp" => show(&cx0.ldexp(1, p, RoundingMode::ToEven)),
@@ -556,7 +715,9 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactComplex::sinh" => show(&cx0.sinh(p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::sqrt" => show(&cx0.sqrt(p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::sub" => show(&fx_cx0().sub(&cx1, p, RoundingMode::ToEven)),
-        "ExactComplex::sub_ref" => show(&ExactComplex::sub_ref(&cx1, &cx1, p, RoundingMode::ToEven)),
+        "ExactComplex::sub_ref" => {
+            show(&ExactComplex::sub_ref(&cx1, &cx1, p, RoundingMode::ToEven))
+        }
         "ExactComplex::tan" => show(&cx0.tan(p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::tanh" => show(&cx0.tanh(p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::zero" => show(&ExactComplex::zero(p)),
@@ -584,15 +745,27 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::betainc" => show(&x0.betainc(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::bi" => show(&x0.bi(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::bi_prime" => show(&x0.bi_prime(p, RoundingMode::ToEven, &mut cc)),
-        "ExactNum::binomial_pmf" => show(&x0.binomial_pmf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::binomial_pmf" => {
+            show(&x0.binomial_pmf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNum::cbrt" => show(&x0.cbrt(p, RoundingMode::ToEven)),
         "ExactNum::chebyshev_t" => show(&x0.chebyshev_t(3, p, RoundingMode::ToEven)),
         "ExactNum::chebyshev_u" => show(&x0.chebyshev_u(3, p, RoundingMode::ToEven)),
-        "ExactNum::chi_squared_cdf" => show(&x0.chi_squared_cdf(&x0, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::chi_squared_cdf" => {
+            show(&x0.chi_squared_cdf(&x0, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNum::ci" => show(&x0.ci(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::clausen_cl2" => show(&x0.clausen_cl2(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::clausen_cl3" => show(&x0.clausen_cl3(p, RoundingMode::ToEven, &mut cc)),
-        "ExactNum::convert_from_radix" => show(&ExactNum::convert_from_radix(Sign::Pos, &[1u8, 2, 3], 1, Radix::Dec, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::convert_from_radix" => show(&ExactNum::convert_from_radix(
+            Sign::Pos,
+            &[1u8, 2, 3],
+            1,
+            Radix::Dec,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
         "ExactNum::copysign" => show(&x0.copysign(&x0, p, RoundingMode::ToEven)),
         "ExactNum::cos" => show(&x0.cos(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::cosh" => show(&x0.cosh(p, RoundingMode::ToEven, &mut cc)),
@@ -603,14 +776,26 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::div_ref" => show(&ExactNum::div_ref(&x0, &x1, p, RoundingMode::ToEven)),
         "ExactNum::ei" => show(&x0.ei(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::elliptic_e" => show(&x0.elliptic_e(&x0, p, RoundingMode::ToEven, &mut cc)),
-        "ExactNum::elliptic_e_complete" => show(&x0.elliptic_e_complete(p, RoundingMode::ToEven, &mut cc)),
-        "ExactNum::elliptic_e_phi" => show(&x0.elliptic_e_phi(&x0, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::elliptic_e_complete" => {
+            show(&x0.elliptic_e_complete(p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::elliptic_e_phi" => {
+            show(&x0.elliptic_e_phi(&x0, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNum::elliptic_f" => show(&x0.elliptic_f(&x0, p, RoundingMode::ToEven, &mut cc)),
-        "ExactNum::elliptic_f_phi" => show(&x0.elliptic_f_phi(&x0, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::elliptic_f_phi" => {
+            show(&x0.elliptic_f_phi(&x0, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNum::elliptic_k" => show(&x0.elliptic_k(p, RoundingMode::ToEven, &mut cc)),
-        "ExactNum::elliptic_pi" => show(&x0.elliptic_pi(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
-        "ExactNum::elliptic_pi_complete" => show(&x0.elliptic_pi_complete(&x0, p, RoundingMode::ToEven, &mut cc)),
-        "ExactNum::elliptic_pi_phi" => show(&x0.elliptic_pi_phi(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::elliptic_pi" => {
+            show(&x0.elliptic_pi(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::elliptic_pi_complete" => {
+            show(&x0.elliptic_pi_complete(&x0, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::elliptic_pi_phi" => {
+            show(&x0.elliptic_pi_phi(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNum::erf" => show(&x0.erf(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::erfc" => show(&x0.erfc(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::exp" => show(&x0.exp(p, RoundingMode::ToEven, &mut cc)),
@@ -632,21 +817,42 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::from_u64" => show(&ExactNum::from_u64(3, p)),
         "ExactNum::from_u8" => show(&ExactNum::from_u8(3, p)),
         "ExactNum::from_word" => show(&ExactNum::from_word(3, p)),
-        "ExactNum::fused_dot" => show(&ExactNum::fused_dot(&[fx_x0(), fx_x1()], &[fx_x0(), fx_x1()], p, RoundingMode::ToEven)),
-        "ExactNum::fused_sum" => show(&ExactNum::fused_sum(&[fx_x0(), fx_x1()], p, RoundingMode::ToEven)),
+        "ExactNum::fused_dot" => show(&ExactNum::fused_dot(
+            &[fx_x0(), fx_x1()],
+            &[fx_x0(), fx_x1()],
+            p,
+            RoundingMode::ToEven,
+        )),
+        "ExactNum::fused_sum" => show(&ExactNum::fused_sum(
+            &[fx_x0(), fx_x1()],
+            p,
+            RoundingMode::ToEven,
+        )),
         "ExactNum::gamma" => show(&x0.gamma(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::gamma_pdf" => show(&x0.gamma_pdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::gammainc" => show(&x0.gammainc(&x0, p, RoundingMode::ToEven, &mut cc)),
-        "ExactNum::gammainc_upper" => show(&x0.gammainc_upper(&x0, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::gammainc_upper" => {
+            show(&x0.gammainc_upper(&x0, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNum::gegenbauer" => show(&x0.gegenbauer(3, &x0, p, RoundingMode::ToEven)),
         "ExactNum::gen_laguerre" => show(&x0.gen_laguerre(3, &x0, p, RoundingMode::ToEven)),
         "ExactNum::hermite_h" => show(&x0.hermite_h(3, p, RoundingMode::ToEven)),
         "ExactNum::hermite_he" => show(&x0.hermite_he(3, p, RoundingMode::ToEven)),
         "ExactNum::hurwitz_zeta" => show(&x0.hurwitz_zeta(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::hypergeom_0f1" => show(&x0.hypergeom_0f1(&x0, p, RoundingMode::ToEven, &mut cc)),
-        "ExactNum::hypergeom_1f1" => show(&x0.hypergeom_1f1(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
-        "ExactNum::hypergeom_2f1" => show(&x0.hypergeom_2f1(&x0, &x1, &x2, p, RoundingMode::ToEven, &mut cc)),
-        "ExactNum::hypergeom_pfq" => show(&x0.hypergeom_pfq(&[fx_x0(), fx_x1()], &[fx_x0(), fx_x1()], p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::hypergeom_1f1" => {
+            show(&x0.hypergeom_1f1(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::hypergeom_2f1" => {
+            show(&x0.hypergeom_2f1(&x0, &x1, &x2, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::hypergeom_pfq" => show(&x0.hypergeom_pfq(
+            &[fx_x0(), fx_x1()],
+            &[fx_x0(), fx_x1()],
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
         "ExactNum::hypot" => show(&x0.hypot(&x0, p, RoundingMode::ToEven)),
         "ExactNum::jacobi_am" => show(&x0.jacobi_am(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::jacobi_arccn" => show(&x0.jacobi_arccn(&x0, p, RoundingMode::ToEven, &mut cc)),
@@ -700,11 +906,22 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::normal_cdf" => show(&x0.normal_cdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::normal_pdf" => show(&x0.normal_pdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::nth_root" => show(&x0.nth_root(3, p, RoundingMode::ToEven)),
-        "ExactNum::parse" => show(&ExactNum::parse("1.5", Radix::Dec, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::parse" => show(&ExactNum::parse(
+            "1.5",
+            Radix::Dec,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
         "ExactNum::poisson_pmf" => show(&x0.poisson_pmf(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::polygamma" => show(&x0.polygamma(3, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::polylog" => show(&x0.polylog(3, p, RoundingMode::ToEven, &mut cc)),
-        "ExactNum::polyval" => show(&ExactNum::polyval(&[fx_x0(), fx_x1()], &x0, p, RoundingMode::ToEven)),
+        "ExactNum::polyval" => show(&ExactNum::polyval(
+            &[fx_x0(), fx_x1()],
+            &x0,
+            p,
+            RoundingMode::ToEven,
+        )),
         "ExactNum::pow" => show(&x0.pow(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::pow2" => show(&ExactNum::pow2(1, p)),
         "ExactNum::powi" => show(&x0.powi(3, p, RoundingMode::ToEven)),
@@ -741,13 +958,17 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNumArray::ai" => show(&arr.ai(p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::asin" => show(&arr.asin(p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::asinh" => show(&arr.asinh(p, RoundingMode::ToEven, &mut cc)),
-        "ExactNumArray::assoc_legendre_p" => show(&arr.assoc_legendre_p(3, 1, p, RoundingMode::ToEven)),
+        "ExactNumArray::assoc_legendre_p" => {
+            show(&arr.assoc_legendre_p(3, 1, p, RoundingMode::ToEven))
+        }
         "ExactNumArray::atan" => show(&arr.atan(p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::atan2" => show(&arr.atan2(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::atanh" => show(&arr.atanh(p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::bessel_i" => show(&arr.bessel_i(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::bessel_j" => show(&arr.bessel_j(3, p, RoundingMode::ToEven, &mut cc)),
-        "ExactNumArray::bessel_j_nu" => show(&arr.bessel_j_nu(&x0, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNumArray::bessel_j_nu" => {
+            show(&arr.bessel_j_nu(&x0, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNumArray::bessel_k" => show(&arr.bessel_k(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::bessel_y" => show(&arr.bessel_y(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::betainc" => show(&arr.betainc(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
@@ -760,11 +981,17 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNumArray::ei" => show(&arr.ei(p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::eigen_decomp" => show(&arr.eigen_decomp(p, RoundingMode::ToEven)),
         "ExactNumArray::elliptic_e" => show(&arr.elliptic_e(&x0, p, RoundingMode::ToEven, &mut cc)),
-        "ExactNumArray::elliptic_e_complete" => show(&arr.elliptic_e_complete(p, RoundingMode::ToEven, &mut cc)),
+        "ExactNumArray::elliptic_e_complete" => {
+            show(&arr.elliptic_e_complete(p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNumArray::elliptic_f" => show(&arr.elliptic_f(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::elliptic_k" => show(&arr.elliptic_k(p, RoundingMode::ToEven, &mut cc)),
-        "ExactNumArray::elliptic_pi" => show(&arr.elliptic_pi(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
-        "ExactNumArray::elliptic_pi_complete" => show(&arr.elliptic_pi_complete(&x0, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNumArray::elliptic_pi" => {
+            show(&arr.elliptic_pi(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNumArray::elliptic_pi_complete" => {
+            show(&arr.elliptic_pi_complete(&x0, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNumArray::erf" => show(&arr.erf(p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::erfc" => show(&arr.erfc(p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::exp" => show(&arr.exp(p, RoundingMode::ToEven, &mut cc)),
@@ -772,20 +999,30 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNumArray::exp2" => show(&arr.exp2(p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::expm1" => show(&arr.expm1(p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::fft" => show(&arr.fft(p, RoundingMode::ToEven, &mut cc)),
-        "ExactNumArray::fft_with_max_points" => show(&arr.fft_with_max_points(3, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNumArray::fft_with_max_points" => {
+            show(&arr.fft_with_max_points(3, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNumArray::filled" => show(&ExactNumArray::filled(p, 3, &x0)),
         "ExactNumArray::filled_2d" => show(&ExactNumArray::filled_2d(p, 3, 3, &x0)),
         "ExactNumArray::fresnel_c" => show(&arr.fresnel_c(p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::fresnel_s" => show(&arr.fresnel_s(p, RoundingMode::ToEven, &mut cc)),
-        "ExactNumArray::from_shape" => show(&ExactNumArray::from_shape(p, 3, 3, &[fx_x0(), fx_x1()])),
+        "ExactNumArray::from_shape" => {
+            show(&ExactNumArray::from_shape(p, 3, 3, &[fx_x0(), fx_x1()]))
+        }
         "ExactNumArray::from_values" => show(&ExactNumArray::from_values(p, &[fx_x0(), fx_x1()])),
         "ExactNumArray::gamma" => show(&arr.gamma(p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::gammainc" => show(&arr.gammainc(&x0, p, RoundingMode::ToEven, &mut cc)),
-        "ExactNumArray::gammainc_upper" => show(&arr.gammainc_upper(&x0, p, RoundingMode::ToEven, &mut cc)),
-        "ExactNumArray::hypergeom_2f1" => show(&arr.hypergeom_2f1(&x0, &x1, &x2, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNumArray::gammainc_upper" => {
+            show(&arr.gammainc_upper(&x0, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNumArray::hypergeom_2f1" => {
+            show(&arr.hypergeom_2f1(&x0, &x1, &x2, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNumArray::hypot" => show(&arr.hypot(&x0, p, RoundingMode::ToEven)),
         "ExactNumArray::ifft" => show(&arr.ifft(p, RoundingMode::ToEven, &mut cc)),
-        "ExactNumArray::ifft_with_max_points" => show(&arr.ifft_with_max_points(3, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNumArray::ifft_with_max_points" => {
+            show(&arr.ifft_with_max_points(3, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNumArray::jacobi_am" => show(&arr.jacobi_am(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::jacobi_cd" => show(&arr.jacobi_cd(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::jacobi_cn" => show(&arr.jacobi_cn(&x0, p, RoundingMode::ToEven, &mut cc)),
@@ -830,8 +1067,16 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNumPoly::derivative" => show(&poly.derivative(p, RoundingMode::ToEven)),
         "ExactNumPoly::div_rem" => show(&poly.div_rem(&poly, p, RoundingMode::ToEven)),
         "ExactNumPoly::eval" => show(&poly.eval(&x0, p, RoundingMode::ToEven, &mut cc)),
-        "ExactNumPoly::from_coeffs" => show(&ExactNumPoly::from_coeffs(p, RoundingMode::ToEven, &[fx_x0(), fx_x1()])),
-        "ExactNumPoly::from_i64_coeffs" => show(&ExactNumPoly::from_i64_coeffs(p, RoundingMode::ToEven, &[1i64, 2, 3])),
+        "ExactNumPoly::from_coeffs" => show(&ExactNumPoly::from_coeffs(
+            p,
+            RoundingMode::ToEven,
+            &[fx_x0(), fx_x1()],
+        )),
+        "ExactNumPoly::from_i64_coeffs" => show(&ExactNumPoly::from_i64_coeffs(
+            p,
+            RoundingMode::ToEven,
+            &[1i64, 2, 3],
+        )),
         "ExactNumPoly::gcd" => show(&poly.gcd(&poly, p, RoundingMode::ToEven)),
         "ExactNumPoly::integral" => show(&poly.integral(p, RoundingMode::ToEven)),
         "ExactNumPoly::mul" => show(&poly.mul(&poly, p, RoundingMode::ToEven)),
@@ -842,11 +1087,37 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "Ieee16::to_exact" => show(&Ieee16::from_bits(0x3c00).to_exact(p)),
         "Ieee32::to_exact" => show(&Ieee32::from_bits(0x3f800000).to_exact(p)),
         "Ieee64::to_exact" => show(&Ieee64::from_bits(0x3ff0_0000_0000_0000).to_exact(p)),
-        "RadixFloat::parse" => show(&RadixFloat::parse("1.5", Radix::Dec, p, RoundingMode::ToEven, &mut cc)),
-        "Kelvin::ber_nu(nu=1,x=1)" => show(&ExactNum::from_word(1, 128).kelvin_ber_nu(&ExactNum::from_word(1, 128), p, RoundingMode::ToEven, &mut cc)),
-        "Kelvin::bei_nu(nu=1,x=1)" => show(&ExactNum::from_word(1, 128).kelvin_bei_nu(&ExactNum::from_word(1, 128), p, RoundingMode::ToEven, &mut cc)),
-        "Kelvin::ker_nu(nu=1,x=1)" => show(&ExactNum::from_word(1, 128).kelvin_ker_nu(&ExactNum::from_word(1, 128), p, RoundingMode::ToEven, &mut cc)),
-        "Kelvin::kei_nu(nu=1,x=1)" => show(&ExactNum::from_word(1, 128).kelvin_kei_nu(&ExactNum::from_word(1, 128), p, RoundingMode::ToEven, &mut cc)),
+        "RadixFloat::parse" => show(&RadixFloat::parse(
+            "1.5",
+            Radix::Dec,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "Kelvin::ber_nu(nu=1,x=1)" => show(&ExactNum::from_word(1, 128).kelvin_ber_nu(
+            &ExactNum::from_word(1, 128),
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "Kelvin::bei_nu(nu=1,x=1)" => show(&ExactNum::from_word(1, 128).kelvin_bei_nu(
+            &ExactNum::from_word(1, 128),
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "Kelvin::ker_nu(nu=1,x=1)" => show(&ExactNum::from_word(1, 128).kelvin_ker_nu(
+            &ExactNum::from_word(1, 128),
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "Kelvin::kei_nu(nu=1,x=1)" => show(&ExactNum::from_word(1, 128).kelvin_kei_nu(
+            &ExactNum::from_word(1, 128),
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
         _ => return Err(format!("no case {name}")),
     })
 }

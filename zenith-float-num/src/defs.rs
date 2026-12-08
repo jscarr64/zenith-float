@@ -89,12 +89,73 @@ pub(crate) const MAX_INTERNAL_WORKING_WIDTH: Precision = (1 << 60) - 1;
 
 // Two exponents add without overflow, and so do an exponent and twice a working width.
 const _: () = assert!(EXPONENT_MAX as i128 * 2 <= i64::MAX as i128);
-const _: () = assert!(EXPONENT_MAX as i128 + MAX_INTERNAL_WORKING_WIDTH as i128 * 2 <= i64::MAX as i128);
+const _: () =
+    assert!(EXPONENT_MAX as i128 + MAX_INTERNAL_WORKING_WIDTH as i128 * 2 <= i64::MAX as i128);
 // The ceiling is a public precision: it sits below the internal width limit.
 const _: () = assert!(MAX_PRECISION <= MAX_INTERNAL_WORKING_WIDTH);
 
 /// Whether `p` is a precision a caller may ask for: `MIN_PRECISION..=MAX_PRECISION`. The one predicate every public entry
 /// point that accepts a precision checks, before any allocation.
+/// The value a public door returns for a precision outside `MIN_PRECISION..=MAX_PRECISION`: the refusal of its return
+/// type, `InvalidArgument` wherever the type can carry it.
+pub(crate) trait Refuse {
+    /// The refusal.
+    fn refused() -> Self;
+}
+
+impl Refuse for crate::ExactNum {
+    fn refused() -> Self {
+        crate::ExactNum::nan(Some(Error::InvalidArgument))
+    }
+}
+
+impl Refuse for crate::ExactComplex {
+    fn refused() -> Self {
+        crate::ExactComplex::new(crate::ExactNum::refused(), crate::ExactNum::refused())
+    }
+}
+
+impl<T> Refuse for Result<T, Error> {
+    fn refused() -> Self {
+        Err(Error::InvalidArgument)
+    }
+}
+
+impl<T> Refuse for Option<T> {
+    fn refused() -> Self {
+        None
+    }
+}
+
+impl<A: Refuse, B: Refuse> Refuse for (A, B) {
+    fn refused() -> Self {
+        (A::refused(), B::refused())
+    }
+}
+
+impl<T> Refuse for Result<T, crate::QuadratureError> {
+    fn refused() -> Self {
+        Err(crate::QuadratureError::InvalidArgument)
+    }
+}
+
+impl<T> Refuse for Result<T, crate::OdeError> {
+    fn refused() -> Self {
+        Err(crate::OdeError::InvalidArgument)
+    }
+}
+
+impl Refuse for crate::Ball {
+    fn refused() -> Self {
+        crate::Ball::new(crate::ExactNum::refused(), crate::ExactNum::refused())
+    }
+}
+
+impl Refuse for crate::ComplexBall {
+    fn refused() -> Self {
+        crate::ComplexBall::new(crate::ExactComplex::refused(), crate::ExactNum::refused())
+    }
+}
 #[must_use]
 pub(crate) const fn precision_in_range(p: Precision) -> bool {
     p >= MIN_PRECISION && p <= MAX_PRECISION

@@ -31,21 +31,21 @@ fn map_to_unit(
         return None;
     }
     let two = ExactNum::from_u8(2, p);
-    let num = two.mul(x, p, rm).sub(a, p, rm).sub(b, p, rm);
+    let num = two.mul_body(x, p, rm).sub_body(a, p, rm).sub_body(b, p, rm);
     // b - a is -a + b: `-a` is a real negation of the borrowed `a`, and the sum owns its result
-    let den = ExactNum::sub_ref(b, a, p, rm);
+    let den = ExactNum::sub_ref_body(b, a, p, rm);
     if den.is_zero() {
         return None;
     }
-    Some(num.div(&den, p, rm))
+    Some(num.div_body(&den, p, rm))
 }
 
 /// `(mid, half)` of the interval `[a, b]`: `(a + b) / 2` and `(b - a) / 2`. `a` is taken by value because the
 /// sum is written into it.
 fn unit_map(a: ExactNum, b: &ExactNum, p: usize, rm: RoundingMode) -> (ExactNum, ExactNum) {
     let two = ExactNum::from_u8(2, p);
-    let half = ExactNum::sub_ref(b, &a, p, rm).div(&two, p, rm);
-    let mid = a.add(b, p, rm).div(&two, p, rm);
+    let half = ExactNum::sub_ref_body(b, &a, p, rm).div_body(&two, p, rm);
+    let mid = a.add_body(b, p, rm).div_body(&two, p, rm);
     (mid, half)
 }
 
@@ -57,16 +57,16 @@ fn map_from_unit(
     p: usize,
     rm: RoundingMode,
 ) -> ExactNum {
-    ExactNum::mul_ref(half, t, p, rm).add(mid, p, rm)
+    ExactNum::mul_ref_body(half, t, p, rm).add_body(mid, p, rm)
 }
 
 /// Chebyshev–Gauss node `t_k = cos(π (2k+1) / (2n))` on `[-1, 1]`.
 fn unit_node(k: usize, n: usize, p: usize, rm: RoundingMode, cc: &mut Consts) -> ExactNum {
-    let pi = cc.pi(p, rm);
+    let pi = cc.pi_body(p, rm);
     let num = ExactNum::from_u32((2 * k + 1) as u32, p);
     let den = ExactNum::from_u32((2 * n) as u32, p);
-    let theta = pi.mul(&num, p, rm).div(&den, p, rm);
-    theta.cos(p, rm, cc)
+    let theta = pi.mul_body(&num, p, rm).div_body(&den, p, rm);
+    theta.cos_body(p, rm, cc)
 }
 
 /// Discrete cosine of order `j` at node `k`: `cos(π j (2k+1) / (2n))`.
@@ -81,11 +81,11 @@ fn node_cos_j(
     if j == 0 {
         return ExactNum::from_u8(1, p);
     }
-    let pi = cc.pi(p, rm);
+    let pi = cc.pi_body(p, rm);
     let num = ExactNum::from_u32((j * (2 * k + 1)) as u32, p);
     let den = ExactNum::from_u32((2 * n) as u32, p);
-    let theta = pi.mul(&num, p, rm).div(&den, p, rm);
-    theta.cos(p, rm, cc)
+    let theta = pi.mul_body(&num, p, rm).div_body(&den, p, rm);
+    theta.cos_body(p, rm, cc)
 }
 
 /// Interpolation coefficients of `f` on `[a, b]` at the `n` Chebyshev–Gauss nodes.
@@ -98,6 +98,26 @@ fn node_cos_j(
 /// precision-range error) if dest or the working width cannot be reserved
 /// (P20: OOM and invalid precision are `Result::Err`, never typeless `None`).
 pub fn chebyshev_coeffs<F>(
+    f: F,
+    n: usize,
+    a: ExactNum,
+    b: &ExactNum,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Result<Vec<ExactNum>, Error>
+where
+    F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
+{
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    chebyshev_coeffs_body(f, n, a, b, p, rm, cc)
+}
+
+/// Body of [`chebyshev_coeffs`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn chebyshev_coeffs_body<F>(
     mut f: F,
     n: usize,
     a: ExactNum,
@@ -109,7 +129,7 @@ pub fn chebyshev_coeffs<F>(
 where
     F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
 {
-    if n == 0 || n > u32::MAX as usize || !crate::defs::precision_in_range(p) {
+    if n == 0 || n > u32::MAX as usize {
         return Err(Error::InvalidArgument);
     }
     if !finite(&a) || !finite(b) || a.compare(b) != Some(-1) {
@@ -132,22 +152,22 @@ where
     let n_f = ExactNum::from_u32(n as u32, wrk);
     let mut coeffs = Vec::with_capacity(n);
     for j in 0..n {
-        let mut s = ExactNum::new(wrk);
+        let mut s = ExactNum::new_body(wrk);
         for (k, fxk) in fx.iter().enumerate().take(n) {
             let w = node_cos_j(j, k, n, wrk, RoundingMode::None, cc);
-            s = s.add(
-                &w.mul(fxk, wrk, RoundingMode::None),
+            s = s.add_body(
+                &w.mul_body(fxk, wrk, RoundingMode::None),
                 wrk,
                 RoundingMode::None,
             );
         }
         let scale = if j == 0 {
-            ExactNum::from_u8(1, wrk).div(&n_f, wrk, RoundingMode::None)
+            ExactNum::from_u8(1, wrk).div_body(&n_f, wrk, RoundingMode::None)
         } else {
-            ExactNum::from_u8(2, wrk).div(&n_f, wrk, RoundingMode::None)
+            ExactNum::from_u8(2, wrk).div_body(&n_f, wrk, RoundingMode::None)
         };
-        let mut c = s.mul(&scale, wrk, RoundingMode::None);
-        let _ = c.set_precision(p, rm);
+        let mut c = s.mul_body(&scale, wrk, RoundingMode::None);
+        let _ = c.set_precision_body(p, rm);
         coeffs.push(c);
     }
     Ok(coeffs)
@@ -158,29 +178,43 @@ where
 /// `x` is the Chebyshev variable on `[-1, 1]` (no interval map). Empty
 /// `coeffs` is zero. A non-finite coefficient or `x` yields `NaN`.
 pub fn clenshaw(coeffs: &[ExactNum], x: &ExactNum, p: usize, rm: RoundingMode) -> ExactNum {
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    clenshaw_body(coeffs, x, p, rm)
+}
+
+/// Body of [`clenshaw`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn clenshaw_body(
+    coeffs: &[ExactNum],
+    x: &ExactNum,
+    p: usize,
+    rm: RoundingMode,
+) -> ExactNum {
     if coeffs.is_empty() {
-        return ExactNum::new(p);
+        return ExactNum::new_body(p);
     }
     if !finite(x) || coeffs.iter().any(|c| !finite(c)) {
         return ExactNum::nan(Some(Error::InvalidArgument));
     }
     let wrk = work_p(p);
-    let mut b1 = ExactNum::new(wrk);
-    let mut b2 = ExactNum::new(wrk);
+    let mut b1 = ExactNum::new_body(wrk);
+    let mut b2 = ExactNum::new_body(wrk);
     for c in coeffs.iter().skip(1).rev() {
         let t = ExactNum::from_u8(2, wrk)
-            .mul(x, wrk, RoundingMode::None)
-            .mul(&b1, wrk, RoundingMode::None)
-            .sub(&b2, wrk, RoundingMode::None)
-            .add(c, wrk, RoundingMode::None);
+            .mul_body(x, wrk, RoundingMode::None)
+            .mul_body(&b1, wrk, RoundingMode::None)
+            .sub_body(&b2, wrk, RoundingMode::None)
+            .add_body(c, wrk, RoundingMode::None);
         b2 = b1;
         b1 = t;
     }
     let mut y = b1
-        .mul(x, wrk, RoundingMode::None)
-        .sub(&b2, wrk, RoundingMode::None)
-        .add(&coeffs[0], wrk, RoundingMode::None);
-    let _ = y.set_precision(p, rm);
+        .mul_body(x, wrk, RoundingMode::None)
+        .sub_body(&b2, wrk, RoundingMode::None)
+        .add_body(&coeffs[0], wrk, RoundingMode::None);
+    let _ = y.set_precision_body(p, rm);
     y
 }
 
@@ -196,8 +230,24 @@ pub fn chebyshev_eval(
     p: usize,
     rm: RoundingMode,
 ) -> ExactNum {
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    chebyshev_eval_body(coeffs, x, a, b, p, rm)
+}
+
+/// Body of [`chebyshev_eval`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn chebyshev_eval_body(
+    coeffs: &[ExactNum],
+    x: &ExactNum,
+    a: &ExactNum,
+    b: &ExactNum,
+    p: usize,
+    rm: RoundingMode,
+) -> ExactNum {
     match map_to_unit(x, a, b, p, rm) {
-        Some(t) => clenshaw(coeffs, &t, p, rm),
+        Some(t) => clenshaw_body(coeffs, &t, p, rm),
         None => ExactNum::nan(Some(Error::InvalidArgument)),
     }
 }
@@ -207,12 +257,21 @@ pub fn chebyshev_eval(
 /// On `[-1, 1]`, `|T_k| ≤ 1`, so this bounds `|Σ c_k T_k(x) - c_0|`.
 /// Empty or a single coefficient is zero.
 pub fn chebyshev_error_bound(coeffs: &[ExactNum], p: usize) -> ExactNum {
-    let mut acc = ExactNum::new(p);
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    chebyshev_error_bound_body(coeffs, p)
+}
+
+/// Body of [`chebyshev_error_bound`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn chebyshev_error_bound_body(coeffs: &[ExactNum], p: usize) -> ExactNum {
+    let mut acc = ExactNum::new_body(p);
     for c in coeffs.iter().skip(1) {
         acc = if c.is_negative() {
-            acc.sub(c, p, RoundingMode::ToEven)
+            acc.sub_body(c, p, RoundingMode::ToEven)
         } else {
-            acc.add(c, p, RoundingMode::ToEven)
+            acc.add_body(c, p, RoundingMode::ToEven)
         };
     }
     acc

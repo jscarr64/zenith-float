@@ -30,30 +30,67 @@ fn highest_fitting(at: impl Fn(usize) -> Result<Option<Error>, Error>) -> Result
 }
 
 #[test]
-fn the_highest_fitting_precision_computes_and_one_above_it_is_retry_exhausted() -> Result<(), Error> {
+fn the_highest_fitting_precision_computes_and_one_above_it_is_retry_exhausted() -> Result<(), Error>
+{
     let p = highest_fitting(|p| Ok(real_at(p)?.err()))?;
-    assert_eq!(real_at(p)?.compare(&ExactNum::from(5)), Some(0), "expr! p={p}");
+    assert_eq!(
+        real_at(p)?.compare(&ExactNum::from(5)),
+        Some(0),
+        "expr! p={p}"
+    );
     for q in [p + 1, MAX_PRECISION - 1, MAX_PRECISION] {
-        assert_eq!(real_at(q)?.err(), Some(Error::PrecisionRetryExhausted), "expr! p={q}");
+        assert_eq!(
+            real_at(q)?.err(),
+            Some(Error::PrecisionRetryExhausted),
+            "expr! p={q}"
+        );
     }
     let pc = highest_fitting(|p| Ok(complex_at(p)?.re().err()))?;
     let c = complex_at(pc)?;
     assert_eq!((c.re().err(), c.im().err()), (None, None), "cexpr! p={pc}");
     for q in [pc + 1, MAX_PRECISION - 1, MAX_PRECISION] {
         let c = complex_at(q)?;
-        assert_eq!(c.re().err(), Some(Error::PrecisionRetryExhausted), "cexpr! re p={q}");
-        assert_eq!(c.im().err(), Some(Error::PrecisionRetryExhausted), "cexpr! im p={q}");
+        assert_eq!(
+            c.re().err(),
+            Some(Error::PrecisionRetryExhausted),
+            "cexpr! re p={q}"
+        );
+        assert_eq!(
+            c.im().err(),
+            Some(Error::PrecisionRetryExhausted),
+            "cexpr! im p={q}"
+        );
     }
     Ok(())
 }
 
 #[test]
-fn a_context_precision_outside_the_range_is_invalid_argument_and_never_overflows() -> Result<(), Error> {
-    for p in [0, MAX_PRECISION + 1, (1usize << 32) - 1, 1usize << 32, usize::MAX - 1, usize::MAX] {
-        assert_eq!(real_at(p)?.err(), Some(Error::InvalidArgument), "expr! p={p}");
+fn a_context_precision_outside_the_range_is_invalid_argument_and_never_overflows(
+) -> Result<(), Error> {
+    for p in [
+        0,
+        MAX_PRECISION + 1,
+        (1usize << 32) - 1,
+        1usize << 32,
+        usize::MAX - 1,
+        usize::MAX,
+    ] {
+        assert_eq!(
+            real_at(p)?.err(),
+            Some(Error::InvalidArgument),
+            "expr! p={p}"
+        );
         let c = complex_at(p)?;
-        assert_eq!(c.re().err(), Some(Error::InvalidArgument), "cexpr! re p={p}");
-        assert_eq!(c.im().err(), Some(Error::InvalidArgument), "cexpr! im p={p}");
+        assert_eq!(
+            c.re().err(),
+            Some(Error::InvalidArgument),
+            "cexpr! re p={p}"
+        );
+        assert_eq!(
+            c.im().err(),
+            Some(Error::InvalidArgument),
+            "cexpr! im p={p}"
+        );
     }
     Ok(())
 }

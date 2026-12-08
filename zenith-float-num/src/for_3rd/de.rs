@@ -285,9 +285,9 @@ impl<'de> Visitor<'de> for ArrVisitor {
             return Err(Error::custom("shape does not match data length"));
         }
         for v in &mut data {
-            let _ = v.set_precision(p, rm);
+            let _ = v.set_precision_body(p, rm);
         }
-        ExactNumArray::from_shape(p, rows, cols, &data)
+        ExactNumArray::from_shape_body(p, rows, cols, &data)
             .ok_or_else(|| Error::custom("ExactNumArray::from_shape rejected the buffer"))
     }
 }

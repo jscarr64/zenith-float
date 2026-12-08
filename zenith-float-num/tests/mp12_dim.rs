@@ -473,8 +473,19 @@ fn dim_former_32bit_precision_limit() -> Result<(), Error> {
     let two = ExactNum::from_i8(2, 128);
     for p in [(1usize << 32) - 1, 1usize << 32, (1usize << 32) + 1] {
         let t0 = std::time::Instant::now();
-        want_err(five.dim(&three, p, RoundingMode::ToEven), Error::InvalidArgument, &format!("dim at p={p}"));
-        assert!(zenith_float_testkit::test_time::within(t0.elapsed(), std::time::Duration::from_secs(1)), "dim refusal at p={p} took {:?}", t0.elapsed());
+        want_err(
+            five.dim(&three, p, RoundingMode::ToEven),
+            Error::InvalidArgument,
+            &format!("dim at p={p}"),
+        );
+        assert!(
+            zenith_float_testkit::test_time::within(
+                t0.elapsed(),
+                std::time::Duration::from_secs(1)
+            ),
+            "dim refusal at p={p} took {:?}",
+            t0.elapsed()
+        );
     }
     for p in [MAX_PRECISION - 1, MAX_PRECISION] {
         let d = five.dim(&three, p, RoundingMode::ToEven)?;
@@ -533,7 +544,11 @@ fn dim_precision_above_the_ceiling_refuses_on_every_branch() -> Result<(), Error
                 Error::InvalidArgument,
                 &what("dim(-Inf,3)"),
             );
-            want_err(pinf.dim(&three, p, rm), Error::InvalidArgument, &what("dim(+Inf,3)"));
+            want_err(
+                pinf.dim(&three, p, rm),
+                Error::InvalidArgument,
+                &what("dim(+Inf,3)"),
+            );
         }
     }
     Ok(())

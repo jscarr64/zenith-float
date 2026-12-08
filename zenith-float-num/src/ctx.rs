@@ -90,37 +90,37 @@ impl Context {
 
     /// Returns the value of the pi number.
     pub fn const_pi(&mut self) -> ExactNum {
-        self.cc.pi(self.p, self.rm)
+        self.cc.pi_body(self.p, self.rm)
     }
 
     /// Returns the value of the Euler number.
     pub fn const_e(&mut self) -> ExactNum {
-        self.cc.e(self.p, self.rm)
+        self.cc.e_body(self.p, self.rm)
     }
 
     /// Returns the value of the natural logarithm of 2.
     pub fn const_ln2(&mut self) -> ExactNum {
-        self.cc.ln_2(self.p, self.rm)
+        self.cc.ln_2_body(self.p, self.rm)
     }
 
     /// Returns the value of the natural logarithm of 10.
     pub fn const_ln10(&mut self) -> ExactNum {
-        self.cc.ln_10(self.p, self.rm)
+        self.cc.ln_10_body(self.p, self.rm)
     }
 
     /// Returns √2.
     pub fn const_sqrt2(&mut self) -> ExactNum {
-        self.cc.sqrt2(self.p, self.rm)
+        self.cc.sqrt2_body(self.p, self.rm)
     }
 
     /// Returns the golden ratio φ.
     pub fn const_phi(&mut self) -> ExactNum {
-        self.cc.phi(self.p, self.rm)
+        self.cc.phi_body(self.p, self.rm)
     }
 
     /// Returns the Euler–Mascheroni constant γ.
     pub fn const_euler_gamma(&mut self) -> ExactNum {
-        self.cc.euler_gamma(self.p, self.rm)
+        self.cc.euler_gamma_body(self.p, self.rm)
     }
 
     /// Returns the minimum exponent.
@@ -193,21 +193,21 @@ pub trait Contextable {
     fn const_sqrt2(&mut self) -> ExactNum {
         let p = self.precision();
         let rm = self.rounding_mode();
-        self.consts().sqrt2(p, rm)
+        self.consts().sqrt2_body(p, rm)
     }
 
     /// Golden ratio φ at the context precision.
     fn const_phi(&mut self) -> ExactNum {
         let p = self.precision();
         let rm = self.rounding_mode();
-        self.consts().phi(p, rm)
+        self.consts().phi_body(p, rm)
     }
 
     /// Euler–Mascheroni constant γ at the context precision.
     fn const_euler_gamma(&mut self) -> ExactNum {
         let p = self.precision();
         let rm = self.rounding_mode();
-        self.consts().euler_gamma(p, rm)
+        self.consts().euler_gamma_body(p, rm)
     }
 
     /// Returns the minimum exponent.
@@ -232,22 +232,22 @@ impl Contextable for (usize, RoundingMode, &mut Consts) {
 
     fn const_pi(&mut self) -> ExactNum {
         let (p, rm) = (self.0, self.1);
-        self.consts().pi(p, rm)
+        self.consts().pi_body(p, rm)
     }
 
     fn const_e(&mut self) -> ExactNum {
         let (p, rm) = (self.0, self.1);
-        self.consts().e(p, rm)
+        self.consts().e_body(p, rm)
     }
 
     fn const_ln2(&mut self) -> ExactNum {
         let (p, rm) = (self.0, self.1);
-        self.consts().ln_2(p, rm)
+        self.consts().ln_2_body(p, rm)
     }
 
     fn const_ln10(&mut self) -> ExactNum {
         let (p, rm) = (self.0, self.1);
-        self.consts().ln_10(p, rm)
+        self.consts().ln_10_body(p, rm)
     }
 
     fn emin(&self) -> Exponent {
@@ -274,22 +274,22 @@ impl Contextable for (usize, RoundingMode, &mut Consts, Exponent, Exponent) {
 
     fn const_pi(&mut self) -> ExactNum {
         let (p, rm) = (self.0, self.1);
-        self.consts().pi(p, rm)
+        self.consts().pi_body(p, rm)
     }
 
     fn const_e(&mut self) -> ExactNum {
         let (p, rm) = (self.0, self.1);
-        self.consts().e(p, rm)
+        self.consts().e_body(p, rm)
     }
 
     fn const_ln2(&mut self) -> ExactNum {
         let (p, rm) = (self.0, self.1);
-        self.consts().ln_2(p, rm)
+        self.consts().ln_2_body(p, rm)
     }
 
     fn const_ln10(&mut self) -> ExactNum {
         let (p, rm) = (self.0, self.1);
-        self.consts().ln_10(p, rm)
+        self.consts().ln_10_body(p, rm)
     }
 
     fn emin(&self) -> Exponent {

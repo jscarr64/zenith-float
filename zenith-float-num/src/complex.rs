@@ -82,15 +82,15 @@ fn exact_sum(a: &ExactNum, b: &ExactNum, sub: bool, p: usize) -> ExactNum {
                         .and_then(|w| w.checked_add(2))
                         .and_then(|w2| e.checked_sub(w2))
                 })
-                .and_then(|e| ExactNum::pow2(e, WORD_BIT_SIZE).ok())
+                .and_then(|e| ExactNum::pow2_body(e, WORD_BIT_SIZE).ok())
                 .map(|t| if small.is_negative() { -t } else { t });
             match (proxy, a_big, sub) {
                 (Some(t), true, false) => a.add_full_prec(&t),
                 (Some(t), true, true) => a.sub_full_prec(&t),
                 (Some(t), false, false) => t.add_full_prec(b),
                 (Some(t), false, true) => t.sub_full_prec(b),
-                (None, _, true) => ExactNum::sub_ref(a, b, w, RoundingMode::None),
-                (None, _, false) => ExactNum::add_ref(a, b, w, RoundingMode::None),
+                (None, _, true) => ExactNum::sub_ref_body(a, b, w, RoundingMode::None),
+                (None, _, false) => ExactNum::add_ref_body(a, b, w, RoundingMode::None),
             }
         }
     }
@@ -98,7 +98,7 @@ fn exact_sum(a: &ExactNum, b: &ExactNum, sub: bool, p: usize) -> ExactNum {
 
 /// Compact signed zero with no dest-sized mantissa.
 pub(crate) fn compact_signed_zero(neg: bool) -> ExactNum {
-    let mut z = ExactNum::from_word(0, DEFAULT_P);
+    let mut z = ExactNum::from_word_body(0, DEFAULT_P);
     if neg {
         z.set_sign(crate::Sign::Neg);
     }
@@ -151,17 +151,44 @@ impl ExactComplex {
 
     /// `0 + 0i` at precision `p`.
     pub fn zero(p: usize) -> Self {
-        Self::new(ExactNum::new(p), ExactNum::new(p))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::zero_body(p)
+    }
+
+    /// Body of [`Self::zero`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn zero_body(p: usize) -> Self {
+        Self::new(ExactNum::new_body(p), ExactNum::new_body(p))
     }
 
     /// `1 + 0i` at precision `p`.
     pub fn one(p: usize) -> Self {
-        Self::new(ExactNum::from_u8(1, p), ExactNum::new(p))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::one_body(p)
+    }
+
+    /// Body of [`Self::one`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn one_body(p: usize) -> Self {
+        Self::new(ExactNum::from_u8(1, p), ExactNum::new_body(p))
     }
 
     /// `0 + 1i` at precision `p`.
     pub fn i(p: usize) -> Self {
-        Self::new(ExactNum::new(p), ExactNum::from_u8(1, p))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::i_body(p)
+    }
+
+    /// Body of [`Self::i`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn i_body(p: usize) -> Self {
+        Self::new(ExactNum::new_body(p), ExactNum::from_u8(1, p))
     }
 
     /// True if this operation rounded either part. Operations on `ExactComplex` report the
@@ -199,19 +226,50 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn set_precision(&mut self, p: usize, rm: RoundingMode) -> Result<(), crate::Error> {
-        self.re.set_precision(p, rm)?;
-        self.im.set_precision(p, rm)
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.set_precision_body(p, rm)
+    }
+
+    /// Body of [`Self::set_precision`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn set_precision_body(
+        &mut self,
+        p: usize,
+        rm: RoundingMode,
+    ) -> Result<(), crate::Error> {
+        self.re.set_precision_body(p, rm)?;
+        self.im.set_precision_body(p, rm)
     }
 
     /// Real `x` as `x + 0i`. Imaginary zero uses precision `p`.
     pub fn from_real(re: ExactNum, p: usize) -> Self {
-        Self::new(re, ExactNum::new(p))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::from_real_body(re, p)
+    }
+
+    /// Body of [`Self::from_real`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn from_real_body(re: ExactNum, p: usize) -> Self {
+        Self::new(re, ExactNum::new_body(p))
     }
 
     /// `1 / self`.
     ///
     /// Accuracy: correctly-rounded
     pub fn reciprocal(&self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.reciprocal_body(p, rm)
+    }
+
+    /// Body of [`Self::reciprocal`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn reciprocal_body(&self, p: usize, rm: RoundingMode) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.reciprocal_word(p, rm))
@@ -219,7 +277,7 @@ impl ExactComplex {
 
     /// Implementation of [`Self::reciprocal`] on operands without inexact history.
     fn reciprocal_word(&self, p: usize, rm: RoundingMode) -> Self {
-        Self::one(p).div(self, p, rm)
+        Self::one_body(p).div_body(self, p, rm)
     }
 
     /// True if either part is NaN.
@@ -243,7 +301,16 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn abs(&self, p: usize, rm: RoundingMode) -> ExactNum {
-        self.re.hypot(&self.im, p, rm)
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.abs_body(p, rm)
+    }
+
+    /// Body of [`Self::abs`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn abs_body(&self, p: usize, rm: RoundingMode) -> ExactNum {
+        self.re.hypot_body(&self.im, p, rm)
     }
 
     /// Argument `atan2(im, re)` at precision `p`.
@@ -253,7 +320,16 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn arg(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> ExactNum {
-        self.im.atan2(&self.re, p, rm, cc)
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.arg_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::arg`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn arg_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> ExactNum {
+        self.im.atan2_body(&self.re, p, rm, cc)
     }
 
     /// `a + b` with both operands borrowed: the sanctioned form for a site where both operands are
@@ -262,10 +338,19 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn add_ref(a: &Self, b: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::add_ref_body(a, b, p, rm)
+    }
+
+    /// Body of [`Self::add_ref`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn add_ref_body(a: &Self, b: &Self, p: usize, rm: RoundingMode) -> Self {
         let inputs = a.inexact_accumulated() || b.inexact_accumulated();
         let mut r = Self::new(
-            ExactNum::add_ref(&a.re, &b.re, p, rm),
-            ExactNum::add_ref(&a.im, &b.im, p, rm),
+            ExactNum::add_ref_body(&a.re, &b.re, p, rm),
+            ExactNum::add_ref_body(&a.im, &b.im, p, rm),
         );
         r.re.set_inexact(r.re.inexact());
         r.im.set_inexact(r.im.inexact());
@@ -276,10 +361,19 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn sub_ref(a: &Self, b: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::sub_ref_body(a, b, p, rm)
+    }
+
+    /// Body of [`Self::sub_ref`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn sub_ref_body(a: &Self, b: &Self, p: usize, rm: RoundingMode) -> Self {
         let inputs = a.inexact_accumulated() || b.inexact_accumulated();
         let mut r = Self::new(
-            ExactNum::sub_ref(&a.re, &b.re, p, rm),
-            ExactNum::sub_ref(&a.im, &b.im, p, rm),
+            ExactNum::sub_ref_body(&a.re, &b.re, p, rm),
+            ExactNum::sub_ref_body(&a.im, &b.im, p, rm),
         );
         r.re.set_inexact(r.re.inexact());
         r.im.set_inexact(r.im.inexact());
@@ -291,9 +385,18 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn add(self, rhs: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.add_body(rhs, p, rm)
+    }
+
+    /// Body of [`Self::add`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn add_body(self, rhs: &Self, p: usize, rm: RoundingMode) -> Self {
         let inputs = self.inexact_accumulated() || rhs.inexact_accumulated();
         let (re, im) = self.into_parts();
-        let mut r = Self::new(re.add(&rhs.re, p, rm), im.add(&rhs.im, p, rm));
+        let mut r = Self::new(re.add_body(&rhs.re, p, rm), im.add_body(&rhs.im, p, rm));
         r.re.set_inexact(r.re.inexact());
         r.im.set_inexact(r.im.inexact());
         Self::per_op(inputs, r)
@@ -303,9 +406,18 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn sub(self, rhs: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.sub_body(rhs, p, rm)
+    }
+
+    /// Body of [`Self::sub`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn sub_body(self, rhs: &Self, p: usize, rm: RoundingMode) -> Self {
         let inputs = self.inexact_accumulated() || rhs.inexact_accumulated();
         let (re, im) = self.into_parts();
-        let mut r = Self::new(re.sub(&rhs.re, p, rm), im.sub(&rhs.im, p, rm));
+        let mut r = Self::new(re.sub_body(&rhs.re, p, rm), im.sub_body(&rhs.im, p, rm));
         r.re.set_inexact(r.re.inexact());
         r.im.set_inexact(r.im.inexact());
         Self::per_op(inputs, r)
@@ -319,6 +431,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn mul(&self, rhs: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.mul_body(rhs, p, rm)
+    }
+
+    /// Body of [`Self::mul`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn mul_body(&self, rhs: &Self, p: usize, rm: RoundingMode) -> Self {
         let this = self.exact_copy();
         let rhs_c = rhs.exact_copy();
         let inputs = self.inexact_accumulated() || rhs.inexact_accumulated();
@@ -351,16 +472,16 @@ impl ExactComplex {
                 || underflow(&self.re, &rhs.im, &ad)
                 || underflow(&self.im, &rhs.re, &bc))
             {
-                return Self::new(ac.sub(&bd, p, rm), ad.add(&bc, p, rm));
+                return Self::new(ac.sub_body(&bd, p, rm), ad.add_body(&bc, p, rm));
             }
         }
-        let ac = ExactNum::mul_ref(&self.re, &rhs.re, p, rm);
-        let bd = ExactNum::mul_ref(&self.im, &rhs.im, p, rm);
-        let ad = self.re.mul(&rhs.im, p, rm);
-        let bc = self.im.mul(&rhs.re, p, rm);
+        let ac = ExactNum::mul_ref_body(&self.re, &rhs.re, p, rm);
+        let bd = ExactNum::mul_ref_body(&self.im, &rhs.im, p, rm);
+        let ad = self.re.mul_body(&rhs.im, p, rm);
+        let bc = self.im.mul_body(&rhs.re, p, rm);
         // A product that rounded to a zero part is dropped by the zero-aware sum's flags.
         let products_rounded = ac.inexact() || bd.inexact() || ad.inexact() || bc.inexact();
-        let mut r = Self::new(ac.sub(&bd, p, rm), ad.add(&bc, p, rm));
+        let mut r = Self::new(ac.sub_body(&bd, p, rm), ad.add_body(&bc, p, rm));
         if products_rounded {
             r.set_inexact(true);
         }
@@ -371,6 +492,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn div(&self, rhs: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.div_body(rhs, p, rm)
+    }
+
+    /// Body of [`Self::div`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn div_body(&self, rhs: &Self, p: usize, rm: RoundingMode) -> Self {
         let this = self.exact_copy();
         let rhs_c = rhs.exact_copy();
         let inputs = self.inexact_accumulated() || rhs.inexact_accumulated();
@@ -391,8 +521,8 @@ impl ExactComplex {
         let dd = rhs.im.mul_full_prec(&rhs.im);
         let den = exact_sum(&cc, &dd, false, p);
         Self::new(
-            exact_sum(&ac, &bd, false, p).div(&den, p, rm),
-            exact_sum(&bc, &ad, true, p).div(&den, p, rm),
+            exact_sum(&ac, &bd, false, p).div_body(&den, p, rm),
+            exact_sum(&bc, &ad, true, p).div_body(&den, p, rm),
         )
     }
 
@@ -400,6 +530,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn exp(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.exp_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::exp`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn exp_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.exp_word(p, rm, cc))
@@ -409,7 +548,7 @@ impl ExactComplex {
     fn exp_word(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         // Each part is a product of two rounded factors, so rounding it once at `p` can land
         // one ulp off in a directed mode: run the parts through the Ziv loop instead.
-        let er = self.re.exp(p, RoundingMode::None, cc);
+        let er = self.re.exp_body(p, RoundingMode::None, cc);
         if !finite_nonzero(&er) {
             return self.exp_parts(p, rm, cc);
         }
@@ -418,9 +557,12 @@ impl ExactComplex {
 
     /// `exp(re)·cos(im) + i exp(re)·sin(im)` with the factors at `p` and the products at `(p, rm)`.
     fn exp_parts(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        let er = self.re.exp(p, RoundingMode::None, cc);
-        let (s, c) = self.im.sin_cos(p, RoundingMode::None, cc);
-        Self::new(ExactNum::mul_ref(&er, &c, p, rm), er.mul(&s, p, rm))
+        let er = self.re.exp_body(p, RoundingMode::None, cc);
+        let (s, c) = self.im.sin_cos_body(p, RoundingMode::None, cc);
+        Self::new(
+            ExactNum::mul_ref_body(&er, &c, p, rm),
+            er.mul_body(&s, p, rm),
+        )
     }
 
     /// Principal logarithm `ln|z| + i Arg(z)`.
@@ -431,6 +573,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn ln(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.ln_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::ln`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn ln_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.ln_word(p, rm, cc))
@@ -452,7 +603,7 @@ impl ExactComplex {
         let prec = round_p(p);
         let work = prec.saturating_mul(2).saturating_add(256);
         // The argument only borrows `self`; compute it before the parts are moved.
-        let arg = self.arg(p, rm, cc);
+        let arg = self.arg_body(p, rm, cc);
         let re_abs = abs_part(self.re);
         let im_abs = abs_part(self.im);
         let (big, small) = match re_abs.abs_cmp(&im_abs) {
@@ -465,22 +616,22 @@ impl ExactComplex {
                 );
             }
         };
-        let ln_big = big.ln(work, RoundingMode::None, cc);
-        let ratio = small.div(&big, work, RoundingMode::None);
+        let ln_big = big.ln_body(work, RoundingMode::None, cc);
+        let ratio = small.div_body(&big, work, RoundingMode::None);
         let corr = ratio
-            .sqr(work, RoundingMode::None)
-            .log1p(work, RoundingMode::None, cc)
-            .ldexp(-1, work, RoundingMode::None);
-        let mut real = ln_big.add(&corr, work, RoundingMode::None);
-        if let Err(err) = real.set_precision(prec, rm) {
+            .sqr_body(work, RoundingMode::None)
+            .log1p_body(work, RoundingMode::None, cc)
+            .ldexp_body(-1, work, RoundingMode::None);
+        let mut real = ln_big.add_body(&corr, work, RoundingMode::None);
+        if let Err(err) = real.set_precision_body(prec, rm) {
             return Self::new(ExactNum::nan(Some(err)), ExactNum::nan(Some(err)));
         }
         Self::new(real, arg)
     }
 
     fn ln_mod_arg(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        let mag = self.abs(p, RoundingMode::None);
-        Self::new(mag.ln(p, rm, cc), self.arg(p, rm, cc))
+        let mag = self.abs_body(p, RoundingMode::None);
+        Self::new(mag.ln_body(p, rm, cc), self.arg_body(p, rm, cc))
     }
 
     /// `sin(self)` via `sin(re)cosh(im) + i cos(re)sinh(im)`.
@@ -490,6 +641,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn sin(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.sin_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::sin`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn sin_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.sin_word(p, rm, cc))
@@ -505,9 +665,9 @@ impl ExactComplex {
     }
 
     fn sin_parts(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        let (sn, cs) = self.re.sin_cos(p, RoundingMode::None, cc);
-        let (sh, ch) = self.im.sinh_cosh(p, RoundingMode::None, cc);
-        Self::new(sn.mul(&ch, p, rm), cs.mul(&sh, p, rm))
+        let (sn, cs) = self.re.sin_cos_body(p, RoundingMode::None, cc);
+        let (sh, ch) = self.im.sinh_cosh_body(p, RoundingMode::None, cc);
+        Self::new(sn.mul_body(&ch, p, rm), cs.mul_body(&sh, p, rm))
     }
 
     /// The Ziv loop applies when cosh(im) is finite and the inputs are finite; Inf/NaN and
@@ -517,7 +677,7 @@ impl ExactComplex {
         if !finite(&self.re) || !finite(&self.im) {
             return false;
         }
-        let (_, ch) = self.im.sinh_cosh(p, RoundingMode::None, cc);
+        let (_, ch) = self.im.sinh_cosh_body(p, RoundingMode::None, cc);
         finite_nonzero(&ch)
     }
 
@@ -525,6 +685,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn cos(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.cos_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::cos`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn cos_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.cos_word(p, rm, cc))
@@ -540,9 +709,9 @@ impl ExactComplex {
     }
 
     fn cos_parts(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        let (sn, cs) = self.re.sin_cos(p, RoundingMode::None, cc);
-        let (sh, ch) = self.im.sinh_cosh(p, RoundingMode::None, cc);
-        Self::new(cs.mul(&ch, p, rm), sn.mul(&sh, p, rm).neg())
+        let (sn, cs) = self.re.sin_cos_body(p, RoundingMode::None, cc);
+        let (sh, ch) = self.im.sinh_cosh_body(p, RoundingMode::None, cc);
+        Self::new(cs.mul_body(&ch, p, rm), sn.mul_body(&sh, p, rm).neg())
     }
 
     /// The square root when it is exact at `p_x` bits (`sqrt(3+4i) = 2+i`), found with the
@@ -554,21 +723,21 @@ impl ExactComplex {
         }
         let rm = RoundingMode::ToEven;
         let exact = |x: &ExactNum| finite(x) && !x.inexact_accumulated();
-        let a = self.re.hypot(&self.im, p_x, rm);
+        let a = self.re.hypot_body(&self.im, p_x, rm);
         let a_exact = exact(&a);
         let h = if self.re.is_negative() {
-            a.sub(&self.re, p_x, rm)
+            a.sub_body(&self.re, p_x, rm)
         } else {
-            a.add(&self.re, p_x, rm)
+            a.add_body(&self.re, p_x, rm)
         }
-        .ldexp(-1, p_x, rm);
-        let t = h.sqrt(p_x, rm);
+        .ldexp_body(-1, p_x, rm);
+        let t = h.sqrt_body(p_x, rm);
         // 2t, recomputed from `h` because `t` is still read below
-        let t2 = h.sqrt(p_x, rm).ldexp(1, p_x, rm);
+        let t2 = h.sqrt_body(p_x, rm).ldexp_body(1, p_x, rm);
         let u = if self.im.is_negative() {
-            self.im.neg_via_mul().div(&t2, p_x, rm)
+            self.im.neg_via_mul().div_body(&t2, p_x, rm)
         } else {
-            ExactNum::div_ref(&self.im, &t2, p_x, rm)
+            ExactNum::div_ref_body(&self.im, &t2, p_x, rm)
         };
         if !(a_exact && exact(&h) && exact(&t) && exact(&u)) {
             return None;
@@ -585,10 +754,10 @@ impl ExactComplex {
     fn finish(self, p: usize, rm: RoundingMode) -> Self {
         let mut re = self.re;
         let mut im = self.im;
-        if let Err(e) = re.set_precision(p, rm) {
+        if let Err(e) = re.set_precision_body(p, rm) {
             return Self::new(ExactNum::nan(Some(e)), ExactNum::nan(Some(e)));
         }
-        if let Err(e) = im.set_precision(p, rm) {
+        if let Err(e) = im.set_precision_body(p, rm) {
             return Self::new(ExactNum::nan(Some(e)), ExactNum::nan(Some(e)));
         }
         Self::new(re, im)
@@ -623,6 +792,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn tan(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.tan_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::tan`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn tan_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.tan_word(p, rm, cc))
@@ -639,9 +817,9 @@ impl ExactComplex {
             });
         }
         let p_x = Self::work_p(p);
-        self.sin(p_x, RoundingMode::None, cc)
-            .div(
-                &self.cos(p_x, RoundingMode::None, cc),
+        self.sin_body(p_x, RoundingMode::None, cc)
+            .div_body(
+                &self.cos_body(p_x, RoundingMode::None, cc),
                 p_x,
                 RoundingMode::None,
             )
@@ -652,6 +830,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn sinh(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.sinh_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::sinh`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn sinh_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.sinh_word(p, rm, cc))
@@ -663,14 +850,14 @@ impl ExactComplex {
         // `finish` rounded a p+64-bit value once and was wrong in directed modes near a
         // representable value (cosh(2^-60 i) = 1 - 2^-121 + ..., ZF-18).
         let parts = |pw: usize, cc: &mut Consts| {
-            let (sh, ch) = self.re.sinh_cosh(pw, RoundingMode::None, cc);
-            let (sn, cs) = self.im.sin_cos(pw, RoundingMode::None, cc);
+            let (sh, ch) = self.re.sinh_cosh_body(pw, RoundingMode::None, cc);
+            let (sn, cs) = self.im.sin_cos_body(pw, RoundingMode::None, cc);
             Self::new(
-                sh.mul(&cs, pw, RoundingMode::None),
-                ch.mul(&sn, pw, RoundingMode::None),
+                sh.mul_body(&cs, pw, RoundingMode::None),
+                ch.mul_body(&sn, pw, RoundingMode::None),
             )
         };
-        let (_, ch) = self.re.sinh_cosh(p, RoundingMode::None, cc);
+        let (_, ch) = self.re.sinh_cosh_body(p, RoundingMode::None, cc);
         if !Self::finite_pair(self) || !finite_nonzero(&ch) {
             return parts(Self::work_p(p), cc).finish(p, rm);
         }
@@ -681,6 +868,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn cosh(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.cosh_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::cosh`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn cosh_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.cosh_word(p, rm, cc))
@@ -692,14 +888,14 @@ impl ExactComplex {
         // `finish` rounded a p+64-bit value once and was wrong in directed modes near a
         // representable value (cosh(2^-60 i) = 1 - 2^-121 + ..., ZF-18).
         let parts = |pw: usize, cc: &mut Consts| {
-            let (sh, ch) = self.re.sinh_cosh(pw, RoundingMode::None, cc);
-            let (sn, cs) = self.im.sin_cos(pw, RoundingMode::None, cc);
+            let (sh, ch) = self.re.sinh_cosh_body(pw, RoundingMode::None, cc);
+            let (sn, cs) = self.im.sin_cos_body(pw, RoundingMode::None, cc);
             Self::new(
-                ch.mul(&cs, pw, RoundingMode::None),
-                sh.mul(&sn, pw, RoundingMode::None),
+                ch.mul_body(&cs, pw, RoundingMode::None),
+                sh.mul_body(&sn, pw, RoundingMode::None),
             )
         };
-        let (_, ch) = self.re.sinh_cosh(p, RoundingMode::None, cc);
+        let (_, ch) = self.re.sinh_cosh_body(p, RoundingMode::None, cc);
         if !Self::finite_pair(self) || !finite_nonzero(&ch) {
             return parts(Self::work_p(p), cc).finish(p, rm);
         }
@@ -732,21 +928,24 @@ impl ExactComplex {
     /// overflowing cosh 2x, while retaining the sign of the distance from ±1.
     fn tanh_parts(x: &ExactNum, y: &ExactNum, pw: usize, cc: &mut Consts) -> (ExactNum, ExactNum) {
         let n = RoundingMode::None;
-        let x2 = x.ldexp_ref(1, pw, n);
-        let y2 = y.ldexp_ref(1, pw, n);
-        let (s2y, c2y) = y2.sin_cos(pw, n, cc);
+        let x2 = x.ldexp_ref_body(1, pw, n);
+        let y2 = y.ldexp_ref_body(1, pw, n);
+        let (s2y, c2y) = y2.sin_cos_body(pw, n, cc);
         let big = matches!(
             x.abs_cmp(&ExactNum::from_u32(u32::try_from(pw).unwrap_or(u32::MAX), WORD_BIT_SIZE)),
             Some(o) if o > 0
         );
         if big {
-            let e = x2.abs_ref().neg().exp(pw, n, cc);
-            let two_e = e.ldexp_ref(1, pw, n);
-            let e2 = e.sqr(pw, n);
+            let e = x2.abs_ref().neg().exp_body(pw, n, cc);
+            let two_e = e.ldexp_ref_body(1, pw, n);
+            let e2 = e.sqr_body(pw, n);
             let den = ExactNum::from_u8(1, pw)
-                .add(&ExactNum::mul_ref(&c2y, &two_e, pw, n), pw, n)
-                .add(&e2, pw, n);
-            let delta = c2y.add(&e, pw, n).mul(&two_e, pw, n).div(&den, pw, n);
+                .add_body(&ExactNum::mul_ref_body(&c2y, &two_e, pw, n), pw, n)
+                .add_body(&e2, pw, n);
+            let delta = c2y
+                .add_body(&e, pw, n)
+                .mul_body(&two_e, pw, n)
+                .div_body(&den, pw, n);
             // When delta is below the pw grid around 1, keep only its sign: 1 - sgn·2^-(pw+4)
             // (exact at pw + 8 bits) rounds to p < pw exactly as 1 - delta does.
             let tiny = delta
@@ -754,28 +953,37 @@ impl ExactComplex {
                 .is_some_and(|e| i128::from(e) < -(i128::try_from(pw).unwrap_or(i128::MAX)) - 4);
             let mut re = if tiny && !delta.is_zero() {
                 let pe = pw.saturating_add(8);
-                let mut t = ExactNum::from_u8(1, pe).ldexp(-(pw as Exponent) - 4, pe, n);
+                let mut t = ExactNum::from_u8(1, pe).ldexp_body(-(pw as Exponent) - 4, pe, n);
                 if delta.is_negative() {
                     t = t.neg();
                 }
-                ExactNum::from_u8(1, pe).sub(&t, pe, n)
+                ExactNum::from_u8(1, pe).sub_body(&t, pe, n)
             } else {
-                ExactNum::from_u8(1, pw).sub(&delta, pw, n)
+                ExactNum::from_u8(1, pw).sub_body(&delta, pw, n)
             };
             if x.is_negative() {
                 re = re.neg();
             }
-            return (re, s2y.mul(&two_e, pw, n).div(&den, pw, n));
+            return (re, s2y.mul_body(&two_e, pw, n).div_body(&den, pw, n));
         }
-        let (sh, ch) = x2.sinh_cosh(pw, n, cc);
-        let den = ch.add(&c2y, pw, n);
-        (sh.div(&den, pw, n), s2y.div(&den, pw, n))
+        let (sh, ch) = x2.sinh_cosh_body(pw, n, cc);
+        let den = ch.add_body(&c2y, pw, n);
+        (sh.div_body(&den, pw, n), s2y.div_body(&den, pw, n))
     }
 
     /// `tanh(self) = sinh(self) / cosh(self)`.
     ///
     /// Accuracy: correctly-rounded
     pub fn tanh(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.tanh_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::tanh`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn tanh_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.tanh_word(p, rm, cc))
@@ -791,9 +999,9 @@ impl ExactComplex {
             });
         }
         let p_x = Self::work_p(p);
-        self.sinh(p_x, RoundingMode::None, cc)
-            .div(
-                &self.cosh(p_x, RoundingMode::None, cc),
+        self.sinh_body(p_x, RoundingMode::None, cc)
+            .div_body(
+                &self.cosh_body(p_x, RoundingMode::None, cc),
                 p_x,
                 RoundingMode::None,
             )
@@ -806,6 +1014,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn sqrt(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.sqrt_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::sqrt`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn sqrt_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         // Per-component flags: csqrt(x−0i) has exact real +0 even when Im
@@ -833,21 +1050,25 @@ impl ExactComplex {
         // only like-signed terms: h = (|z| + |x|)/2, t = √h, the other part |y|/(2t); each part
         // is a few-ulp relative approximation, rounded under Ziv.
         if !finite_val(&self.re) || !finite_val(&self.im) {
-            let r = self.abs(p_x, RoundingMode::None);
-            let th = self.arg(p_x, RoundingMode::None, cc);
-            let sr = r.sqrt(p_x, RoundingMode::None);
-            let half_th = th.ldexp(-1, p_x, RoundingMode::None);
-            let (s, c) = half_th.sin_cos(p_x, RoundingMode::None, cc);
+            let r = self.abs_body(p_x, RoundingMode::None);
+            let th = self.arg_body(p_x, RoundingMode::None, cc);
+            let sr = r.sqrt_body(p_x, RoundingMode::None);
+            let half_th = th.ldexp_body(-1, p_x, RoundingMode::None);
+            let (s, c) = half_th.sin_cos_body(p_x, RoundingMode::None, cc);
             return Self::new(
-                ExactNum::mul_ref(&sr, &c, p_x, RoundingMode::None),
-                sr.mul(&s, p_x, RoundingMode::None),
+                ExactNum::mul_ref_body(&sr, &c, p_x, RoundingMode::None),
+                sr.mul_body(&s, p_x, RoundingMode::None),
             )
             .finish(p, rm);
         }
         if self.re.is_zero() && self.im.is_zero() {
             // C99 csqrt(±0 ± 0i) = +0 ± 0i.
-            let im = if self.im.is_negative() { -ExactNum::new(p) } else { ExactNum::new(p) };
-            return Self::new(ExactNum::new(p), im);
+            let im = if self.im.is_negative() {
+                -ExactNum::new_body(p)
+            } else {
+                ExactNum::new_body(p)
+            };
+            return Self::new(ExactNum::new_body(p), im);
         }
         crate::complex_special::ziv_complex(p, rm, |pw| self.sqrt_kahan(pw))
     }
@@ -855,13 +1076,13 @@ impl ExactComplex {
     /// `√z` by the Kahan form at working width `pw` for finite `z` off the axes.
     fn sqrt_kahan(&self, pw: usize) -> Self {
         let n = RoundingMode::None;
-        let a = self.re.hypot(&self.im, pw, n);
+        let a = self.re.hypot_body(&self.im, pw, n);
         let ax = self.re.abs_ref();
-        let h = a.add(&ax, pw, n).ldexp(-1, pw, n);
-        let t = h.sqrt(pw, n);
-        let t2 = ExactNum::mul_ref(&t, &ExactNum::from_u8(2, WORD_BIT_SIZE), pw, n);
+        let h = a.add_body(&ax, pw, n).ldexp_body(-1, pw, n);
+        let t = h.sqrt_body(pw, n);
+        let t2 = ExactNum::mul_ref_body(&t, &ExactNum::from_u8(2, WORD_BIT_SIZE), pw, n);
         let ay = self.im.abs_ref();
-        let u = ay.div(&t2, pw, n);
+        let u = ay.div_body(&t2, pw, n);
         let neg_im = self.im.is_negative();
         if self.re.is_negative() {
             Self::new(u, if neg_im { t.neg() } else { t })
@@ -874,6 +1095,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn log2(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.log2_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::log2`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn log2_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.log2_word(p, rm, cc))
@@ -893,14 +1123,14 @@ impl ExactComplex {
             rm,
             cc,
             |pw, cc| {
-                let ln = self.ln(pw, RoundingMode::None, cc);
-                let base = Self::from_real(cc.ln_2(pw, RoundingMode::None), pw);
-                ln.div(&base, pw, RoundingMode::None)
+                let ln = self.ln_body(pw, RoundingMode::None, cc);
+                let base = Self::from_real_body(cc.ln_2_body(pw, RoundingMode::None), pw);
+                ln.div_body(&base, pw, RoundingMode::None)
             },
             |q, cc| {
                 CB::exact(self)
                     .ln(q, cc)?
-                    .div_real(&RB::rounded(cc.ln_2(q, RoundingMode::None), q)?, q)
+                    .div_real(&RB::rounded(cc.ln_2_body(q, RoundingMode::None), q)?, q)
             },
         )
     }
@@ -909,6 +1139,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn log10(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.log10_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::log10`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn log10_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.log10_word(p, rm, cc))
@@ -928,14 +1167,14 @@ impl ExactComplex {
             rm,
             cc,
             |pw, cc| {
-                let ln = self.ln(pw, RoundingMode::None, cc);
-                let base = Self::from_real(cc.ln_10(pw, RoundingMode::None), pw);
-                ln.div(&base, pw, RoundingMode::None)
+                let ln = self.ln_body(pw, RoundingMode::None, cc);
+                let base = Self::from_real_body(cc.ln_10_body(pw, RoundingMode::None), pw);
+                ln.div_body(&base, pw, RoundingMode::None)
             },
             |q, cc| {
                 CB::exact(self)
                     .ln(q, cc)?
-                    .div_real(&RB::rounded(cc.ln_10(q, RoundingMode::None), q)?, q)
+                    .div_real(&RB::rounded(cc.ln_10_body(q, RoundingMode::None), q)?, q)
             },
         )
     }
@@ -944,6 +1183,21 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn log(&self, base: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.log_body(base, p, rm, cc)
+    }
+
+    /// Body of [`Self::log`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn log_body(
+        &self,
+        base: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy();
         let base_c = base.exact_copy();
         let inputs = self.inexact_accumulated() || base.inexact_accumulated();
@@ -971,9 +1225,9 @@ impl ExactComplex {
             rm,
             cc,
             |pw, cc| {
-                let ln = self.ln(pw, RoundingMode::None, cc);
-                let lnb = base.ln(pw, RoundingMode::None, cc);
-                ln.div(&lnb, pw, RoundingMode::None)
+                let ln = self.ln_body(pw, RoundingMode::None, cc);
+                let lnb = base.ln_body(pw, RoundingMode::None, cc);
+                ln.div_body(&lnb, pw, RoundingMode::None)
             },
             |q, cc| {
                 CB::exact(self)
@@ -1006,26 +1260,26 @@ impl ExactComplex {
                 return Some(crate::complex::compact_one());
             }
             let mut re = ExactNum::from_u8(1, round_p(p));
-            if let Err(e) = re.set_precision(p, rm) {
+            if let Err(e) = re.set_precision_body(p, rm) {
                 return Some(Self::new(ExactNum::nan(Some(e)), ExactNum::nan(Some(e))));
             }
-            return Some(Self::new(re, ExactNum::new(round_p(p))));
+            return Some(Self::new(re, ExactNum::new_body(round_p(p))));
         }
         let pos_real = |z: &Self| z.im.is_zero() && z.re.is_positive() && !z.re.is_zero();
         if pos_real(self) && pos_real(base) {
-            let re = self.re.log(&base.re, p, rm, cc);
+            let re = self.re.log_body(&base.re, p, rm, cc);
             // Both logarithms have an exact ±0 imaginary part, so the quotient's is an exact
             // signed zero; take it from the plain formula.
             let pw = Self::work_p(p);
-            let plain = self.ln(pw, RoundingMode::None, cc).div(
-                &base.ln(pw, RoundingMode::None, cc),
+            let plain = self.ln_body(pw, RoundingMode::None, cc).div_body(
+                &base.ln_body(pw, RoundingMode::None, cc),
                 pw,
                 RoundingMode::None,
             );
             let im = if plain.im.is_zero() && plain.im.is_negative() {
-                ExactNum::new(round_p(p)).neg()
+                ExactNum::new_body(round_p(p)).neg()
             } else {
-                ExactNum::new(round_p(p))
+                ExactNum::new_body(round_p(p))
             };
             return Some(Self::new(re, im));
         }
@@ -1036,6 +1290,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn log1p(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.log1p_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::log1p`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn log1p_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.log1p_word(p, rm, cc))
@@ -1050,9 +1313,9 @@ impl ExactComplex {
             && self.re.compare(&ExactNum::from_u8(1, WORD_BIT_SIZE).neg()) == Some(0);
         if !Self::finite_pair(self) || minus_one {
             let p_x = Self::work_p(p);
-            return Self::one(p_x)
-                .add(self, p_x, RoundingMode::None)
-                .ln(p_x, RoundingMode::None, cc)
+            return Self::one_body(p_x)
+                .add_body(self, p_x, RoundingMode::None)
+                .ln_body(p_x, RoundingMode::None, cc)
                 .finish(p, rm);
         }
         // Re = ½ log1p(x(2 + x) + y²), Im = atan2(y, 1 + x): `1 + z` rounded at the working
@@ -1064,17 +1327,17 @@ impl ExactComplex {
             rm,
             cc,
             |pw, cc| {
-                let two_x = ExactNum::from_u8(2, WORD_BIT_SIZE).add(x, pw, RoundingMode::None);
-                let t = ExactNum::mul_ref(x, &two_x, pw, RoundingMode::None).add(
-                    &y.sqr(pw, RoundingMode::None),
+                let two_x = ExactNum::from_u8(2, WORD_BIT_SIZE).add_body(x, pw, RoundingMode::None);
+                let t = ExactNum::mul_ref_body(x, &two_x, pw, RoundingMode::None).add_body(
+                    &y.sqr_body(pw, RoundingMode::None),
                     pw,
                     RoundingMode::None,
                 );
-                let re = t
-                    .log1p(pw, RoundingMode::None, cc)
-                    .ldexp(-1, pw, RoundingMode::None);
-                let one_x = ExactNum::from_u8(1, WORD_BIT_SIZE).add(x, pw, RoundingMode::None);
-                let im = y.atan2(&one_x, pw, RoundingMode::None, cc);
+                let re =
+                    t.log1p_body(pw, RoundingMode::None, cc)
+                        .ldexp_body(-1, pw, RoundingMode::None);
+                let one_x = ExactNum::from_u8(1, WORD_BIT_SIZE).add_body(x, pw, RoundingMode::None);
+                let im = y.atan2_body(&one_x, pw, RoundingMode::None, cc);
                 Self::new(re, im)
             },
             |q, cc| {
@@ -1094,6 +1357,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn exp2(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.exp2_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::exp2`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn exp2_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.exp2_word(p, rm, cc))
@@ -1110,13 +1382,13 @@ impl ExactComplex {
             rm,
             cc,
             |pw, cc| {
-                let ln2 = Self::from_real(cc.ln_2(pw, RoundingMode::None), pw);
-                self.mul(&ln2, pw, RoundingMode::None)
-                    .exp(pw, RoundingMode::None, cc)
+                let ln2 = Self::from_real_body(cc.ln_2_body(pw, RoundingMode::None), pw);
+                self.mul_body(&ln2, pw, RoundingMode::None)
+                    .exp_body(pw, RoundingMode::None, cc)
             },
             |q, cc| {
                 CB::exact(self)
-                    .mul_real(&RB::rounded(cc.ln_2(q, RoundingMode::None), q)?, q)?
+                    .mul_real(&RB::rounded(cc.ln_2_body(q, RoundingMode::None), q)?, q)?
                     .exp(q, cc)
             },
         )
@@ -1126,6 +1398,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn exp10(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.exp10_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::exp10`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn exp10_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.exp10_word(p, rm, cc))
@@ -1142,13 +1423,13 @@ impl ExactComplex {
             rm,
             cc,
             |pw, cc| {
-                let ln10 = Self::from_real(cc.ln_10(pw, RoundingMode::None), pw);
-                self.mul(&ln10, pw, RoundingMode::None)
-                    .exp(pw, RoundingMode::None, cc)
+                let ln10 = Self::from_real_body(cc.ln_10_body(pw, RoundingMode::None), pw);
+                self.mul_body(&ln10, pw, RoundingMode::None)
+                    .exp_body(pw, RoundingMode::None, cc)
             },
             |q, cc| {
                 CB::exact(self)
-                    .mul_real(&RB::rounded(cc.ln_10(q, RoundingMode::None), q)?, q)?
+                    .mul_real(&RB::rounded(cc.ln_10_body(q, RoundingMode::None), q)?, q)?
                     .exp(q, cc)
             },
         )
@@ -1158,6 +1439,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn expm1(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.expm1_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::expm1`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn expm1_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.expm1_word(p, rm, cc))
@@ -1174,19 +1464,23 @@ impl ExactComplex {
             let (x, y) = (&self.re, &self.im);
             return crate::complex_special::ziv_complex(p, rm, |pw| {
                 let n = RoundingMode::None;
-                let em1 = x.expm1(pw, n, cc);
-                let half_y = y.ldexp_ref(-1, pw, n);
-                let s2 = half_y.sin(pw, n, cc);
-                let re =
-                    em1.mul(&y.cos(pw, n, cc), pw, n)
-                        .sub(&s2.sqr(pw, n).ldexp(1, pw, n), pw, n);
-                let im = x.exp(pw, n, cc).mul(&y.sin(pw, n, cc), pw, n);
+                let em1 = x.expm1_body(pw, n, cc);
+                let half_y = y.ldexp_ref_body(-1, pw, n);
+                let s2 = half_y.sin_body(pw, n, cc);
+                let re = em1.mul_body(&y.cos_body(pw, n, cc), pw, n).sub_body(
+                    &s2.sqr_body(pw, n).ldexp_body(1, pw, n),
+                    pw,
+                    n,
+                );
+                let im = x
+                    .exp_body(pw, n, cc)
+                    .mul_body(&y.sin_body(pw, n, cc), pw, n);
                 Self::new(re, im)
             });
         }
         let p_x = Self::work_p(p);
-        self.exp(p_x, RoundingMode::None, cc)
-            .sub(&Self::one(p_x), p_x, RoundingMode::None)
+        self.exp_body(p_x, RoundingMode::None, cc)
+            .sub_body(&Self::one_body(p_x), p_x, RoundingMode::None)
             .finish(p, rm)
     }
 
@@ -1194,6 +1488,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn ldexp(&self, n: Exponent, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.ldexp_body(n, p, rm)
+    }
+
+    /// Body of [`Self::ldexp`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn ldexp_body(&self, n: Exponent, p: usize, rm: RoundingMode) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.ldexp_word(n, p, rm))
@@ -1208,6 +1511,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn scalb(&self, n: Exponent, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.scalb_body(n, p, rm)
+    }
+
+    /// Body of [`Self::scalb`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn scalb_body(&self, n: Exponent, p: usize, rm: RoundingMode) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.scalb_word(n, p, rm))
@@ -1215,20 +1527,44 @@ impl ExactComplex {
 
     /// Implementation of [`Self::scalb`] on operands without inexact history.
     fn scalb_word(self, n: Exponent, p: usize, rm: RoundingMode) -> Self {
-        self.ldexp(n, p, rm)
+        self.ldexp_body(n, p, rm)
     }
 
     /// `logb(|z|)` as a real (`x + 0i`).
     ///
     /// Accuracy: correctly-rounded
     pub fn logb(&self, p: usize, rm: RoundingMode) -> ExactNum {
-        self.abs(p, rm).logb(p, rm)
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.logb_body(p, rm)
+    }
+
+    /// Body of [`Self::logb`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn logb_body(&self, p: usize, rm: RoundingMode) -> ExactNum {
+        self.abs_body(p, rm).logb_body(p, rm)
     }
 
     /// Principal `n`-th root via `exp(ln(z) / n)`. Inherits the `ln` branch cut.
     ///
     /// Accuracy: correctly-rounded
     pub fn nth_root(&self, n: usize, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.nth_root_body(n, p, rm, cc)
+    }
+
+    /// Body of [`Self::nth_root`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn nth_root_body(
+        &self,
+        n: usize,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         // Per-component flags: an exact real half (cbrt(-1-0i) = 1/2 − i√3/2)
@@ -1250,13 +1586,13 @@ impl ExactComplex {
         }
         if n == 1 {
             let mut z = self.clone();
-            if let Err(e) = z.set_precision(p, rm) {
+            if let Err(e) = z.set_precision_body(p, rm) {
                 return Self::new(ExactNum::nan(Some(e)), ExactNum::nan(Some(e)));
             }
             return z;
         }
         if n == 2 {
-            return self.sqrt(p, rm, cc);
+            return self.sqrt_body(p, rm, cc);
         }
         if let Some(z) = self.nth_root_finite(n, p, rm, cc) {
             return z;
@@ -1267,10 +1603,10 @@ impl ExactComplex {
             rm,
             cc,
             |pw, cc| {
-                let ln = self.ln(pw, RoundingMode::None, cc);
-                let nn = Self::from_real(ExactNum::from_u32(n as u32, pw), pw);
-                ln.div(&nn, pw, RoundingMode::None)
-                    .exp(pw, RoundingMode::None, cc)
+                let ln = self.ln_body(pw, RoundingMode::None, cc);
+                let nn = Self::from_real_body(ExactNum::from_u32(n as u32, pw), pw);
+                ln.div_body(&nn, pw, RoundingMode::None)
+                    .exp_body(pw, RoundingMode::None, cc)
             },
             |q, cc| {
                 CB::exact(self)
@@ -1285,14 +1621,38 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn cbrt(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.cbrt_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::cbrt`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn cbrt_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         // Same branch and per-component flags as `nth_root(..., 3)`.
-        self.nth_root(3, p, rm, cc)
+        self.nth_root_body(3, p, rm, cc)
     }
 
     /// Principal `sqrt(self² + other²)` (analytic continuation of real `hypot`).
     ///
     /// Accuracy: correctly-rounded
     pub fn hypot(&self, other: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.hypot_body(other, p, rm, cc)
+    }
+
+    /// Body of [`Self::hypot`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn hypot_body(
+        &self,
+        other: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy();
         let other_c = other.exact_copy();
         let inputs = self.inexact_accumulated() || other.inexact_accumulated();
@@ -1308,13 +1668,13 @@ impl ExactComplex {
             rm,
             cc,
             |pw, cc| {
-                self.mul(self, pw, RoundingMode::None)
-                    .add(
-                        &other.mul(other, pw, RoundingMode::None),
+                self.mul_body(self, pw, RoundingMode::None)
+                    .add_body(
+                        &other.mul_body(other, pw, RoundingMode::None),
                         pw,
                         RoundingMode::None,
                     )
-                    .sqrt(pw, RoundingMode::None, cc)
+                    .sqrt_body(pw, RoundingMode::None, cc)
             },
             |q, _cc| {
                 let a = CB::exact(self);
@@ -1328,6 +1688,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn fma(&self, b: &Self, c: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.fma_body(b, c, p, rm)
+    }
+
+    /// Body of [`Self::fma`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn fma_body(&self, b: &Self, c: &Self, p: usize, rm: RoundingMode) -> Self {
         let this = self.exact_copy();
         let b_c = b.exact_copy();
         let c_c = c.exact_copy();
@@ -1342,8 +1711,8 @@ impl ExactComplex {
         if !finite {
             let pw = Self::work_p(p);
             return self
-                .mul(b, pw, RoundingMode::None)
-                .add(c, pw, RoundingMode::None)
+                .mul_body(b, pw, RoundingMode::None)
+                .add_body(c, pw, RoundingMode::None)
                 .finish(p, rm);
         }
         crate::complex_ball::ziv_complex_ball(p, rm, |q| {
@@ -1355,6 +1724,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn mul_add(&self, b: &Self, c: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.mul_add_body(b, c, p, rm)
+    }
+
+    /// Body of [`Self::mul_add`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn mul_add_body(&self, b: &Self, c: &Self, p: usize, rm: RoundingMode) -> Self {
         let this = self.exact_copy();
         let b_c = b.exact_copy();
         let c_c = c.exact_copy();
@@ -1365,7 +1743,7 @@ impl ExactComplex {
 
     /// Implementation of [`Self::mul_add`] on operands without inexact history.
     fn mul_add_word(&self, b: &Self, c: &Self, p: usize, rm: RoundingMode) -> Self {
-        self.fma(b, c, p, rm)
+        self.fma_body(b, c, p, rm)
     }
 
     /// `self^rhs` as `exp(rhs * ln(self))` (principal branch).
@@ -1374,6 +1752,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn pow(&self, rhs: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.pow_body(rhs, p, rm, cc)
+    }
+
+    /// Body of [`Self::pow`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn pow_body(&self, rhs: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let rhs_c = rhs.exact_copy();
         let inputs = self.inexact_accumulated() || rhs.inexact_accumulated();
@@ -1393,8 +1780,8 @@ impl ExactComplex {
         // `|Re(w ln z)| ≥ 2^60` overflows or underflows: the one-shot formula keeps its
         // special values (Inf/0) there; finite results go through the ball loop.
         let finite = finite && {
-            let t = rhs.mul(
-                &self.ln(WORD_BIT_SIZE, RoundingMode::None, cc),
+            let t = rhs.mul_body(
+                &self.ln_body(WORD_BIT_SIZE, RoundingMode::None, cc),
                 WORD_BIT_SIZE,
                 RoundingMode::None,
             );
@@ -1419,9 +1806,9 @@ impl ExactComplex {
             rm,
             cc,
             |pw, cc| {
-                let ln = self.ln(pw, RoundingMode::None, cc);
-                rhs.mul(&ln, pw, RoundingMode::None)
-                    .exp(pw, RoundingMode::None, cc)
+                let ln = self.ln_body(pw, RoundingMode::None, cc);
+                rhs.mul_body(&ln, pw, RoundingMode::None)
+                    .exp_body(pw, RoundingMode::None, cc)
             },
             |q, cc| {
                 CB::exact(rhs)
@@ -1474,14 +1861,14 @@ impl ExactComplex {
         let shift = k.div_euclid(2);
         let mut part = |sg: i8| -> Option<ExactNum> {
             if sg == 0 {
-                return Some(ExactNum::new(p));
+                return Some(ExactNum::new_body(p));
             }
             let mode = if sg < 0 { crate::common::util::invert_rm_for_sign(rm) } else { rm };
-            let mag = r.pow(&rhs.re, p, mode, cc);
+            let mag = r.pow_body(&rhs.re, p, mode, cc);
             if mag.is_nan() {
                 return None;
             }
-            let v = mag.ldexp(crate::Exponent::try_from(shift).ok()?, p, mode);
+            let v = mag.ldexp_body(crate::Exponent::try_from(shift).ok()?, p, mode);
             Some(if sg < 0 { -v } else { v })
         };
         let re = part(sr)?;
@@ -1510,20 +1897,23 @@ impl ExactComplex {
             return None;
         }
         if y.is_zero() {
-            let re = if ten { x.exp10(p, rm, cc) } else { x.exp2(p, rm, cc) };
+            let re = if ten { x.exp10_body(p, rm, cc) } else { x.exp2_body(p, rm, cc) };
             if !finite_val(&re) {
                 return None;
             }
             let mut im = y.clone();
-            im.set_precision(p, rm).ok()?;
+            im.set_precision_body(p, rm).ok()?;
             return Some(Self::new(re, im));
         }
         Some(crate::complex_special::ziv_complex(p, rm, |pw| {
             let n = RoundingMode::None;
-            let lb = if ten { cc.ln_10(pw, n) } else { cc.ln_2(pw, n) };
-            let m = if ten { x.exp10(pw, n, cc) } else { x.exp2(pw, n, cc) };
-            let (sn, cs) = ExactNum::mul_ref(y, &lb, pw, n).sin_cos(pw, n, cc);
-            Self::new(ExactNum::mul_ref(&m, &cs, pw, n), m.mul(&sn, pw, n))
+            let lb = if ten { cc.ln_10_body(pw, n) } else { cc.ln_2_body(pw, n) };
+            let m = if ten { x.exp10_body(pw, n, cc) } else { x.exp2_body(pw, n, cc) };
+            let (sn, cs) = ExactNum::mul_ref_body(y, &lb, pw, n).sin_cos_body(pw, n, cc);
+            Self::new(
+                ExactNum::mul_ref_body(&m, &cs, pw, n),
+                m.mul_body(&sn, pw, n),
+            )
         }))
     }
 
@@ -1545,9 +1935,9 @@ impl ExactComplex {
         let n = RoundingMode::None;
         let wx = x.precision().unwrap_or(0).max(y.precision().unwrap_or(0));
         let w = 2 * wx + 2 * WORD_BIT_SIZE;
-        let nn = ExactNum::add_ref(
-            &ExactNum::mul_ref(x, x, w, n),
-            &ExactNum::mul_ref(y, y, w, n),
+        let nn = ExactNum::add_ref_body(
+            &ExactNum::mul_ref_body(x, x, w, n),
+            &ExactNum::mul_ref_body(y, y, w, n),
             w,
             n,
         );
@@ -1555,9 +1945,10 @@ impl ExactComplex {
             return None;
         }
         Some(crate::complex_special::ziv_complex(p, rm, |pw| {
-            let re = if ten { nn.log10(pw, n, cc) } else { nn.log2(pw, n, cc) }.ldexp(-1, pw, n);
-            let lb = if ten { cc.ln_10(pw, n) } else { cc.ln_2(pw, n) };
-            let im = y.atan2(x, pw, n, cc).div(&lb, pw, n);
+            let re = if ten { nn.log10_body(pw, n, cc) } else { nn.log2_body(pw, n, cc) }
+                .ldexp_body(-1, pw, n);
+            let lb = if ten { cc.ln_10_body(pw, n) } else { cc.ln_2_body(pw, n) };
+            let im = y.atan2_body(x, pw, n, cc).div_body(&lb, pw, n);
             Self::new(re, im)
         }))
     }
@@ -1579,7 +1970,7 @@ impl ExactComplex {
         // On the positive real axis all n-th roots are real. For cube roots on the
         // other axes cos(π/3) = sin(π/6) = ½ exactly; never compute that component via π.
         if y.is_zero() && !x.is_negative() {
-            let re = x.nth_root(n, p, rm);
+            let re = x.nth_root_body(n, p, rm);
             return Some(Self::new(re, y.clone()).finish(p, rm));
         }
         if x.is_zero() || y.is_zero() {
@@ -1605,19 +1996,18 @@ impl ExactComplex {
             let sin_x2 = trig_exact_x2(den - 2 * num, 2 * den);
             let mut z = crate::complex_special::ziv_complex(p, rm, |pw| {
                 let nr = RoundingMode::None;
-                let m = mag.nth_root(n, pw, nr);
-                let pi_q = cc.pi(pw, nr).mul(&ExactNum::from_i64(num, pw), pw, nr).div(
-                    &ExactNum::from_i64(den, pw),
-                    pw,
-                    nr,
-                );
+                let m = mag.nth_root_body(n, pw, nr);
+                let pi_q = cc
+                    .pi_body(pw, nr)
+                    .mul_body(&ExactNum::from_i64(num, pw), pw, nr)
+                    .div_body(&ExactNum::from_i64(den, pw), pw, nr);
                 let part = |ex: Option<i64>, cc: &mut Consts, sin: bool| match ex {
-                    Some(v) => {
-                        ExactNum::mul_ref(&m, &ExactNum::from_i64(v, pw), pw, nr).ldexp(-1, pw, nr)
-                    }
+                    Some(v) => ExactNum::mul_ref_body(&m, &ExactNum::from_i64(v, pw), pw, nr)
+                        .ldexp_body(-1, pw, nr),
                     None => {
-                        let t = if sin { pi_q.sin(pw, nr, cc) } else { pi_q.cos(pw, nr, cc) };
-                        ExactNum::mul_ref(&m, &t, pw, nr)
+                        let t =
+                            if sin { pi_q.sin_body(pw, nr, cc) } else { pi_q.cos_body(pw, nr, cc) };
+                        ExactNum::mul_ref_body(&m, &t, pw, nr)
                     }
                 };
                 let re = part(cos_x2, cc, false);
@@ -1633,9 +2023,9 @@ impl ExactComplex {
                     };
                     let wp = p.max(64).saturating_add(64);
                     let nr = RoundingMode::None;
-                    let mut want =
-                        ExactNum::mul_ref(&m, &ExactNum::from_i64(c, wp), wp, nr).ldexp(-1, wp, nr);
-                    if want.set_precision(p, rm).is_err() {
+                    let mut want = ExactNum::mul_ref_body(&m, &ExactNum::from_i64(c, wp), wp, nr)
+                        .ldexp_body(-1, wp, nr);
+                    if want.set_precision_body(p, rm).is_err() {
                         return part;
                     }
                     want.set_inexact(false);
@@ -1652,9 +2042,10 @@ impl ExactComplex {
         let nr = RoundingMode::None;
         let n_u32 = u32::try_from(n).ok()?;
         let root = |pw: usize, cc: &mut Consts| {
-            let ninv = ExactNum::from_u32(1, pw).div(&ExactNum::from_u32(n_u32, pw), pw, nr);
-            let l = self.ln(pw, nr, cc);
-            Self::new(l.re.mul(&ninv, pw, nr), l.im.mul(&ninv, pw, nr)).exp(pw, nr, cc)
+            let ninv = ExactNum::from_u32(1, pw).div_body(&ExactNum::from_u32(n_u32, pw), pw, nr);
+            let l = self.ln_body(pw, nr, cc);
+            Self::new(l.re.mul_body(&ninv, pw, nr), l.im.mul_body(&ninv, pw, nr))
+                .exp_body(pw, nr, cc)
         };
         let pa = round_p(p) + 2 * WORD_BIT_SIZE;
         let a = root(pa, cc);
@@ -1676,7 +2067,7 @@ impl ExactComplex {
         let (a_re, a_im) = a.into_parts();
         let (e_re, e_im) = (a_re.exponent(), a_im.exponent());
         let mut c = Self::new(snap(a_re, e_im), snap(a_im, e_re));
-        if c.set_precision(p, RoundingMode::ToEven).is_ok() {
+        if c.set_precision_body(p, RoundingMode::ToEven).is_ok() {
             let (sz, _) = span_c(self)?;
             if let Some(v) = exact_pow_within(&c, n, sz + 8) {
                 if v.re.compare(x) == Some(0) && v.im.compare(y) == Some(0) {
@@ -1715,7 +2106,7 @@ impl ExactComplex {
         };
         // `self^(2^i)`; `None` while it is still `self` (read in place).
         let mut squared: Option<Self> = None;
-        let mut acc = Self::one(WORD_BIT_SIZE);
+        let mut acc = Self::one_body(WORD_BIT_SIZE);
         while e > 0 {
             let base = squared.as_ref().unwrap_or(self);
             if e & 1 == 1 {
@@ -1723,7 +2114,7 @@ impl ExactComplex {
                 if w > limit {
                     return None;
                 }
-                acc = acc.mul(base, w, n);
+                acc = acc.mul_body(base, w, n);
             }
             e >>= 1;
             if e > 0 {
@@ -1731,7 +2122,7 @@ impl ExactComplex {
                 if w > limit {
                     return None;
                 }
-                let next = base.mul(base, w, n);
+                let next = base.mul_body(base, w, n);
                 squared = Some(next);
             }
         }
@@ -1745,9 +2136,9 @@ impl ExactComplex {
         if w > limit {
             return None;
         }
-        let d = ExactNum::add_ref(
-            &ExactNum::mul_ref(&acc.re, &acc.re, w, n),
-            &ExactNum::mul_ref(&acc.im, &acc.im, w, n),
+        let d = ExactNum::add_ref_body(
+            &ExactNum::mul_ref_body(&acc.re, &acc.re, w, n),
+            &ExactNum::mul_ref_body(&acc.im, &acc.im, w, n),
             w + 1,
             n,
         );
@@ -1755,8 +2146,8 @@ impl ExactComplex {
         // division per part at the destination (rounding at `p` first and again in
         // `finish` was 1 ulp off in directed modes, ZF-18).
         let (dp, drm) = dest;
-        let re = ExactNum::div_ref(&acc.re, &d, dp, drm);
-        let im = ExactNum::div_ref(&acc.im.neg(), &d, dp, drm);
+        let re = ExactNum::div_ref_body(&acc.re, &d, dp, drm);
+        let im = ExactNum::div_ref_body(&acc.im.neg(), &d, dp, drm);
         Some(Self::new(re, im))
     }
 
@@ -1788,10 +2179,10 @@ impl ExactComplex {
     fn cos_sin_pi_times(yu: &ExactNum, p: usize, cc: &mut Consts) -> Option<(ExactNum, ExactNum)> {
         let n = RoundingMode::None;
         let t = yu.rem(&ExactNum::from_u8(2, WORD_BIT_SIZE));
-        let two_t = t.ldexp_ref(1, p.max(t.precision().unwrap_or(p)) + 2, n);
+        let two_t = t.ldexp_ref_body(1, p.max(t.precision().unwrap_or(p)) + 2, n);
         if two_t.is_int() {
             let k = two_t.to_i64(RoundingMode::ToZero).ok()?.rem_euclid(4);
-            let (one, zero) = (ExactNum::from_u8(1, p), || ExactNum::new(p));
+            let (one, zero) = (ExactNum::from_u8(1, p), || ExactNum::new_body(p));
             Some(match k {
                 0 => (zero(), one),
                 1 => (one, zero()),
@@ -1799,8 +2190,8 @@ impl ExactComplex {
                 _ => (-one, zero()),
             })
         } else {
-            let pi = cc.pi(p, n);
-            Some(ExactNum::mul_ref(&pi, &t, p, n).sin_cos(p, n, cc))
+            let pi = cc.pi_body(p, n);
+            Some(ExactNum::mul_ref_body(&pi, &t, p, n).sin_cos_body(p, n, cc))
         }
     }
 
@@ -1818,68 +2209,74 @@ impl ExactComplex {
         let r = if imag_axis { self.im.abs_ref() } else { self.re.abs_ref() };
         let one = ExactNum::from_u8(1, p);
         let r_is_one = r.compare(&one) == Some(0);
-        let ra = r.pow(a, p, n, cc);
+        let ra = r.pow_body(a, p, n, cc);
         if !finite_val(&ra) {
             return None;
         }
-        let pi = cc.pi(p, n);
-        let theta = pi.ldexp_ref(-1, p, n).mul(&ExactNum::from_i32(m, p), p, n);
+        let pi = cc.pi_body(p, n);
+        let theta = pi
+            .ldexp_ref_body(-1, p, n)
+            .mul_body(&ExactNum::from_i32(m, p), p, n);
         let mag = if m == 0 || b.is_zero() {
             ra
         } else {
-            let em = (-ExactNum::mul_ref(b, &theta, p, n)).exp(p, n, cc);
+            let em = (-ExactNum::mul_ref_body(b, &theta, p, n)).exp_body(p, n, cc);
             if !finite_val(&em) {
                 return None;
             }
             if r_is_one {
                 em
             } else {
-                ExactNum::mul_ref(&ra, &em, p, n)
+                ExactNum::mul_ref_body(&ra, &em, p, n)
             }
         };
         if r_is_one {
             let yu_owned;
             let yu: &ExactNum = match m {
-                0 => return Some(Self::new(mag, ExactNum::new(p))),
+                0 => return Some(Self::new(mag, ExactNum::new_body(p))),
                 2 => a,
                 -2 => {
                     yu_owned = a.neg_ref();
                     &yu_owned
                 }
                 1 => {
-                    yu_owned = a.ldexp_ref(-1, a.precision().unwrap_or(p) + 2, n);
+                    yu_owned = a.ldexp_ref_body(-1, a.precision().unwrap_or(p) + 2, n);
                     &yu_owned
                 }
                 _ => {
-                    yu_owned = -a.ldexp_ref(-1, a.precision().unwrap_or(p) + 2, n);
+                    yu_owned = -a.ldexp_ref_body(-1, a.precision().unwrap_or(p) + 2, n);
                     &yu_owned
                 }
             };
             let (sn, cs) = Self::cos_sin_pi_times(yu, p, cc)?;
             let below = self.im.is_negative();
             let dtheta_pos = below;
-            let up = |pos: bool| if pos { ExactNum::new(p) } else { -ExactNum::new(p) };
+            let up = |pos: bool| if pos { ExactNum::new_body(p) } else { -ExactNum::new_body(p) };
             let re = if cs.is_zero() {
                 up(imag_axis || (a.is_negative() ^ sn.is_negative() ^ !dtheta_pos))
             } else {
-                ExactNum::mul_ref(&mag, &cs, p, n)
+                ExactNum::mul_ref_body(&mag, &cs, p, n)
             };
             let im = if sn.is_zero() {
                 up(imag_axis || !(a.is_negative() ^ cs.is_negative() ^ !dtheta_pos))
             } else {
-                ExactNum::mul_ref(&mag, &sn, p, n)
+                ExactNum::mul_ref_body(&mag, &sn, p, n)
             };
             return Some(Self::new(re, im));
         }
-        let ln_r = r.ln(p, n, cc);
+        let ln_r = r.ln_body(p, n, cc);
         if !finite_val(&ln_r) {
             return None;
         }
-        let phi = ExactNum::mul_ref(b, &ln_r, p, n).add(&ExactNum::mul_ref(a, &theta, p, n), p, n);
-        let (sn, cs) = phi.sin_cos(p, n, cc);
+        let phi = ExactNum::mul_ref_body(b, &ln_r, p, n).add_body(
+            &ExactNum::mul_ref_body(a, &theta, p, n),
+            p,
+            n,
+        );
+        let (sn, cs) = phi.sin_cos_body(p, n, cc);
         Some(Self::new(
-            ExactNum::mul_ref(&mag, &cs, p, n),
-            ExactNum::mul_ref(&mag, &sn, p, n),
+            ExactNum::mul_ref_body(&mag, &cs, p, n),
+            ExactNum::mul_ref_body(&mag, &sn, p, n),
         ))
     }
 
@@ -1896,7 +2293,7 @@ impl ExactComplex {
         // Enclose π (and ln r) in a ball so exp(-b m π/2) and the angle
         // contain the exact values; RB::rounded(exp(-π_q)) is too tight and
         // can sit one ulp off e^{-π}.
-        let pi_b = RB::rounded(cc.pi(p, n), p)?;
+        let pi_b = RB::rounded(cc.pi_body(p, n), p)?;
         let theta_b = pi_b
             .scale2(-1)?
             .mul(&RB::exact(ExactNum::from_i32(m, p)), p)?;
@@ -1922,7 +2319,7 @@ impl ExactComplex {
             let yu_owned;
             let yu: &ExactNum = match m {
                 0 => {
-                    return Some(CB::from_parts(mag, RB::exact(ExactNum::new(p))));
+                    return Some(CB::from_parts(mag, RB::exact(ExactNum::new_body(p))));
                 }
                 2 => a,
                 -2 => {
@@ -1930,18 +2327,18 @@ impl ExactComplex {
                     &yu_owned
                 }
                 1 => {
-                    yu_owned = a.ldexp_ref(-1, a.precision().unwrap_or(p) + 2, n);
+                    yu_owned = a.ldexp_ref_body(-1, a.precision().unwrap_or(p) + 2, n);
                     &yu_owned
                 }
                 _ => {
-                    yu_owned = -a.ldexp_ref(-1, a.precision().unwrap_or(p) + 2, n);
+                    yu_owned = -a.ldexp_ref_body(-1, a.precision().unwrap_or(p) + 2, n);
                     &yu_owned
                 }
             };
             let (sn, cs) = Self::cos_sin_pi_times(yu, p, cc)?;
             let below = self.im.is_negative();
             let dtheta_pos = below;
-            let up = |pos: bool| if pos { ExactNum::new(p) } else { -ExactNum::new(p) };
+            let up = |pos: bool| if pos { ExactNum::new_body(p) } else { -ExactNum::new_body(p) };
             let cs_neg = cs.is_negative();
             let re = if cs.is_zero() {
                 RB::exact(up(
@@ -1984,32 +2381,32 @@ impl ExactComplex {
         }
         let below = self.im.is_negative();
         let r = if imag_axis { self.im.abs_ref() } else { self.re.abs_ref() };
-        let mag = r.pow(y, p, n, cc);
+        let mag = r.pow_body(y, p, n, cc);
         if !finite_val(&mag) {
             return None;
         }
         if !imag_axis && self.re.is_positive() {
             // Arg = ±0: the imaginary part is a zero signed as sin(y·(±0)).
             let neg_im = below != y.is_negative() && !y.is_zero();
-            let im = if neg_im { -ExactNum::new(p) } else { ExactNum::new(p) };
+            let im = if neg_im { -ExactNum::new_body(p) } else { ExactNum::new_body(p) };
             return Some(Self::new(mag, im));
         }
         // Arg/π: ±1/2 on the imaginary axis, 1 on the negative real axis (the sign of the
         // side is applied to sin below).
         let yu_owned;
         let yu: &ExactNum = if imag_axis {
-            let h = y.ldexp_ref(-1, y.precision().unwrap_or(p) + 2, n);
+            let h = y.ldexp_ref_body(-1, y.precision().unwrap_or(p) + 2, n);
             yu_owned = if below { -h } else { h };
             &yu_owned
         } else {
             y
         };
         let t = yu.rem(&ExactNum::from_u8(2, WORD_BIT_SIZE));
-        let two_t = t.ldexp_ref(1, p.max(t.precision().unwrap_or(p)) + 2, n);
+        let two_t = t.ldexp_ref_body(1, p.max(t.precision().unwrap_or(p)) + 2, n);
         let (sn, cs) = if two_t.is_int() {
             // t ∈ {0, ±1/2, ±1, ±3/2}: exact cos πt and sin πt.
             let k = two_t.to_i64(RoundingMode::ToZero).ok()?.rem_euclid(4);
-            let (one, zero) = (ExactNum::from_u8(1, p), || ExactNum::new(p));
+            let (one, zero) = (ExactNum::from_u8(1, p), || ExactNum::new_body(p));
             match k {
                 0 => (zero(), one),
                 1 => (one, zero()),
@@ -2017,11 +2414,11 @@ impl ExactComplex {
                 _ => (-one, zero()),
             }
         } else {
-            let pi = cc.pi(p, n);
-            ExactNum::mul_ref(&pi, &t, p, n).sin_cos(p, n, cc)
+            let pi = cc.pi_body(p, n);
+            ExactNum::mul_ref_body(&pi, &t, p, n).sin_cos_body(p, n, cc)
         };
         let sn = if below && !imag_axis { -sn } else { sn };
-        let up = |pos: bool| if pos { ExactNum::new(p) } else { -ExactNum::new(p) };
+        let up = |pos: bool| if pos { ExactNum::new_body(p) } else { -ExactNum::new_body(p) };
         // On the cut an exact zero part takes the sign of its limit: θ = π − δ above and
         // −π + δ below, so dθ is −1 above and +1 below; d sin(yθ) = y cos(yθ) dθ and
         // d cos(yθ) = −y sin(yθ) dθ. Off the cut (imaginary axis) the function is
@@ -2030,12 +2427,12 @@ impl ExactComplex {
         let re = if cs.is_zero() {
             up(imag_axis || (y.is_negative() ^ sn.is_negative() ^ !dtheta_pos))
         } else {
-            ExactNum::mul_ref(&mag, &cs, p, n)
+            ExactNum::mul_ref_body(&mag, &cs, p, n)
         };
         let im = if sn.is_zero() {
             up(imag_axis || !(y.is_negative() ^ cs.is_negative() ^ !dtheta_pos))
         } else {
-            ExactNum::mul_ref(&mag, &sn, p, n)
+            ExactNum::mul_ref_body(&mag, &sn, p, n)
         };
         Some(Self::new(re, im))
     }
@@ -2060,29 +2457,29 @@ impl ExactComplex {
         }
         let below = self.im.is_negative();
         let r = if imag_axis { self.im.abs_ref() } else { self.re.abs_ref() };
-        let mag = RB::rounded(r.pow(y, p, n, cc), p)?;
+        let mag = RB::rounded(r.pow_body(y, p, n, cc), p)?;
         if !imag_axis && self.re.is_positive() {
             // Arg = ±0: the imaginary part is a zero signed as sin(y·(±0)).
             let neg_im = below != y.is_negative() && !y.is_zero();
-            let im = if neg_im { -ExactNum::new(p) } else { ExactNum::new(p) };
+            let im = if neg_im { -ExactNum::new_body(p) } else { ExactNum::new_body(p) };
             return Some(CB::from_parts(mag, RB::exact(im)));
         }
         // Arg/π: ±1/2 on the imaginary axis, 1 on the negative real axis (the sign of the
         // side is applied to sin below).
         let yu_owned;
         let yu: &ExactNum = if imag_axis {
-            let h = y.ldexp_ref(-1, y.precision().unwrap_or(p) + 2, n);
+            let h = y.ldexp_ref_body(-1, y.precision().unwrap_or(p) + 2, n);
             yu_owned = if below { -h } else { h };
             &yu_owned
         } else {
             y
         };
         let t = yu.rem(&ExactNum::from_u8(2, WORD_BIT_SIZE));
-        let two_t = t.ldexp_ref(1, p.max(t.precision().unwrap_or(p)) + 2, n);
+        let two_t = t.ldexp_ref_body(1, p.max(t.precision().unwrap_or(p)) + 2, n);
         let (sn, cs) = if two_t.is_int() {
             // t ∈ {0, ±1/2, ±1, ±3/2}: exact cos πt and sin πt.
             let k = two_t.to_i64(RoundingMode::ToZero).ok()?.rem_euclid(4);
-            let (one, zero) = (ExactNum::from_u8(1, p), || ExactNum::new(p));
+            let (one, zero) = (ExactNum::from_u8(1, p), || ExactNum::new_body(p));
             let (s, c) = match k {
                 0 => (zero(), one),
                 1 => (one, zero()),
@@ -2091,11 +2488,11 @@ impl ExactComplex {
             };
             (RB::exact(s), RB::exact(c))
         } else {
-            let pi = RB::rounded(cc.pi(p, n), p)?;
+            let pi = RB::rounded(cc.pi_body(p, n), p)?;
             pi.mul(&RB::exact(t), p)?.sin_cos(p, cc)?
         };
         let sn = if below && !imag_axis { sn.neg() } else { sn };
-        let up = |pos: bool| if pos { ExactNum::new(p) } else { -ExactNum::new(p) };
+        let up = |pos: bool| if pos { ExactNum::new_body(p) } else { -ExactNum::new_body(p) };
         // On the cut an exact zero part takes the sign of its limit: θ = π − δ above and
         // −π + δ below, so dθ is −1 above and +1 below; d sin(yθ) = y cos(yθ) dθ and
         // d cos(yθ) = −y sin(yθ) dθ. Off the cut (imaginary axis) the function is
@@ -2130,6 +2527,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn asin(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.asin_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::asin`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn asin_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.asin_word(p, rm, cc))
@@ -2146,11 +2552,11 @@ impl ExactComplex {
     ) -> ExactNum {
         let p = round_p(p);
         if neg {
-            cc.pi(p, mirror_rm(rm))
-                .ldexp(-k, p, RoundingMode::None)
+            cc.pi_body(p, mirror_rm(rm))
+                .ldexp_body(-k, p, RoundingMode::None)
                 .neg()
         } else {
-            cc.pi(p, rm).ldexp(-k, p, RoundingMode::None)
+            cc.pi_body(p, rm).ldexp_body(-k, p, RoundingMode::None)
         }
     }
 
@@ -2208,16 +2614,22 @@ impl ExactComplex {
             rm,
             cc,
             |p_x, cc| {
-                let z2 = self.mul(self, p_x, RoundingMode::None);
-                let one = Self::one(p_x);
-                let rad = one
-                    .sub(&z2, p_x, RoundingMode::None)
-                    .sqrt(p_x, RoundingMode::None, cc);
-                let iz = Self::i(p_x).mul(self, p_x, RoundingMode::None);
-                let ln =
-                    iz.add(&rad, p_x, RoundingMode::None)
-                        .ln_mod_arg(p_x, RoundingMode::None, cc);
-                let v = Self::i(p_x).mul(&ln, p_x, RoundingMode::None).neg();
+                let z2 = self.mul_body(self, p_x, RoundingMode::None);
+                let one = Self::one_body(p_x);
+                let rad = one.sub_body(&z2, p_x, RoundingMode::None).sqrt_body(
+                    p_x,
+                    RoundingMode::None,
+                    cc,
+                );
+                let iz = Self::i_body(p_x).mul_body(self, p_x, RoundingMode::None);
+                let ln = iz.add_body(&rad, p_x, RoundingMode::None).ln_mod_arg(
+                    p_x,
+                    RoundingMode::None,
+                    cc,
+                );
+                let v = Self::i_body(p_x)
+                    .mul_body(&ln, p_x, RoundingMode::None)
+                    .neg();
                 if below {
                     v.conj()
                 } else {
@@ -2251,6 +2663,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn acos(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.acos_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::acos`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn acos_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.acos_word(p, rm, cc))
@@ -2267,15 +2688,19 @@ impl ExactComplex {
             rm,
             cc,
             |p_x, cc| {
-                let half_pi = cc
-                    .pi(p_x, RoundingMode::None)
-                    .ldexp(-1, p_x, RoundingMode::None);
-                let asinv = self.asin(p_x, RoundingMode::None, cc);
-                Self::new(half_pi, ExactNum::new(p_x)).sub(&asinv, p_x, RoundingMode::None)
+                let half_pi =
+                    cc.pi_body(p_x, RoundingMode::None)
+                        .ldexp_body(-1, p_x, RoundingMode::None);
+                let asinv = self.asin_body(p_x, RoundingMode::None, cc);
+                Self::new(half_pi, ExactNum::new_body(p_x)).sub_body(
+                    &asinv,
+                    p_x,
+                    RoundingMode::None,
+                )
             },
             |q, cc| {
                 let a = self.asin_ball(q, cc)?;
-                let hp = RB::rounded(cc.pi(q, RoundingMode::None), q)?.scale2(-1)?;
+                let hp = RB::rounded(cc.pi_body(q, RoundingMode::None), q)?.scale2(-1)?;
                 Some(CB::from_parts(hp.sub(&a.re, q)?, a.im.neg()))
             },
         )
@@ -2298,7 +2723,7 @@ impl ExactComplex {
             return None;
         }
         let zero = |neg: bool| {
-            let z = ExactNum::new(p);
+            let z = ExactNum::new_body(p);
             if neg {
                 -z
             } else {
@@ -2321,20 +2746,22 @@ impl ExactComplex {
             let xneg = x.is_negative();
             let ax = x.abs_ref();
             return match f {
-                InvFn::Asin if le1(x, false) => Some(Self::new(x.asin(p, rm, cc), zero(neg))),
-                InvFn::Acos if le1(x, false) => Some(Self::new(x.acos(p, rm, cc), zero(!neg))),
-                InvFn::Asinh => Some(Self::new(x.asinh(p, rm, cc), zero(neg))),
-                InvFn::Atanh if le1(x, true) => Some(Self::new(x.atanh(p, rm, cc), zero(neg))),
+                InvFn::Asin if le1(x, false) => Some(Self::new(x.asin_body(p, rm, cc), zero(neg))),
+                InvFn::Acos if le1(x, false) => Some(Self::new(x.acos_body(p, rm, cc), zero(!neg))),
+                InvFn::Asinh => Some(Self::new(x.asinh_body(p, rm, cc), zero(neg))),
+                InvFn::Atanh if le1(x, true) => Some(Self::new(x.atanh_body(p, rm, cc), zero(neg))),
                 // On the cut |x| > 1 (C99 Annex G, DLMF 4.23.19–4.23.24): casin(x ± i0) =
                 // sgn(x)·π/2 ± i·acosh|x|, cacos(x ± i0) = (0 or π) ∓ i·acosh|x|.
                 InvFn::Asin => {
-                    let re = signed(xneg, &mut |m| cc.pi(p, m).ldexp(-1, p, RoundingMode::None));
-                    let im = signed(neg, &mut |m| ax.acosh(p, m, cc));
+                    let re = signed(xneg, &mut |m| {
+                        cc.pi_body(p, m).ldexp_body(-1, p, RoundingMode::None)
+                    });
+                    let im = signed(neg, &mut |m| ax.acosh_body(p, m, cc));
                     Some(Self::new(re, im))
                 }
                 InvFn::Acos => {
-                    let re = if xneg { cc.pi(p, rm) } else { zero(false) };
-                    let im = signed(!neg, &mut |m| ax.acosh(p, m, cc));
+                    let re = if xneg { cc.pi_body(p, rm) } else { zero(false) };
+                    let im = signed(!neg, &mut |m| ax.acosh_body(p, m, cc));
                     Some(Self::new(re, im))
                 }
                 _ => None,
@@ -2347,15 +2774,17 @@ impl ExactComplex {
         let yneg = y.is_negative();
         let ay = y.abs_ref();
         match f {
-            InvFn::Asin => Some(Self::new(zero(neg), y.asinh(p, rm, cc))),
-            InvFn::Asinh if le1(y, false) => Some(Self::new(zero(neg), y.asin(p, rm, cc))),
+            InvFn::Asin => Some(Self::new(zero(neg), y.asinh_body(p, rm, cc))),
+            InvFn::Asinh if le1(y, false) => Some(Self::new(zero(neg), y.asin_body(p, rm, cc))),
             // casinh(±0 + iy), |y| > 1: ±acosh|y| + i·sgn(y)·π/2.
             InvFn::Asinh => {
-                let re = signed(neg, &mut |m| ay.acosh(p, m, cc));
-                let im = signed(yneg, &mut |m| cc.pi(p, m).ldexp(-1, p, RoundingMode::None));
+                let re = signed(neg, &mut |m| ay.acosh_body(p, m, cc));
+                let im = signed(yneg, &mut |m| {
+                    cc.pi_body(p, m).ldexp_body(-1, p, RoundingMode::None)
+                });
                 Some(Self::new(re, im))
             }
-            InvFn::Atanh => Some(Self::new(zero(neg), y.atan(p, rm, cc))),
+            InvFn::Atanh => Some(Self::new(zero(neg), y.atan_body(p, rm, cc))),
             _ => None,
         }
     }
@@ -2364,6 +2793,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn atan(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.atan_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::atan`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn atan_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.atan_word(p, rm, cc))
@@ -2380,13 +2818,15 @@ impl ExactComplex {
             rm,
             cc,
             |p_x, cc| {
-                let num = Self::i(p_x).add(self, p_x, RoundingMode::None);
-                let den = Self::i(p_x).sub(self, p_x, RoundingMode::None);
-                let ln = num
-                    .div(&den, p_x, RoundingMode::None)
-                    .ln(p_x, RoundingMode::None, cc);
-                let half_i = Self::i(p_x).ldexp_parts(-1, p_x, RoundingMode::None);
-                half_i.mul(&ln, p_x, RoundingMode::None)
+                let num = Self::i_body(p_x).add_body(self, p_x, RoundingMode::None);
+                let den = Self::i_body(p_x).sub_body(self, p_x, RoundingMode::None);
+                let ln = num.div_body(&den, p_x, RoundingMode::None).ln_body(
+                    p_x,
+                    RoundingMode::None,
+                    cc,
+                );
+                let half_i = Self::i_body(p_x).ldexp_parts(-1, p_x, RoundingMode::None);
+                half_i.mul_body(&ln, p_x, RoundingMode::None)
             },
             |q, cc| {
                 let z = CB::exact(self);
@@ -2408,32 +2848,38 @@ impl ExactComplex {
         }
         // The exact zero part, built fresh with its sign (no copy of the operand).
         let signed_zero = |x: &ExactNum| {
-            let mut z = ExactNum::new(p);
+            let mut z = ExactNum::new_body(p);
             if x.is_negative() {
                 z.set_sign(crate::Sign::Neg);
             }
             z
         };
         if self.im.is_zero() {
-            return Some(Self::new(self.re.atan(p, rm, cc), signed_zero(&self.im)));
+            return Some(Self::new(
+                self.re.atan_body(p, rm, cc),
+                signed_zero(&self.im),
+            ));
         }
         if !self.re.is_zero() {
             return None;
         }
         let one = ExactNum::from_u8(1, WORD_BIT_SIZE);
         match self.im.abs_cmp(&one) {
-            Some(c) if c < 0 => Some(Self::new(signed_zero(&self.re), self.im.atanh(p, rm, cc))),
+            Some(c) if c < 0 => Some(Self::new(
+                signed_zero(&self.re),
+                self.im.atanh_body(p, rm, cc),
+            )),
             Some(c) if c > 0 => {
                 let neg = self.re.is_negative();
                 Some(crate::complex_special::ziv_complex(p, rm, |pw| {
-                    let mut h = cc
-                        .pi(pw, RoundingMode::None)
-                        .ldexp(-1, pw, RoundingMode::None);
+                    let mut h =
+                        cc.pi_body(pw, RoundingMode::None)
+                            .ldexp_body(-1, pw, RoundingMode::None);
                     if neg {
                         h = h.neg();
                     }
-                    let inv = ExactNum::div_ref(&one, &self.im, pw, RoundingMode::None);
-                    Self::new(h, inv.atanh(pw, RoundingMode::None, cc))
+                    let inv = ExactNum::div_ref_body(&one, &self.im, pw, RoundingMode::None);
+                    Self::new(h, inv.atanh_body(pw, RoundingMode::None, cc))
                 }))
             }
             _ => None,
@@ -2444,6 +2890,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn asinh(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.asinh_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::asinh`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn asinh_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.asinh_word(p, rm, cc))
@@ -2460,14 +2915,12 @@ impl ExactComplex {
             rm,
             cc,
             |p_x, cc| {
-                let z2 = self.mul(self, p_x, RoundingMode::None);
-                let rad = z2.add(&Self::one(p_x), p_x, RoundingMode::None).sqrt(
-                    p_x,
-                    RoundingMode::None,
-                    cc,
-                );
-                rad.add(self, p_x, RoundingMode::None)
-                    .ln(p_x, RoundingMode::None, cc)
+                let z2 = self.mul_body(self, p_x, RoundingMode::None);
+                let rad = z2
+                    .add_body(&Self::one_body(p_x), p_x, RoundingMode::None)
+                    .sqrt_body(p_x, RoundingMode::None, cc);
+                rad.add_body(self, p_x, RoundingMode::None)
+                    .ln_body(p_x, RoundingMode::None, cc)
             },
             |q, cc| {
                 let z = CB::exact(self);
@@ -2488,6 +2941,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn acosh(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.acosh_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::acosh`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn acosh_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.acosh_word(p, rm, cc))
@@ -2497,7 +2959,7 @@ impl ExactComplex {
     fn acosh_word(self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let p_x = Self::work_p(p);
         if self.im.is_zero() && !self.re.is_nan() && !self.re.is_inf() {
-            let one = ExactNum::from_word(1, p_x);
+            let one = ExactNum::from_word_body(1, p_x);
             if matches!(self.re.compare(&one), Some(c) if c < 0) {
                 let neg_one = one.neg();
                 let im_negative = self.im.is_negative();
@@ -2514,9 +2976,12 @@ impl ExactComplex {
                     rm
                 };
                 let (re, im) = if matches!(self.re.compare(&neg_one), Some(c) if c >= 0) {
-                    (ExactNum::new(round_p(p)), self.re.acos(p, rm_im, cc))
+                    (
+                        ExactNum::new_body(round_p(p)),
+                        self.re.acos_body(p, rm_im, cc),
+                    )
                 } else {
-                    (self.re.neg().acosh(p, rm, cc), cc.pi(p, rm_im))
+                    (self.re.neg().acosh_body(p, rm, cc), cc.pi_body(p, rm_im))
                 };
                 let im = if im_negative { im.neg() } else { im };
                 return Self::new(re, im);
@@ -2529,18 +2994,16 @@ impl ExactComplex {
             cc,
             |p_x, cc| {
                 // `z - 1` is `-1 + z` and `z + 1` is `1 + z`: the constants own the sums, `z` stays borrowed.
-                let zm = Self::one(p_x)
+                let zm = Self::one_body(p_x)
                     .neg()
-                    .add(&self, p_x, RoundingMode::None)
-                    .sqrt(p_x, RoundingMode::None, cc);
-                let zp = Self::one(p_x).add(&self, p_x, RoundingMode::None).sqrt(
-                    p_x,
-                    RoundingMode::None,
-                    cc,
-                );
-                zm.mul(&zp, p_x, RoundingMode::None)
-                    .add(&self, p_x, RoundingMode::None)
-                    .ln(p_x, RoundingMode::None, cc)
+                    .add_body(&self, p_x, RoundingMode::None)
+                    .sqrt_body(p_x, RoundingMode::None, cc);
+                let zp = Self::one_body(p_x)
+                    .add_body(&self, p_x, RoundingMode::None)
+                    .sqrt_body(p_x, RoundingMode::None, cc);
+                zm.mul_body(&zp, p_x, RoundingMode::None)
+                    .add_body(&self, p_x, RoundingMode::None)
+                    .ln_body(p_x, RoundingMode::None, cc)
             },
             |q, cc| {
                 let z = CB::exact(&self);
@@ -2558,6 +3021,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn atanh(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.atanh_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::atanh`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn atanh_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.atanh_word(p, rm, cc))
@@ -2570,9 +3042,9 @@ impl ExactComplex {
         }
         let p_x = Self::work_p(p);
         if self.im.is_zero() && !self.re.is_nan() {
-            let one_r = ExactNum::from_word(1, p_x);
+            let one_r = ExactNum::from_word_body(1, p_x);
             let im0 = || {
-                let mut z = ExactNum::new(p);
+                let mut z = ExactNum::new_body(p);
                 if self.im.is_negative() {
                     z = z.neg();
                 }
@@ -2600,7 +3072,7 @@ impl ExactComplex {
                 let lp = a.add(&one, q)?.ln(q, cc)?;
                 let lm = a.sub(&one, q)?.ln(q, cc)?;
                 let re = lp.sub(&lm, q)?.scale2(-1)?;
-                let im = RB::rounded(cc.pi(q, RoundingMode::None), q)?.scale2(-1)?;
+                let im = RB::rounded(cc.pi_body(q, RoundingMode::None), q)?.scale2(-1)?;
                 Some(CB::from_parts(
                     if xneg { re.neg() } else { re },
                     if ineg { im.neg() } else { im },
@@ -2613,10 +3085,10 @@ impl ExactComplex {
             rm,
             cc,
             |p_x, cc| {
-                let num = Self::one(p_x).add(self, p_x, RoundingMode::None);
-                let den = Self::one(p_x).sub(self, p_x, RoundingMode::None);
-                num.div(&den, p_x, RoundingMode::None)
-                    .ln(p_x, RoundingMode::None, cc)
+                let num = Self::one_body(p_x).add_body(self, p_x, RoundingMode::None);
+                let den = Self::one_body(p_x).sub_body(self, p_x, RoundingMode::None);
+                num.div_body(&den, p_x, RoundingMode::None)
+                    .ln_body(p_x, RoundingMode::None, cc)
                     .ldexp_parts(-1, p_x, RoundingMode::None)
             },
             |q, cc| {
@@ -2629,7 +3101,7 @@ impl ExactComplex {
     }
 
     fn ldexp_parts(self, n: crate::Exponent, p: usize, rm: RoundingMode) -> Self {
-        Self::new(self.re.ldexp(n, p, rm), self.im.ldexp(n, p, rm))
+        Self::new(self.re.ldexp_body(n, p, rm), self.im.ldexp_body(n, p, rm))
     }
 
     pub(crate) fn neg(self) -> Self {
@@ -2690,37 +3162,37 @@ macro_rules! impl_cplx_binop {
 impl core::ops::Add<&ExactComplex> for ExactComplex {
     type Output = ExactComplex;
     fn add(self, rhs: &ExactComplex) -> ExactComplex {
-        ExactComplex::add(self, rhs, DEFAULT_P, RoundingMode::ToEven)
+        ExactComplex::add_body(self, rhs, DEFAULT_P, RoundingMode::ToEven)
     }
 }
 impl core::ops::Add<ExactComplex> for ExactComplex {
     type Output = ExactComplex;
     fn add(self, rhs: ExactComplex) -> ExactComplex {
-        ExactComplex::add(self, &rhs, DEFAULT_P, RoundingMode::ToEven)
+        ExactComplex::add_body(self, &rhs, DEFAULT_P, RoundingMode::ToEven)
     }
 }
 impl core::ops::Add<ExactComplex> for &ExactComplex {
     type Output = ExactComplex;
     fn add(self, rhs: ExactComplex) -> ExactComplex {
-        ExactComplex::add(rhs, self, DEFAULT_P, RoundingMode::ToEven)
+        ExactComplex::add_body(rhs, self, DEFAULT_P, RoundingMode::ToEven)
     }
 }
 impl core::ops::Sub<&ExactComplex> for ExactComplex {
     type Output = ExactComplex;
     fn sub(self, rhs: &ExactComplex) -> ExactComplex {
-        ExactComplex::sub(self, rhs, DEFAULT_P, RoundingMode::ToEven)
+        ExactComplex::sub_body(self, rhs, DEFAULT_P, RoundingMode::ToEven)
     }
 }
 impl core::ops::Sub<ExactComplex> for ExactComplex {
     type Output = ExactComplex;
     fn sub(self, rhs: ExactComplex) -> ExactComplex {
-        ExactComplex::sub(self, &rhs, DEFAULT_P, RoundingMode::ToEven)
+        ExactComplex::sub_body(self, &rhs, DEFAULT_P, RoundingMode::ToEven)
     }
 }
 impl core::ops::Sub<ExactComplex> for &ExactComplex {
     type Output = ExactComplex;
     fn sub(self, rhs: ExactComplex) -> ExactComplex {
-        ExactComplex::add(rhs.neg(), self, DEFAULT_P, RoundingMode::ToEven)
+        ExactComplex::add_body(rhs.neg(), self, DEFAULT_P, RoundingMode::ToEven)
     }
 }
 impl_cplx_binop!(Mul, mul);
@@ -2728,7 +3200,7 @@ impl_cplx_binop!(Div, div);
 
 impl crate::FromExt<ExactComplex> for ExactComplex {
     fn from_ext(mut v: ExactComplex, p: usize, rm: RoundingMode, _cc: &mut Consts) -> Self {
-        if let Err(e) = v.set_precision(p, rm) {
+        if let Err(e) = v.set_precision_body(p, rm) {
             return Self::new(ExactNum::nan(Some(e)), ExactNum::nan(Some(e)));
         }
         v.set_inexact(false);
@@ -2747,7 +3219,7 @@ where
     ExactNum: crate::FromExt<T>,
 {
     fn from_ext(v: T, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        Self::from_real(<ExactNum as crate::FromExt<T>>::from_ext(v, p, rm, cc), p)
+        Self::from_real_body(<ExactNum as crate::FromExt<T>>::from_ext(v, p, rm, cc), p)
     }
 }
 
@@ -2791,7 +3263,7 @@ fn exact_pow_within(c: &ExactComplex, n: usize, max_span: usize) -> Option<Exact
     let w_of = |a: &ExactComplex| span_c(a).map(|(s, _)| s).unwrap_or(0) + 1;
     let mul = |a: &ExactComplex, b: &ExactComplex| -> Option<ExactComplex> {
         let w = round_p(w_of(a) + w_of(b) + 2 * WORD_BIT_SIZE);
-        let r = a.mul(b, w, nr);
+        let r = a.mul_body(b, w, nr);
         if r.re.inexact() || r.im.inexact() || !finite_val(&r.re) || !finite_val(&r.im) {
             return None;
         }
@@ -2834,12 +3306,12 @@ fn gcd_i64(mut a: i64, mut b: i64) -> i64 {
 /// `|z|^{1/n}` when it is an exact dyadic (so 1^{1/3}=1, 8^{1/3}=2).
 fn exact_abs_nth_root(mag: &ExactNum, n: usize) -> Option<ExactNum> {
     let p = mag.precision().unwrap_or(64).max(64);
-    let cand = mag.nth_root(n, p, RoundingMode::ToEven);
+    let cand = mag.nth_root_body(n, p, RoundingMode::ToEven);
     if cand.is_nan() {
         return None;
     }
     let w = p.saturating_mul(n.saturating_add(1)).saturating_add(64);
-    let recon = cand.powsi(i64::try_from(n).ok()?, w, RoundingMode::None);
+    let recon = cand.powsi_body(i64::try_from(n).ok()?, w, RoundingMode::None);
     if recon.compare(mag) != Some(0) {
         return None;
     }
@@ -3197,24 +3669,24 @@ mod tests {
     #[test]
     fn zf_acos_and_log_dest_above_the_ceiling_refused_fast() -> Result<(), String> {
         for p in [crate::defs::MAX_PRECISION + 1, (1usize << 32) - 1, 1usize << 32, usize::MAX] {
-        let rm = RoundingMode::ToEven;
-        let mut cc = Consts::new().must("Consts")?;
-        let z0m = ExactComplex::new(
-            crate::complex::compact_signed_zero(false),
-            crate::complex::compact_signed_zero(true),
-        );
-        let t0 = std::time::Instant::now();
-        let a = z0m.acos(p, rm, &mut cc);
-        assert_refused_fast("acos(0-0i)", a, t0);
+            let rm = RoundingMode::ToEven;
+            let mut cc = Consts::new().must("Consts")?;
+            let z0m = ExactComplex::new(
+                crate::complex::compact_signed_zero(false),
+                crate::complex::compact_signed_zero(true),
+            );
+            let t0 = std::time::Instant::now();
+            let a = z0m.acos(p, rm, &mut cc);
+            assert_refused_fast("acos(0-0i)", a, t0);
 
-        let base = ExactComplex::new(ExactNum::from_u8(1, 64), ExactNum::from_u8(1, 64));
-        let z = ExactComplex::new(
-            ExactNum::from_u8(2, 64).neg(),
-            crate::complex::compact_signed_zero(true),
-        );
-        let t1 = std::time::Instant::now();
-        let lg = z.log(&base, p, rm, &mut cc);
-        assert_refused_fast("log_{1+i}(-2-0i)", lg, t1);
+            let base = ExactComplex::new(ExactNum::from_u8(1, 64), ExactNum::from_u8(1, 64));
+            let z = ExactComplex::new(
+                ExactNum::from_u8(2, 64).neg(),
+                crate::complex::compact_signed_zero(true),
+            );
+            let t1 = std::time::Instant::now();
+            let lg = z.log(&base, p, rm, &mut cc);
+            assert_refused_fast("log_{1+i}(-2-0i)", lg, t1);
         }
         Ok(())
     }

@@ -24,7 +24,7 @@ const BORWEIN_N_DEN: u64 = 25_431;
 /// `arb_zeta_ui` for a positive integer `n ≠ 1`, at precision `p`.
 pub(crate) fn zeta_ui(n: u64, p: usize, _cc: &mut Consts) -> ExactNum {
     if n == 0 {
-        return ExactNum::from_u8(1, p).ldexp(-1, p, NR).neg();
+        return ExactNum::from_u8(1, p).ldexp_body(-1, p, NR).neg();
     }
     if n == 1 {
         return ExactNum::nan(Some(crate::Error::InvalidArgument));
@@ -79,18 +79,18 @@ fn zeta_ui_euler_product(n: u64, p: usize) -> ExactNum {
     let mut z = ExactNum::from_u8(1, wp);
     for q in primes {
         let qn = pow_ui(&ExactNum::from_u64(q, wp), n, wp);
-        let den = ExactNum::sub_ref(&qn, &one, wp, NR);
+        let den = ExactNum::sub_ref_body(&qn, &one, wp, NR);
         if den.is_zero() || den.is_nan() || den.is_inf() {
             return ExactNum::nan(Some(crate::Error::InvalidArgument));
         }
-        let term = qn.div(&den, wp, NR);
-        z = z.mul(&term, wp, NR);
+        let term = qn.div_body(&den, wp, NR);
+        z = z.mul_body(&term, wp, NR);
         if z.is_nan() || z.is_inf() {
             return ExactNum::nan(Some(crate::Error::InvalidArgument));
         }
     }
     let mut out = z;
-    let _ = out.set_precision(p, RoundingMode::None);
+    let _ = out.set_precision_body(p, RoundingMode::None);
     out
 }
 
@@ -140,13 +140,13 @@ fn pow_ui(base: &ExactNum, exp: u64, p: usize) -> ExactNum {
     loop {
         let b = b_slot.as_ref().unwrap_or(base);
         if e & 1 == 1 {
-            acc = acc.mul(b, p, NR);
+            acc = acc.mul_body(b, p, NR);
         }
         e >>= 1;
         if e == 0 {
             return acc;
         }
-        let sq = ExactNum::mul_ref(b, b, p, NR);
+        let sq = ExactNum::mul_ref_body(b, b, p, NR);
         b_slot = Some(sq);
     }
 }
@@ -168,7 +168,7 @@ fn zeta_coeff_k(k: u64, n: u64, s: u64, wp: usize) -> ZetaSplit {
     // Q1 = (k+1) (2k+1)
     let q1 = ExactNum::from_u64((k + 1) * (2 * k + 1), wp);
     let (a, q2) = if k == 0 {
-        (ExactNum::new(wp), ExactNum::from_u8(1, wp))
+        (ExactNum::new_body(wp), ExactNum::from_u8(1, wp))
     } else {
         let mut a = q1.clone();
         if k.is_multiple_of(2) {
@@ -176,10 +176,10 @@ fn zeta_coeff_k(k: u64, n: u64, s: u64, wp: usize) -> ZetaSplit {
         }
         (a, pow_ui(&ExactNum::from_u64(k, wp), s, wp))
     };
-    let q3 = ExactNum::mul_ref(&q1, &q2, wp, NR);
+    let q3 = ExactNum::mul_ref_body(&q1, &q2, wp, NR);
     ZetaSplit {
         a,
-        b: ExactNum::new(wp),
+        b: ExactNum::new_body(wp),
         c: q1.clone(),
         d,
         q1,
@@ -197,24 +197,30 @@ fn zeta_bsplit(a: u64, b: u64, n: u64, s: u64, cont: bool, wp: usize) -> ZetaSpl
     let r = zeta_bsplit(a, m, n, s, true, wp);
     // B = (B*D + A*C) * Q2  +  R.B * Q3   [L and R as in FLINT]
     l.b =
-        l.b.mul(&r.d, wp, NR)
-            .add(&ExactNum::mul_ref(&l.a, &r.c, wp, NR), wp, NR);
-    l.b = l.b.mul(&r.q2, wp, NR).add(&r.b.mul(&l.q3, wp, NR), wp, NR);
-    l.a = l.a.mul(&r.q3, wp, NR).add(&r.a.mul(&l.q3, wp, NR), wp, NR);
-    l.c = l.c.mul(&r.d, wp, NR).add(&r.c.mul(&l.q1, wp, NR), wp, NR);
+        l.b.mul_body(&r.d, wp, NR)
+            .add_body(&ExactNum::mul_ref_body(&l.a, &r.c, wp, NR), wp, NR);
+    l.b =
+        l.b.mul_body(&r.q2, wp, NR)
+            .add_body(&r.b.mul_body(&l.q3, wp, NR), wp, NR);
+    l.a =
+        l.a.mul_body(&r.q3, wp, NR)
+            .add_body(&r.a.mul_body(&l.q3, wp, NR), wp, NR);
+    l.c =
+        l.c.mul_body(&r.d, wp, NR)
+            .add_body(&r.c.mul_body(&l.q1, wp, NR), wp, NR);
     if cont {
-        l.d = l.d.mul(&r.d, wp, NR);
-        l.q2 = l.q2.mul(&r.q2, wp, NR);
+        l.d = l.d.mul_body(&r.d, wp, NR);
+        l.q2 = l.q2.mul_body(&r.q2, wp, NR);
     }
-    l.q1 = l.q1.mul(&r.q1, wp, NR);
-    l.q3 = l.q3.mul(&r.q3, wp, NR);
+    l.q1 = l.q1.mul_body(&r.q1, wp, NR);
+    l.q3 = l.q3.mul_body(&r.q3, wp, NR);
     l
 }
 
 /// `arb_zeta_ui_borwein_bsplit`.
 fn zeta_ui_borwein_bsplit(s: u64, p: usize) -> ExactNum {
     if s == 0 {
-        return ExactNum::from_u8(1, p).ldexp(-1, p, NR).neg();
+        return ExactNum::from_u8(1, p).ldexp_body(-1, p, NR).neg();
     }
     if s == 1 {
         return ExactNum::nan(Some(crate::Error::InvalidArgument));
@@ -225,20 +231,20 @@ fn zeta_ui_borwein_bsplit(s: u64, p: usize) -> ExactNum {
     // eta = (A*C - B*Q1) / (Q3*C)
     let num = sum
         .a
-        .mul(&sum.c, wp, NR)
-        .sub(&sum.b.mul(&sum.q1, wp, NR), wp, NR);
-    let den = sum.q3.mul(&sum.c, wp, NR);
+        .mul_body(&sum.c, wp, NR)
+        .sub_body(&sum.b.mul_body(&sum.q1, wp, NR), wp, NR);
+    let den = sum.q3.mul_body(&sum.c, wp, NR);
     if den.is_zero() || den.is_nan() || den.is_inf() {
         return ExactNum::nan(Some(crate::Error::InvalidArgument));
     }
-    let eta = num.div(&den, wp, NR);
+    let eta = num.div_body(&den, wp, NR);
     // zeta = eta * 2^{s-1} / (2^{s-1} - 1)
-    let two_sm1 = ExactNum::from_u8(1, wp).ldexp((s - 1) as i64, wp, NR);
-    let den_z = ExactNum::sub_ref(&two_sm1, &ExactNum::from_u8(1, wp), wp, NR);
+    let two_sm1 = ExactNum::from_u8(1, wp).ldexp_body((s - 1) as i64, wp, NR);
+    let den_z = ExactNum::sub_ref_body(&two_sm1, &ExactNum::from_u8(1, wp), wp, NR);
     if den_z.is_zero() || den_z.is_nan() || den_z.is_inf() {
         return ExactNum::nan(Some(crate::Error::InvalidArgument));
     }
-    let mut z = eta.mul(&two_sm1, wp, NR).div(&den_z, wp, NR);
-    let _ = z.set_precision(p, RoundingMode::None);
+    let mut z = eta.mul_body(&two_sm1, wp, NR).div_body(&den_z, wp, NR);
+    let _ = z.set_precision_body(p, RoundingMode::None);
     z
 }

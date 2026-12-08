@@ -53,13 +53,14 @@ impl ExactNumNumber {
         (m_slice, n, self.s, self.e, self.inexact)
     }
 
-    /// A precision passed to the public API: `MIN_PRECISION..=MAX_PRECISION`, `InvalidArgument` otherwise.
-    /// The public entry points (`ExactNum`) check the caller's precision with this, before any rounding.
+    /// A precision a body accepts: `1..=MAX_INTERNAL_WORKING_WIDTH`, `InvalidArgument` otherwise. The caller's precision is
+    /// checked against the ceiling `MAX_PRECISION` at the public door (`precision_in_range`); the bodies behind the doors are
+    /// called by the kernels at working widths above it.
     pub(crate) fn prec_assertion(p: usize) -> Result<(), Error> {
-        if crate::defs::precision_in_range(p) {
-            Ok(())
-        } else {
+        if p == 0 || p > MAX_INTERNAL_WORKING_WIDTH {
             Err(Error::InvalidArgument)
+        } else {
+            Ok(())
         }
     }
 
@@ -2276,7 +2277,7 @@ impl_int_conv!(i64, u64, from_i64, from_u64);
 #[cfg(test)]
 mod tests {
 
-    use crate::{common::util::random_subnormal, defs::{MAX_PRECISION, WORD_MAX}, Consts};
+    use crate::{common::util::random_subnormal, defs::WORD_MAX, Consts};
 
     use super::*;
     use crate::common::test_rng::random;
@@ -2309,7 +2310,7 @@ mod tests {
             Err(Error::MemoryAllocation)
         );
         // The working widths of the top public precision: rounded up to whole words, and one word wider.
-        let rounded = round_p(MAX_PRECISION);
+        let rounded = round_p(crate::defs::MAX_INTERNAL_WORKING_WIDTH);
         assert_eq!(ExactNumNumber::p_assertion(rounded), Ok(()));
         let wide = rounded.checked_add(WORD_BIT_SIZE).ok_or("wide")?;
         assert_eq!(ExactNumNumber::p_assertion(wide), Ok(()));
@@ -2319,8 +2320,13 @@ mod tests {
             Err(Error::InvalidArgument)
         );
         assert_eq!(ExactNumNumber::prec_assertion(1), Ok(()));
-        assert_eq!(ExactNumNumber::prec_assertion(MAX_PRECISION), Ok(()));
-        let past = MAX_PRECISION.checked_add(1).ok_or("MAX + 1")?;
+        assert_eq!(
+            ExactNumNumber::prec_assertion(crate::defs::MAX_INTERNAL_WORKING_WIDTH),
+            Ok(())
+        );
+        let past = crate::defs::MAX_INTERNAL_WORKING_WIDTH
+            .checked_add(1)
+            .ok_or("MAX + 1")?;
         assert_eq!(
             ExactNumNumber::prec_assertion(past),
             Err(Error::InvalidArgument)

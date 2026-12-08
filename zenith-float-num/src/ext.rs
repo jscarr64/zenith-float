@@ -64,6 +64,15 @@ impl ExactNum {
     /// Returns a new number with value of 0 and precision of `p` bits. Precision is rounded upwards to the word size.
     /// The function returns NaN if the precision `p` is incorrect.
     pub fn new(p: usize) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::new_body(p)
+    }
+
+    /// Body of [`Self::new`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn new_body(p: usize) -> Self {
         Self::result_to_ext(with_prec(p, || ExactNumNumber::new(p)), false, true)
     }
 
@@ -127,6 +136,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn add(self, d2: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.add_body(d2, p, rm)
+    }
+
+    /// Body of [`Self::add`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn add_body(self, d2: &Self, p: usize, rm: RoundingMode) -> Self {
         self.add_op(d2, p, rm, false)
     }
 
@@ -143,6 +161,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn add_ref(a: &Self, b: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::add_ref_body(a, b, p, rm)
+    }
+
+    /// Body of [`Self::add_ref`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn add_ref_body(a: &Self, b: &Self, p: usize, rm: RoundingMode) -> Self {
         a.add_op(b, p, rm, false)
     }
 
@@ -150,6 +177,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn sub_ref(a: &Self, b: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::sub_ref_body(a, b, p, rm)
+    }
+
+    /// Body of [`Self::sub_ref`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn sub_ref_body(a: &Self, b: &Self, p: usize, rm: RoundingMode) -> Self {
         a.sub_op(b, p, rm, false)
     }
 
@@ -211,6 +247,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn sub(self, d2: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.sub_body(d2, p, rm)
+    }
+
+    /// Body of [`Self::sub`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn sub_body(self, d2: &Self, p: usize, rm: RoundingMode) -> Self {
         self.sub_op(d2, p, rm, false)
     }
 
@@ -257,7 +302,16 @@ impl ExactNum {
     ///  - `MemoryAllocation`: the `p`-bit difference or the `p`-bit `+0` could not be
     ///    allocated.
     pub fn dim(&self, y: &Self, p: usize, rm: RoundingMode) -> Result<Self, Error> {
-        if !(crate::defs::MIN_PRECISION..=crate::defs::MAX_PRECISION).contains(&p) {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.dim_body(y, p, rm)
+    }
+
+    /// Body of [`Self::dim`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn dim_body(&self, y: &Self, p: usize, rm: RoundingMode) -> Result<Self, Error> {
+        if !(crate::defs::MIN_PRECISION..=crate::defs::MAX_INTERNAL_WORKING_WIDTH).contains(&p) {
             return Err(Error::InvalidArgument);
         }
         if self.is_nan() {
@@ -274,7 +328,7 @@ impl ExactNum {
         }
         match self.compare(y) {
             Some(c) if c > 0 => {
-                let r = Self::sub_ref(self, y, p, rm);
+                let r = Self::sub_ref_body(self, y, p, rm);
                 if r.is_nan() {
                     return Err(match r.err() {
                         Some(e) => e,
@@ -296,7 +350,7 @@ impl ExactNum {
             Some(_) => {
                 // The +0 is a p-bit value too: at a precision that cannot be allocated it is a NaN carrying
                 // MemoryAllocation, refused here like the difference (P2: never Ok(NaN)).
-                let z = Self::new(p);
+                let z = Self::new_body(p);
                 if z.is_nan() {
                     return Err(match z.err() {
                         Some(e) => e,
@@ -358,6 +412,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn mul(self, d2: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.mul_body(d2, p, rm)
+    }
+
+    /// Body of [`Self::mul`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn mul_body(self, d2: &Self, p: usize, rm: RoundingMode) -> Self {
         self.mul_op(d2, p, rm, false)
     }
 
@@ -366,6 +429,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn mul_ref(a: &Self, b: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::mul_ref_body(a, b, p, rm)
+    }
+
+    /// Body of [`Self::mul_ref`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn mul_ref_body(a: &Self, b: &Self, p: usize, rm: RoundingMode) -> Self {
         a.mul_op(b, p, rm, false)
     }
 
@@ -381,6 +453,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn sqr(&self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.sqr_body(p, rm)
+    }
+
+    /// Body of [`Self::sqr`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn sqr_body(&self, p: usize, rm: RoundingMode) -> Self {
         self.mul_op(self, p, rm, false)
     }
 
@@ -389,6 +470,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn div_ref(a: &Self, b: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::div_ref_body(a, b, p, rm)
+    }
+
+    /// Body of [`Self::div_ref`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn div_ref_body(a: &Self, b: &Self, p: usize, rm: RoundingMode) -> Self {
         a.div_op(b, p, rm)
     }
 
@@ -407,6 +497,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn fma(&self, b: &Self, c: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.fma_body(b, c, p, rm)
+    }
+
+    /// Body of [`Self::fma`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn fma_body(&self, b: &Self, c: &Self, p: usize, rm: RoundingMode) -> Self {
         let x = self.exact_copy_ext();
         let b_c = b.exact_copy_ext();
         let c_c = c.exact_copy_ext();
@@ -434,8 +533,8 @@ impl ExactNum {
                 Self::result_to_ext_rm(a.fma(bv, cv, p, rm), false, true, p, rm)
             }
             _ => {
-                let prod = ExactNum::mul_ref(self, b, p, RoundingMode::None);
-                prod.add(c, p, rm)
+                let prod = ExactNum::mul_ref_body(self, b, p, RoundingMode::None);
+                prod.add_body(c, p, rm)
             }
         }
     }
@@ -450,6 +549,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn two_sum(self, b: &Self, p: usize, rm: RoundingMode) -> (Self, Self) {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.two_sum_body(b, p, rm)
+    }
+
+    /// Body of [`Self::two_sum`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn two_sum_body(self, b: &Self, p: usize, rm: RoundingMode) -> (Self, Self) {
         if self.is_nan() {
             return (Self::nan(self.err()), Self::nan(self.err()));
         }
@@ -457,7 +565,7 @@ impl ExactNum {
             return (Self::nan(b.err()), Self::nan(b.err()));
         }
         if self.is_inf() || b.is_inf() {
-            return (self.add(b, p, rm), Self::new(p));
+            return (self.add_body(b, p, rm), Self::new_body(p));
         }
         let exact = self.add_full_prec(b);
         if exact.is_inf() {
@@ -466,7 +574,7 @@ impl ExactNum {
             let s = if exact.is_negative() { Sign::Neg } else { Sign::Pos };
             return (
                 Self::result_to_ext_rm(Err(Error::ExponentOverflow(s)), false, true, p, rm),
-                Self::new(p),
+                Self::new_body(p),
             );
         }
         if exact.err() == Some(Error::MemoryAllocation) {
@@ -477,7 +585,7 @@ impl ExactNum {
             return self.two_sum_rounded(b, p, rm);
         }
         let mut hi = exact.clone();
-        if let Err(err) = hi.set_precision(p, rm) {
+        if let Err(err) = hi.set_precision_body(p, rm) {
             return (Self::nan(Some(err)), Self::nan(Some(err)));
         }
         let lo = exact.sub_full_prec(&hi);
@@ -486,12 +594,12 @@ impl ExactNum {
 
     /// [`Self::two_sum`] without the full-width exact sum (ZF-11).
     fn two_sum_rounded(&self, b: &Self, p: usize, rm: RoundingMode) -> (Self, Self) {
-        let hi = ExactNum::add_ref(self, b, p, rm);
+        let hi = ExactNum::add_ref_body(self, b, p, rm);
         if hi.is_nan() {
             return (hi.clone(), hi);
         }
         if hi.is_inf() {
-            return (hi, Self::new(p));
+            return (hi, Self::new_body(p));
         }
         // The exact sum is wide only when the exponents are far apart, so `hi` is within an ulp
         // of the larger operand and `big − hi` is narrow and exact. Then `lo = (big − hi) + small`
@@ -501,7 +609,7 @@ impl ExactNum {
         if d.is_nan() {
             return (Self::nan(d.err()), Self::nan(d.err()));
         }
-        let lo = ExactNum::add_ref(&d, small, p, rm);
+        let lo = ExactNum::add_ref_body(&d, small, p, rm);
         (hi, Self::normalize_eft_lo(lo, p))
     }
 
@@ -510,7 +618,7 @@ impl ExactNum {
             return lo;
         }
         if lo.is_zero() {
-            let mut z = Self::new(p);
+            let mut z = Self::new_body(p);
             z.set_inexact(lo.inexact_accumulated());
             return z;
         }
@@ -522,6 +630,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn two_product(&self, b: &Self, p: usize, rm: RoundingMode) -> (Self, Self) {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.two_product_body(b, p, rm)
+    }
+
+    /// Body of [`Self::two_product`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn two_product_body(&self, b: &Self, p: usize, rm: RoundingMode) -> (Self, Self) {
         if self.is_nan() {
             return (Self::nan(self.err()), Self::nan(self.err()));
         }
@@ -529,7 +646,7 @@ impl ExactNum {
             return (Self::nan(b.err()), Self::nan(b.err()));
         }
         if self.is_inf() || b.is_inf() {
-            return (ExactNum::mul_ref(self, b, p, rm), Self::new(p));
+            return (ExactNum::mul_ref_body(self, b, p, rm), Self::new_body(p));
         }
         let exact = self.mul_full_prec(b);
         if exact.is_inf() {
@@ -538,11 +655,11 @@ impl ExactNum {
             let s = if exact.is_negative() { Sign::Neg } else { Sign::Pos };
             return (
                 Self::result_to_ext_rm(Err(Error::ExponentOverflow(s)), false, true, p, rm),
-                Self::new(p),
+                Self::new_body(p),
             );
         }
         let mut hi = exact.clone();
-        if let Err(err) = hi.set_precision(p, rm) {
+        if let Err(err) = hi.set_precision_body(p, rm) {
             return (Self::nan(Some(err)), Self::nan(Some(err)));
         }
         let lo = exact.sub_full_prec(&hi);
@@ -553,6 +670,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn fused_sum(xs: &[Self], p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::fused_sum_body(xs, p, rm)
+    }
+
+    /// Body of [`Self::fused_sum`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn fused_sum_body(xs: &[Self], p: usize, rm: RoundingMode) -> Self {
         let xs_c: Vec<Self> = xs.iter().map(|v| v.exact_copy_ext()).collect();
         Self::round_exact(xs.iter().any(|v| v.inexact_accumulated()), p, rm, |q, r| {
             Self::fused_sum_word(&xs_c, q, r)
@@ -562,7 +688,7 @@ impl ExactNum {
     /// Word-precision implementation of [`Self::fused_sum`].
     fn fused_sum_word(xs: &[Self], p: usize, rm: RoundingMode) -> Self {
         if xs.is_empty() {
-            return Self::new(p);
+            return Self::new_body(p);
         }
         let extra = log2_ceil(xs.len().max(1)).saturating_add(2);
         let p_wrk = match p
@@ -572,11 +698,11 @@ impl ExactNum {
             Some(v) => v,
             None => return Self::nan(Some(Error::InvalidArgument)),
         };
-        let mut acc = Self::new(p_wrk);
+        let mut acc = Self::new_body(p_wrk);
         for x in xs {
-            acc = acc.add(x, p_wrk, RoundingMode::None);
+            acc = acc.add_body(x, p_wrk, RoundingMode::None);
         }
-        if let Err(err) = acc.set_precision(p, rm) {
+        if let Err(err) = acc.set_precision_body(p, rm) {
             return Self::nan(Some(err));
         }
         acc
@@ -587,6 +713,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn fused_dot(xs: &[Self], ys: &[Self], p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::fused_dot_body(xs, ys, p, rm)
+    }
+
+    /// Body of [`Self::fused_dot`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn fused_dot_body(xs: &[Self], ys: &[Self], p: usize, rm: RoundingMode) -> Self {
         let xs_c: Vec<Self> = xs.iter().map(|v| v.exact_copy_ext()).collect();
         let ys_c: Vec<Self> = ys.iter().map(|v| v.exact_copy_ext()).collect();
         Self::round_exact(
@@ -604,7 +739,7 @@ impl ExactNum {
             return Self::nan(Some(Error::InvalidArgument));
         }
         if xs.is_empty() {
-            return Self::new(p);
+            return Self::new_body(p);
         }
         let extra = log2_ceil(xs.len().max(1)).saturating_add(2);
         let p_wrk = match p
@@ -614,12 +749,12 @@ impl ExactNum {
             Some(v) => v,
             None => return Self::nan(Some(Error::InvalidArgument)),
         };
-        let mut acc = Self::new(p_wrk);
+        let mut acc = Self::new_body(p_wrk);
         for (x, y) in xs.iter().zip(ys.iter()) {
-            let prod = ExactNum::mul_ref(x, y, p_wrk, RoundingMode::None);
-            acc = acc.add(&prod, p_wrk, RoundingMode::None);
+            let prod = ExactNum::mul_ref_body(x, y, p_wrk, RoundingMode::None);
+            acc = acc.add_body(&prod, p_wrk, RoundingMode::None);
         }
-        if let Err(err) = acc.set_precision(p, rm) {
+        if let Err(err) = acc.set_precision_body(p, rm) {
             return Self::nan(Some(err));
         }
         acc
@@ -631,6 +766,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn polyval(coeffs: &[Self], x: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::polyval_body(coeffs, x, p, rm)
+    }
+
+    /// Body of [`Self::polyval`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn polyval_body(coeffs: &[Self], x: &Self, p: usize, rm: RoundingMode) -> Self {
         let x_c = x.exact_copy_ext();
         let coeffs_c: Vec<Self> = coeffs.iter().map(|v| v.exact_copy_ext()).collect();
         Self::round_exact(
@@ -644,7 +788,7 @@ impl ExactNum {
     /// Word-precision implementation of [`Self::polyval`].
     fn polyval_word(coeffs: &[Self], x: &Self, p: usize, rm: RoundingMode) -> Self {
         if coeffs.is_empty() {
-            return Self::new(p);
+            return Self::new_body(p);
         }
         let extra = log2_ceil(coeffs.len().max(1)).saturating_add(2);
         let p_wrk = match p
@@ -655,13 +799,13 @@ impl ExactNum {
             None => return Self::nan(Some(Error::InvalidArgument)),
         };
         let mut acc = coeffs[coeffs.len() - 1].clone();
-        if let Err(err) = acc.set_precision(p_wrk, RoundingMode::None) {
+        if let Err(err) = acc.set_precision_body(p_wrk, RoundingMode::None) {
             return Self::nan(Some(err));
         }
         for a in coeffs.iter().rev().skip(1) {
-            acc = acc.fma(x, a, p_wrk, RoundingMode::None);
+            acc = acc.fma_body(x, a, p_wrk, RoundingMode::None);
         }
-        if let Err(err) = acc.set_precision(p, rm) {
+        if let Err(err) = acc.set_precision_body(p, rm) {
             return Self::nan(Some(err));
         }
         acc
@@ -671,6 +815,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn mul_add(&self, b: &Self, c: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.mul_add_body(b, c, p, rm)
+    }
+
+    /// Body of [`Self::mul_add`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn mul_add_body(&self, b: &Self, c: &Self, p: usize, rm: RoundingMode) -> Self {
         let x = self.exact_copy_ext();
         let b_c = b.exact_copy_ext();
         let c_c = c.exact_copy_ext();
@@ -697,7 +850,7 @@ impl ExactNum {
             (Flavor::Value(a), Flavor::Value(bv), Flavor::Value(cv)) => {
                 Self::result_to_ext_rm(a.mul_add(bv, cv, p, rm), false, true, p, rm)
             }
-            _ => self.fma(b, c, p, rm),
+            _ => self.fma_body(b, c, p, rm),
         }
     }
 
@@ -763,6 +916,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn div(self, d2: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.div_body(d2, p, rm)
+    }
+
+    /// Body of [`Self::div`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn div_body(self, d2: &Self, p: usize, rm: RoundingMode) -> Self {
         self.div_op(d2, p, rm)
     }
 
@@ -783,6 +945,15 @@ impl ExactNum {
     ///
     /// Accuracy: exact
     pub fn div_exact(&self, d2: &Self, p: usize) -> Result<Option<Self>, Error> {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.div_exact_body(d2, p)
+    }
+
+    /// Body of [`Self::div_exact`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn div_exact_body(&self, d2: &Self, p: usize) -> Result<Option<Self>, Error> {
         ExactNumNumber::prec_assertion(p)?;
         if let Flavor::NaN(err) = &self.inner {
             return Err(err.unwrap_or(Error::InvalidArgument));
@@ -823,7 +994,7 @@ impl ExactNum {
                 ),
                 Flavor::Inf(s2) => {
                     // IEEE 754: the zero quotient takes the sign of the quotient.
-                    let z = Self::new(v1.mantissa_max_bit_len());
+                    let z = Self::new_body(v1.mantissa_max_bit_len());
                     if v1.sign() == *s2 {
                         z
                     } else {
@@ -946,6 +1117,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn pow(&self, n: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.pow_body(n, p, rm, cc)
+    }
+
+    /// Body of [`Self::pow`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn pow_body(&self, n: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let x = self.exact_copy_ext();
         let n_c = n.exact_copy_ext();
         Self::round_exact(
@@ -963,7 +1143,7 @@ impl ExactNum {
             if v.is_positive() && v.abs_cmp(&crate::common::consts::ONE) == 0);
         if n.is_zero() || base_is_one {
             // from_u8 rejects p < 8; from_word is valid at any p >= MIN_PRECISION.
-            return Self::from_word(1, p);
+            return Self::from_word_body(1, p);
         }
         match &self.inner {
             Flavor::Value(v1) => {
@@ -984,11 +1164,11 @@ impl ExactNum {
                         let val = v1.abs_cmp(&crate::common::consts::ONE);
                         if val == 0 {
                             // from_u8 rejects p < 8; from_word is valid at any p >= MIN_PRECISION.
-                            Self::from_word(1, p)
+                            Self::from_word_body(1, p)
                         } else if (val > 0) == s2.is_positive() {
                             INF_POS
                         } else {
-                            Self::new(p)
+                            Self::new_body(p)
                         }
                     }
                     Flavor::NaN(err) => Self::nan(*err),
@@ -1000,7 +1180,7 @@ impl ExactNum {
                         // inf ^ v2
                         if v2.is_zero() {
                             // from_u8 rejects p < 8; from_word is valid at any p >= MIN_PRECISION.
-                            Self::from_word(1, p)
+                            Self::from_word_body(1, p)
                         } else if v2.is_positive() {
                             if s1.is_negative() && v2.is_odd_int() {
                                 // v2 is odd and has no fractional part.
@@ -1010,7 +1190,7 @@ impl ExactNum {
                             }
                         } else {
                             // (+-inf)^(negative): a zero, negative only for -inf to an odd integer.
-                            let mut z = Self::new(p);
+                            let mut z = Self::new_body(p);
                             if s1.is_negative() && v2.is_odd_int() {
                                 z.set_sign(Sign::Neg);
                             }
@@ -1022,7 +1202,7 @@ impl ExactNum {
                         if s2.is_positive() {
                             INF_POS
                         } else {
-                            Self::new(p)
+                            Self::new_body(p)
                         }
                     }
                     Flavor::NaN(err) => Self::nan(*err),
@@ -1038,6 +1218,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn powi(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.powi_body(n, p, rm)
+    }
+
+    /// Body of [`Self::powi`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn powi_body(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
         let x = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             x.powi_word(n, q, r)
@@ -1052,7 +1241,7 @@ impl ExactNum {
                 // inf ^ v2
                 if n == 0 {
                     // from_u8 rejects p < 8; from_word is valid at any p >= MIN_PRECISION.
-                    Self::from_word(1, p)
+                    Self::from_word_body(1, p)
                 } else if s1.is_negative() && (n & 1 == 1) {
                     INF_NEG
                 } else {
@@ -1060,7 +1249,7 @@ impl ExactNum {
                 }
             }
             // pown(x, 0) = 1 for every x, NaN included (IEEE 754-2019 9.2.1, C99 F.9.4.4), as in `pow`.
-            Flavor::NaN(_) if n == 0 => Self::from_word(1, p),
+            Flavor::NaN(_) if n == 0 => Self::from_word_body(1, p),
             Flavor::NaN(err) => Self::nan(*err),
         }
     }
@@ -1074,6 +1263,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn powsi(&self, n: i64, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.powsi_body(n, p, rm)
+    }
+
+    /// Body of [`Self::powsi`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn powsi_body(&self, n: i64, p: usize, rm: RoundingMode) -> Self {
         let x = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             x.powsi_word(n, q, r)
@@ -1096,10 +1294,10 @@ impl ExactNum {
                 let neg = s1.is_negative() && (n & 1 == 1);
                 match n.cmp(&0) {
                     // from_u8 rejects p < 8; from_word is valid at any p >= MIN_PRECISION.
-                    core::cmp::Ordering::Equal => Self::from_word(1, p),
+                    core::cmp::Ordering::Equal => Self::from_word_body(1, p),
                     // (+-inf)^(negative n) is a zero, negative only for -inf to an odd n.
                     core::cmp::Ordering::Less => {
-                        let mut z = Self::new(p);
+                        let mut z = Self::new_body(p);
                         if neg {
                             z.set_sign(Sign::Neg);
                         }
@@ -1110,7 +1308,7 @@ impl ExactNum {
                 }
             }
             // pown(x, 0) = 1 for every x, NaN included (IEEE 754-2019 9.2.1, C99 F.9.4.4), as in `pow`.
-            Flavor::NaN(_) if n == 0 => Self::from_word(1, p),
+            Flavor::NaN(_) if n == 0 => Self::from_word_body(1, p),
             Flavor::NaN(err) => Self::nan(*err),
         }
     }
@@ -1124,6 +1322,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn log(&self, n: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.log_body(n, p, rm, cc)
+    }
+
+    /// Body of [`Self::log`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn log_body(&self, n: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         if p < crate::defs::MIN_PRECISION {
             return Self::nan(Some(Error::InvalidArgument));
         }
@@ -1156,7 +1363,7 @@ impl ExactNum {
                                 Ok(one) => v1.cmp(&one) >= 0,
                                 Err(e) => return Self::nan(Some(e)),
                             };
-                            let z = Self::new(p);
+                            let z = Self::new_body(p);
                             return if ge_one { z.neg() } else { z };
                         }
                         Self::result_to_ext(
@@ -1175,7 +1382,7 @@ impl ExactNum {
                     Flavor::Inf(s2) => {
                         // v1.log(inf)
                         if s2.is_positive() {
-                            Self::new(p)
+                            Self::new_body(p)
                         } else {
                             NAN
                         }
@@ -1327,6 +1534,21 @@ impl ExactNum {
     /// assert!(n.is_nan());
     /// ```
     pub fn parse(s: &str, rdx: Radix, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if p != usize::MAX && !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::parse_body(s, rdx, p, rm, cc)
+    }
+
+    /// Body of [`Self::parse`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn parse_body(
+        s: &str,
+        rdx: Radix,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         if p == usize::MAX {
             // The precision of the numeral itself: nothing to round to, so no precision to check.
             let mut r = Self::parse_word(s, rdx, p, rm, cc);
@@ -1510,6 +1732,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn atan(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.atan_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::atan`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn atan_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         match &self.inner {
             Flavor::Value(v) => match Self::exact_operand(v) {
                 Ok((x, acc)) => Self::round_exact(acc, p, rm, |q, r| {
@@ -1529,6 +1760,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn atan2(&self, x: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.atan2_body(x, p, rm, cc)
+    }
+
+    /// Body of [`Self::atan2`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn atan2_body(&self, x: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let y_c = self.exact_copy_ext();
         let x_c = x.exact_copy_ext();
         Self::round_exact(
@@ -1552,11 +1792,11 @@ impl ExactNum {
             (Flavor::Inf(sy), Flavor::Inf(sx)) => {
                 let mag_rm =
                     if sy.is_negative() { crate::common::util::invert_rm_for_sign(rm) } else { rm };
-                let mut q = cc.pi(p, mag_rm);
-                q = q.div(&ExactNum::from_word(4, p), p, mag_rm);
+                let mut q = cc.pi_body(p, mag_rm);
+                q = q.div_body(&ExactNum::from_word_body(4, p), p, mag_rm);
                 if sx.is_negative() {
-                    let three = ExactNum::from_word(3, p);
-                    q = three.mul(&q, p, mag_rm);
+                    let three = ExactNum::from_word_body(3, p);
+                    q = three.mul_body(&q, p, mag_rm);
                 }
                 if sy.is_negative() {
                     q.neg()
@@ -1576,7 +1816,7 @@ impl ExactNum {
                     } else {
                         rm
                     };
-                    let mut pi = cc.pi(p, mag_rm);
+                    let mut pi = cc.pi_body(p, mag_rm);
                     pi.set_sign(y.sign());
                     pi
                 }
@@ -1595,6 +1835,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn hypot(&self, other: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.hypot_body(other, p, rm)
+    }
+
+    /// Body of [`Self::hypot`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn hypot_body(&self, other: &Self, p: usize, rm: RoundingMode) -> Self {
         let x = self.exact_copy_ext();
         let other_c = other.exact_copy_ext();
         Self::round_exact(
@@ -1631,6 +1880,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn log1p(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.log1p_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::log1p`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn log1p_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         match &self.inner {
             Flavor::Value(v) => match Self::exact_operand(v) {
                 Ok((x, acc)) => Self::round_exact(acc, p, rm, |q, r| {
@@ -1655,6 +1913,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn expm1(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.expm1_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::expm1`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn expm1_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         match &self.inner {
             Flavor::Value(v) => match Self::exact_operand(v) {
                 Ok((x, acc)) => Self::round_exact(acc, p, rm, |q, r| {
@@ -1680,6 +1947,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn tanh(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.tanh_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::tanh`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn tanh_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         match &self.inner {
             Flavor::Value(v) => match Self::exact_operand(v) {
                 Ok((x, acc)) => Self::round_exact(acc, p, rm, |q, r| {
@@ -2005,9 +2281,18 @@ impl ExactNum {
     /// assert_eq!(x.leading_bit_exponent(), Some(1)); // 3
     /// ```
     pub fn from_mag_parts(mant: u64, exp: i64, p: usize) -> Result<Self, Error> {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::from_mag_parts_body(mant, exp, p)
+    }
+
+    /// Body of [`Self::from_mag_parts`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn from_mag_parts_body(mant: u64, exp: i64, p: usize) -> Result<Self, Error> {
         let pp = round_p(p.max(64));
         if mant == 0 {
-            return Ok(Self::new(pp));
+            return Ok(Self::new_body(pp));
         }
         // `Exponent` is `i64`, so `exp` is checked against the 62-bit range directly; `grid` and
         // `total` stay inside `i64` because `pp <= MAX_PRECISION < 2^60`.
@@ -2024,9 +2309,9 @@ impl ExactNum {
         let n1: Exponent = total.max(crate::EXPONENT_MIN);
         let n2: Exponent = total - n1;
         let base = Self::from_u64_exact(mant, pp);
-        let r = base
-            .ldexp(n1, pp, RoundingMode::ToZero)
-            .ldexp(n2, pp, RoundingMode::ToZero);
+        let r =
+            base.ldexp_body(n1, pp, RoundingMode::ToZero)
+                .ldexp_body(n2, pp, RoundingMode::ToZero);
         if r.is_nan() || r.is_inf() || r.inexact() || r.is_zero() {
             return Err(Error::InvalidArgument);
         }
@@ -2046,20 +2331,33 @@ impl ExactNum {
     /// assert_eq!(x.leading_bit_exponent(), Some(-3));
     /// ```
     pub fn pow2(exp: i64, p: usize) -> Result<Self, Error> {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::pow2_body(exp, p)
+    }
+
+    /// Body of [`Self::pow2`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn pow2_body(exp: i64, p: usize) -> Result<Self, Error> {
         let e = exp
             .checked_add(1)
             .ok_or(Error::ExponentOverflow(Sign::Pos))?;
-        Self::from_mag_parts(1 << 63, e, p)
+        Self::from_mag_parts_body(1 << 63, e, p)
     }
 
     /// `mant` as an exact number of precision `pp` (a multiple of the word size, at least 64).
     fn from_u64_exact(mant: u64, pp: usize) -> Self {
         if WORD_BIT_SIZE >= 64 {
-            Self::from_word(mant as Word, pp)
+            Self::from_word_body(mant as Word, pp)
         } else {
-            let hi = Self::from_word((mant >> 32) as Word, pp).ldexp(32, pp, RoundingMode::ToZero);
-            let lo = Self::from_word(mant as Word, pp);
-            hi.add(&lo, pp, RoundingMode::ToZero)
+            let hi = Self::from_word_body((mant >> 32) as Word, pp).ldexp_body(
+                32,
+                pp,
+                RoundingMode::ToZero,
+            );
+            let lo = Self::from_word_body(mant as Word, pp);
+            hi.add_body(&lo, pp, RoundingMode::ToZero)
         }
     }
 
@@ -2078,12 +2376,30 @@ impl ExactNum {
     /// Precision is rounded upwards to the word size.
     /// The function returns NaN if the precision `p` is incorrect.
     pub fn max_value(p: usize) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::max_value_body(p)
+    }
+
+    /// Body of [`Self::max_value`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn max_value_body(p: usize) -> Self {
         Self::result_to_ext(with_prec(p, || ExactNumNumber::max_value(p)), false, true)
     }
 
     /// Returns the minimum value for the specified precision `p`: all bits of the mantissa are set to 1, the exponent has the maximum possible value, and the sign is negative. Precision is rounded upwards to the word size.
     /// The function returns NaN if the precision `p` is incorrect.
     pub fn min_value(p: usize) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::min_value_body(p)
+    }
+
+    /// Body of [`Self::min_value`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn min_value_body(p: usize) -> Self {
         Self::result_to_ext(with_prec(p, || ExactNumNumber::min_value(p)), false, true)
     }
 
@@ -2093,6 +2409,15 @@ impl ExactNum {
     /// Precision is rounded upwards to the word size.
     /// The function returns NaN if the precision `p` is incorrect.
     pub fn min_positive(p: usize) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::min_positive_body(p)
+    }
+
+    /// Body of [`Self::min_positive`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn min_positive_body(p: usize) -> Self {
         Self::result_to_ext(
             with_prec(p, || ExactNumNumber::min_positive(p)),
             false,
@@ -2106,6 +2431,15 @@ impl ExactNum {
     /// Precision is rounded upwards to the word size.
     /// The function returns NaN if the precision `p` is incorrect.
     pub fn min_positive_normal(p: usize) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::min_positive_normal_body(p)
+    }
+
+    /// Body of [`Self::min_positive_normal`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn min_positive_normal_body(p: usize) -> Self {
         Self::result_to_ext(
             with_prec(p, || ExactNumNumber::min_positive_normal(p)),
             false,
@@ -2116,6 +2450,15 @@ impl ExactNum {
     /// Returns a new number with value `d` and the precision `p`. Precision is rounded upwards to the word size.
     /// The function returns NaN if the precision `p` is incorrect.
     pub fn from_word(d: Word, p: usize) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::from_word_body(d, p)
+    }
+
+    /// Body of [`Self::from_word`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn from_word_body(d: Word, p: usize) -> Self {
         Self::result_to_ext(
             with_prec(p, || ExactNumNumber::from_word(d, p)),
             false,
@@ -2129,7 +2472,7 @@ impl ExactNum {
     /// the per-operation flag to false (nothing was rounded); nothing is cloned.
     pub(crate) fn neg_via_mul(&self) -> Self {
         let p = self.mantissa_max_bit_len().unwrap_or(crate::WORD_BIT_SIZE);
-        Self::from_i8(-1, p).mul(self, p, RoundingMode::None)
+        Self::from_i8(-1, p).mul_body(self, p, RoundingMode::None)
     }
 
     /// Mantissa words, significant bits, sign, exponent and inexact flag of a finite value.
@@ -2318,6 +2661,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn set_precision(&mut self, p: usize, rm: RoundingMode) -> Result<(), Error> {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.set_precision_body(p, rm)
+    }
+
+    /// Body of [`Self::set_precision`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn set_precision_body(&mut self, p: usize, rm: RoundingMode) -> Result<(), Error> {
         if let Flavor::Value(v) = &mut self.inner {
             with_prec(p, || v.set_precision(p, rm))
         } else {
@@ -2337,16 +2689,6 @@ impl ExactNum {
         }
     }
 
-    /// [`Self::rounded_to`] for a precision the caller supplied: NaN(`InvalidArgument`) when `p` is outside
-    /// `MIN_PRECISION..=MAX_PRECISION`, before anything is allocated at that width. The widths the kernels work at
-    /// (which may lie above `MAX_PRECISION`) use `rounded_to`.
-    pub(crate) fn rounded_to_checked(&self, p: usize, rm: RoundingMode) -> Self {
-        match ExactNumNumber::prec_assertion(p) {
-            Ok(()) => self.rounded_to(p, rm),
-            Err(e) => Self::nan(Some(e)),
-        }
-    }
-
     /// Computes the reciprocal of a number with precision `p`.
     /// The result is rounded using the rounding mode `rm`.
     /// Precision is rounded upwards to the word size.
@@ -2354,6 +2696,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn reciprocal(&self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.reciprocal_body(p, rm)
+    }
+
+    /// Body of [`Self::reciprocal`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn reciprocal_body(&self, p: usize, rm: RoundingMode) -> Self {
         let x = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             x.reciprocal_word(q, r)
@@ -2367,7 +2718,7 @@ impl ExactNum {
                 Self::result_to_ext_rm(v.reciprocal(p, rm), false, v.is_positive(), p, rm)
             }
             Flavor::Inf(s) => {
-                let mut ret = Self::new(p);
+                let mut ret = Self::new_body(p);
                 ret.set_sign(*s);
                 ret
             }
@@ -2429,6 +2780,23 @@ impl ExactNum {
     ///  - InvalidArgument: the precision is incorrect, or `digits` contains unacceptable digits for given radix,
     ///    or when `e` is less than EXPONENT_MIN or greater than EXPONENT_MAX.
     pub fn convert_from_radix(
+        sign: Sign,
+        digits: &[u8],
+        e: Exponent,
+        rdx: Radix,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if p != usize::MAX && !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::convert_from_radix_body(sign, digits, e, rdx, p, rm, cc)
+    }
+
+    /// Body of [`Self::convert_from_radix`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn convert_from_radix_body(
         sign: Sign,
         digits: &[u8],
         e: Exponent,
@@ -2558,6 +2926,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn ldexp(self, n: Exponent, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.ldexp_body(n, p, rm)
+    }
+
+    /// Body of [`Self::ldexp`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn ldexp_body(self, n: Exponent, p: usize, rm: RoundingMode) -> Self {
         let inputs = self.inexact_accumulated();
         match self.inner {
             Flavor::Inf(s) => Self::inf_with_sign(s.is_positive()),
@@ -2577,6 +2954,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn ldexp_ref(&self, n: Exponent, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.ldexp_ref_body(n, p, rm)
+    }
+
+    /// Body of [`Self::ldexp_ref`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn ldexp_ref_body(&self, n: Exponent, p: usize, rm: RoundingMode) -> Self {
         let inputs = self.inexact_accumulated();
         match &self.inner {
             Flavor::Inf(s) => Self::inf_with_sign(s.is_positive()),
@@ -2633,13 +3019,31 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn scalb(self, n: Exponent, p: usize, rm: RoundingMode) -> Self {
-        self.ldexp(n, p, rm)
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.scalb_body(n, p, rm)
+    }
+
+    /// Body of [`Self::scalb`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn scalb_body(self, n: Exponent, p: usize, rm: RoundingMode) -> Self {
+        self.ldexp_body(n, p, rm)
     }
 
     /// `floor(log2(|self|))` as a float. Zero becomes `-Inf`; Inf/NaN unchanged in kind.
     ///
     /// Accuracy: correctly-rounded
     pub fn logb(&self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.logb_body(p, rm)
+    }
+
+    /// Body of [`Self::logb`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn logb_body(&self, p: usize, rm: RoundingMode) -> Self {
         let this = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             this.logb_word(q, r)
@@ -2699,9 +3103,17 @@ macro_rules! gen_wrapper_own {
 
 macro_rules! gen_wrapper_exact_rm {
     // rounded at exactly `p` bits through `round_exact`, with a per-operation flag
-    ($comment:literal, $fname:ident, $ret:ty, $pos_inf:block, $neg_inf:block, $p:ident, usize) => {
+    ($comment:literal, $fname:ident, $body:ident, $ret:ty, $pos_inf:block, $neg_inf:block, $p:ident, usize) => {
         #[doc=$comment]
         pub fn $fname(&self, $p: usize, rm: RoundingMode) -> $ret {
+            if !crate::defs::precision_in_range($p) {
+                return crate::defs::Refuse::refused();
+            }
+            self.$body($p, rm)
+        }
+        /// The body of the public operation of the same name: the same computation without the
+        /// public precision check, for internal callers at their working width.
+        pub(crate) fn $body(&self, $p: usize, rm: RoundingMode) -> $ret {
             match &self.inner {
                 Flavor::Value(v) => match Self::exact_operand(v) {
                     Ok((x, acc)) => Self::round_exact(acc, $p, rm, |q, r| {
@@ -2718,9 +3130,17 @@ macro_rules! gen_wrapper_exact_rm {
 
 macro_rules! gen_wrapper_arg_rm_cc {
     // rounded at exactly `p` bits through `round_exact`, with a per-operation flag
-    ($comment:literal, $fname:ident, $ret:ty, $pos_inf:block, $neg_inf:block, $p:ident, usize) => {
+    ($comment:literal, $fname:ident, $body:ident, $ret:ty, $pos_inf:block, $neg_inf:block, $p:ident, usize) => {
         #[doc=$comment]
         pub fn $fname(&self, $p: usize, rm: RoundingMode, cc: &mut Consts) -> $ret {
+            if !crate::defs::precision_in_range($p) {
+                return crate::defs::Refuse::refused();
+            }
+            self.$body($p, rm, cc)
+        }
+        /// The body of the public operation of the same name: the same computation without the
+        /// public precision check, for internal callers at their working width.
+        pub(crate) fn $body(&self, $p: usize, rm: RoundingMode, cc: &mut Consts) -> $ret {
             match &self.inner {
                 Flavor::Value(v) => match Self::exact_operand(v) {
                     Ok((x, acc)) => Self::round_exact(acc, $p, rm, |q, r| {
@@ -2737,12 +3157,17 @@ macro_rules! gen_wrapper_arg_rm_cc {
 
 macro_rules! gen_wrapper_word_rm_cc {
     // a reduction that is not a rounded function value: word precision, accumulated flag
-    ($comment:literal, $fname:ident, $ret:ty, $pos_inf:block, $neg_inf:block, $p:ident, $p_type:ty) => {
+    ($comment:literal, $fname:ident, $body:ident, $ret:ty, $pos_inf:block, $neg_inf:block, $p:ident, $p_type:ty) => {
         #[doc=$comment]
         pub fn $fname(&self, $p: $p_type, rm: RoundingMode, cc: &mut Consts) -> $ret {
-            if let Err(e) = ExactNumNumber::prec_assertion($p) {
-                return Self::nan(Some(e));
+            if !crate::defs::precision_in_range($p) {
+                return crate::defs::Refuse::refused();
             }
+            self.$body($p, rm, cc)
+        }
+        /// The body of the public operation of the same name: the same computation without the
+        /// public precision check, for internal callers at their working width.
+        pub(crate) fn $body(&self, $p: $p_type, rm: RoundingMode, cc: &mut Consts) -> $ret {
             match &self.inner {
                 Flavor::Value(v) => {
                     Self::result_to_ext(v.$fname($p, rm, cc), v.is_zero(), true)
@@ -2757,9 +3182,17 @@ macro_rules! gen_wrapper_word_rm_cc {
 macro_rules! gen_wrapper_ovf_rm_cc {
     // like gen_wrapper_arg_rm_cc, for functions whose only ExponentOverflow away from zero is a
     // finite result past the range: that overflow follows the rounding mode
-    ($comment:literal, $fname:ident, $ret:ty, $pos_inf:block, $neg_inf:block, $p:ident, usize) => {
+    ($comment:literal, $fname:ident, $body:ident, $ret:ty, $pos_inf:block, $neg_inf:block, $p:ident, usize) => {
         #[doc=$comment]
         pub fn $fname(&self, $p: usize, rm: RoundingMode, cc: &mut Consts) -> $ret {
+            if !crate::defs::precision_in_range($p) {
+                return crate::defs::Refuse::refused();
+            }
+            self.$body($p, rm, cc)
+        }
+        /// The body of the public operation of the same name: the same computation without the
+        /// public precision check, for internal callers at their working width.
+        pub(crate) fn $body(&self, $p: usize, rm: RoundingMode, cc: &mut Consts) -> $ret {
             match &self.inner {
                 Flavor::Value(v) => match Self::exact_operand(v) {
                     Ok((x, acc)) => Self::round_exact(acc, $p, rm, |q, r| {
@@ -2780,9 +3213,17 @@ macro_rules! gen_wrapper_ovf_rm_cc {
 }
 
 macro_rules! gen_wrapper_log {
-    ($comment:literal, $fname:ident, $ret:ty, $pos_inf:block, $neg_inf:block, $p:ident, usize) => {
+    ($comment:literal, $fname:ident, $body:ident, $ret:ty, $pos_inf:block, $neg_inf:block, $p:ident, usize) => {
         #[doc=$comment]
         pub fn $fname(&self, $p: usize, rm: RoundingMode, cc: &mut Consts) -> $ret {
+            if !crate::defs::precision_in_range($p) {
+                return crate::defs::Refuse::refused();
+            }
+            self.$body($p, rm, cc)
+        }
+        /// The body of the public operation of the same name: the same computation without the
+        /// public precision check, for internal callers at their working width.
+        pub(crate) fn $body(&self, $p: usize, rm: RoundingMode, cc: &mut Consts) -> $ret {
             match &self.inner {
                 Flavor::Value(v) => {
                     if v.is_zero() {
@@ -2857,6 +3298,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn copysign(&self, sign: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.copysign_body(sign, p, rm)
+    }
+
+    /// Body of [`Self::copysign`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn copysign_body(&self, sign: &Self, p: usize, rm: RoundingMode) -> Self {
         if self.is_nan() {
             return Self::nan(self.err());
         }
@@ -2887,6 +3337,15 @@ impl ExactNum {
     ///
     /// Accuracy: correctly-rounded
     pub fn next_after(&self, toward: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.next_after_body(toward, p, rm)
+    }
+
+    /// Body of [`Self::next_after`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn next_after_body(&self, toward: &Self, p: usize, rm: RoundingMode) -> Self {
         if self.is_nan() {
             return Self::nan(self.err());
         }
@@ -3003,7 +3462,16 @@ Accuracy: correctly-rounded",
     ///  - The NaN input's own carried error, when it has one.
     ///  - `MemoryAllocation`: an exact part or a rounding step could not allocate.
     pub fn modf(&self, p: usize, rm: RoundingMode) -> Result<(Self, Self), Error> {
-        if !(crate::defs::MIN_PRECISION..=crate::defs::MAX_PRECISION).contains(&p) {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.modf_body(p, rm)
+    }
+
+    /// Body of [`Self::modf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn modf_body(&self, p: usize, rm: RoundingMode) -> Result<(Self, Self), Error> {
+        if !(crate::defs::MIN_PRECISION..=crate::defs::MAX_INTERNAL_WORKING_WIDTH).contains(&p) {
             return Err(Error::InvalidArgument);
         }
         if self.is_nan() {
@@ -3013,7 +3481,7 @@ Accuracy: correctly-rounded",
             });
         }
         if self.is_inf() {
-            let mut frac = Self::new(p);
+            let mut frac = Self::new_body(p);
             if self.is_inf_neg() {
                 frac.set_sign(Sign::Neg);
             }
@@ -3033,8 +3501,8 @@ Accuracy: correctly-rounded",
                 None => Error::InvalidArgument,
             });
         }
-        int_part.set_precision(p, rm)?;
-        frac_part.set_precision(p, rm)?;
+        int_part.set_precision_body(p, rm)?;
+        frac_part.set_precision_body(p, rm)?;
         Ok((int_part, frac_part))
     }
 
@@ -3094,7 +3562,7 @@ Accuracy: correctly-rounded",
             return Ok(trunc);
         }
         let negative = self.is_negative();
-        let half = Self::pow2(-1, 128)?;
+        let half = Self::pow2_body(-1, 128)?;
         let cmp = match frac.abs().compare(&half) {
             Some(c) => c,
             None => return Err(Error::InvalidArgument),
@@ -3122,7 +3590,7 @@ Accuracy: correctly-rounded",
             .and_then(|w| w.checked_add(WORD_BIT_SIZE))
             .ok_or(Error::InvalidArgument)?;
         let one = if negative { Self::from_i8(-1, p_big) } else { Self::from_i8(1, p_big) };
-        let rounded = trunc.add(&one, p_big, RoundingMode::ToZero);
+        let rounded = trunc.add_body(&one, p_big, RoundingMode::ToZero);
         if rounded.is_nan() {
             return Err(match rounded.err() {
                 Some(e) => e,
@@ -3148,7 +3616,7 @@ Accuracy: correctly-rounded",
         }
         let negative = self.is_negative();
         let mut work = if negative {
-            ExactNum::mul_ref(self, &Self::from_i8(-1, 128), 128, RoundingMode::ToEven)
+            ExactNum::mul_ref_body(self, &Self::from_i8(-1, 128), 128, RoundingMode::ToEven)
         } else {
             match self.value_parts() {
                 Some((words, _, sign, e, _)) => Self::from_words(words, sign, e),
@@ -3180,7 +3648,7 @@ Accuracy: correctly-rounded",
                     .checked_add(1u128.checked_shl(bit).ok_or(Error::InvalidArgument)?)
                     .ok_or(Error::InvalidArgument)?;
             }
-            let quot = work.div(&two, 128, RoundingMode::ToEven).int();
+            let quot = work.div_body(&two, 128, RoundingMode::ToEven).int();
             if quot.is_nan() {
                 return Err(match quot.err() {
                     Some(e) => e,
@@ -3343,6 +3811,15 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn sqrt(&self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.sqrt_body(p, rm)
+    }
+
+    /// Body of [`Self::sqrt`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn sqrt_body(&self, p: usize, rm: RoundingMode) -> Self {
         match &self.inner {
             Flavor::Value(v) => match Self::exact_operand(v) {
                 Ok((x, acc)) => Self::round_exact(acc, p, rm, |q, r| {
@@ -3365,6 +3842,7 @@ Accuracy: correctly-rounded",
         Precision is rounded upwards to the word size. The function returns NaN if the precision `p` is incorrect.
 Accuracy: correctly-rounded",
         cbrt,
+        cbrt_body,
         Self,
         { INF_POS },
         { INF_NEG },
@@ -3375,6 +3853,15 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn nth_root(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.nth_root_body(n, p, rm)
+    }
+
+    /// Body of [`Self::nth_root`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn nth_root_body(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
         let x = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             x.nth_root_word(n, q, r)
@@ -3410,6 +3897,7 @@ Accuracy: correctly-rounded",
         Precision is rounded upwards to the word size. The function returns NaN if the precision `p` is incorrect.
 Accuracy: correctly-rounded",
         ln,
+        ln_body,
         Self,
         { INF_POS },
         { NAN },
@@ -3422,6 +3910,7 @@ Accuracy: correctly-rounded",
         Precision is rounded upwards to the word size. The function returns NaN if the precision `p` is incorrect.
 Accuracy: correctly-rounded",
         log2,
+        log2_body,
         Self,
         { INF_POS },
         { NAN },
@@ -3434,6 +3923,7 @@ Accuracy: correctly-rounded",
         Precision is rounded upwards to the word size. The function returns NaN if the precision `p` is incorrect.
 Accuracy: correctly-rounded",
         log10,
+        log10_body,
         Self,
         { INF_POS },
         { NAN },
@@ -3446,9 +3936,10 @@ Accuracy: correctly-rounded",
         Precision is rounded upwards to the word size. The function returns NaN if the precision `p` is incorrect.
 Accuracy: correctly-rounded",
         exp,
+        exp_body,
         Self,
         { INF_POS },
-        { Self::new(p) },
+        { Self::new_body(p) },
         p,
         usize
     );
@@ -3458,9 +3949,10 @@ Accuracy: correctly-rounded",
         Precision is rounded upwards to the word size. The function returns NaN if the precision `p` is incorrect.
 Accuracy: correctly-rounded",
         exp2,
+        exp2_body,
         Self,
         { INF_POS },
-        { Self::new(p) },
+        { Self::new_body(p) },
         p,
         usize
     );
@@ -3470,9 +3962,10 @@ Accuracy: correctly-rounded",
         Precision is rounded upwards to the word size. The function returns NaN if the precision `p` is incorrect.
 Accuracy: correctly-rounded",
         exp10,
+        exp10_body,
         Self,
         { INF_POS },
-        { Self::new(p) },
+        { Self::new_body(p) },
         p,
         usize
     );
@@ -3482,6 +3975,7 @@ Accuracy: correctly-rounded",
         This function requires constants cache `cc` for computing the result.
 Accuracy: correctly-rounded",
         rem_pi,
+        rem_pi_body,
         Self,
         { NAN },
         { NAN },
@@ -3495,6 +3989,7 @@ Accuracy: correctly-rounded",
         Precision is rounded upwards to the word size. The function returns NaN if the precision `p` is incorrect.
 Accuracy: correctly-rounded",
         sin,
+        sin_body,
         Self,
         { NAN },
         { NAN },
@@ -3507,6 +4002,7 @@ Accuracy: correctly-rounded",
         Precision is rounded upwards to the word size. The function returns NaN if the precision `p` is incorrect.
 Accuracy: correctly-rounded",
         cos,
+        cos_body,
         Self,
         { NAN },
         { NAN },
@@ -3517,8 +4013,17 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn sin_cos(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> (Self, Self) {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.sin_cos_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::sin_cos`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn sin_cos_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> (Self, Self) {
         // Each result goes through its own exact-p-bit rounding and per-operation flag.
-        (self.sin(p, rm, cc), self.cos(p, rm, cc))
+        (self.sin_body(p, rm, cc), self.cos_body(p, rm, cc))
     }
     gen_wrapper_arg_rm_cc!(
         "Computes the tangent of a number with precision `p`. The result is rounded using the rounding mode `rm`.
@@ -3526,6 +4031,7 @@ Accuracy: correctly-rounded",
         Precision is rounded upwards to the word size. The function returns NaN if the precision `p` is incorrect.
 Accuracy: correctly-rounded",
         tan,
+        tan_body,
         Self,
         { NAN },
         { NAN },
@@ -3538,6 +4044,7 @@ Accuracy: correctly-rounded",
         Precision is rounded upwards to the word size. The function returns NaN if the precision `p` is incorrect.
 Accuracy: correctly-rounded", 
         asin,
+        asin_body,
         Self,
         {NAN},
         {NAN},
@@ -3550,6 +4057,7 @@ Accuracy: correctly-rounded",
         Precision is rounded upwards to the word size. The function returns NaN if the precision `p` is incorrect.
 Accuracy: correctly-rounded",
         acos,
+        acos_body,
         Self,
         { NAN },
         { NAN },
@@ -3563,6 +4071,7 @@ Accuracy: correctly-rounded",
         Precision is rounded upwards to the word size. The function returns NaN if the precision `p` is incorrect.
 Accuracy: correctly-rounded",
         sinh,
+        sinh_body,
         Self,
         { INF_POS },
         { INF_NEG },
@@ -3575,6 +4084,7 @@ Accuracy: correctly-rounded",
         Precision is rounded upwards to the word size. The function returns NaN if the precision `p` is incorrect.
 Accuracy: correctly-rounded",
         cosh,
+        cosh_body,
         Self,
         { INF_POS },
         { INF_POS },
@@ -3585,9 +4095,23 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn sinh_cosh(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> (Self, Self) {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.sinh_cosh_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::sinh_cosh`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn sinh_cosh_body(
+        &self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> (Self, Self) {
         // Each result goes through its own exact-p-bit rounding, per-operation flag and
         // mode-aware overflow.
-        (self.sinh(p, rm, cc), self.cosh(p, rm, cc))
+        (self.sinh_body(p, rm, cc), self.cosh_body(p, rm, cc))
     }
     gen_wrapper_arg_rm_cc!(
         "Error function `erf(self)` with precision `p`.
@@ -3600,6 +4124,7 @@ Accuracy: correctly-rounded",
 - MPFR oracle: yes, `|x| ≲ 4` under `mpfr-tests`. Complex `erf` on the real axis uses the same oracle; GNU MPC has no `mpc_erf`.
 Accuracy: correctly-rounded",
         erf,
+        erf_body,
         Self,
         { ExactNum::from_u8(1, p) },
         { ExactNum::from_i8(-1, p) },
@@ -3616,8 +4141,9 @@ Accuracy: correctly-rounded",
 - MPFR oracle: yes, `|x| ≲ 4` under `mpfr-tests`.
 Accuracy: correctly-rounded",
         erfc,
+        erfc_body,
         Self,
-        { Self::new(p) },
+        { Self::new_body(p) },
         { ExactNum::from_u8(2, p) },
         p,
         usize
@@ -3632,6 +4158,7 @@ Accuracy: correctly-rounded",
 - MPFR oracle: yes, under `mpfr-tests`.
 Accuracy: correctly-rounded",
         gamma,
+        gamma_body,
         Self,
         { INF_POS },
         { NAN },
@@ -3648,6 +4175,7 @@ Accuracy: correctly-rounded",
 - MPFR oracle: yes, under `mpfr-tests`.
 Accuracy: correctly-rounded",
         ln_gamma,
+        ln_gamma_body,
         Self,
         { INF_POS },
         { NAN },
@@ -3664,6 +4192,7 @@ Accuracy: correctly-rounded",
 - MPFR oracle: yes, `z > 0` under `mpfr-tests`.
 Accuracy: correctly-rounded",
         digamma,
+        digamma_body,
         Self,
         { INF_POS },
         { NAN },
@@ -3680,6 +4209,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn gammainc(&self, x: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.gammainc_body(x, p, rm, cc)
+    }
+
+    /// Body of [`Self::gammainc`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn gammainc_body(
+        &self,
+        x: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let x_c = x.exact_copy_ext();
         Self::round_exact(
@@ -3719,6 +4263,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn gammainc_upper(&self, x: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.gammainc_upper_body(x, p, rm, cc)
+    }
+
+    /// Body of [`Self::gammainc_upper`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn gammainc_upper_body(
+        &self,
+        x: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let x_c = x.exact_copy_ext();
         Self::round_exact(
@@ -3755,7 +4314,7 @@ Accuracy: correctly-rounded",
             }
             (Flavor::Value(_), Flavor::Inf(sx)) => {
                 if sx.is_positive() {
-                    Self::new(p)
+                    Self::new_body(p)
                 } else {
                     NAN
                 }
@@ -3774,9 +4333,10 @@ Accuracy: correctly-rounded",
 - MPFR oracle: yes, `mpfr_eint` under `mpfr-tests`.
 Accuracy: correctly-rounded",
         ei,
+        ei_body,
         Self,
         { INF_POS },
-        { Self::new(p) },
+        { Self::new_body(p) },
         p,
         usize
     );
@@ -3790,6 +4350,15 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn si(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.si_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::si`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn si_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             this.si_word(q, r, cc)
@@ -3814,8 +4383,9 @@ Accuracy: correctly-rounded",
 - MPFR oracle: no (identity / series golds; GNU MPFR has no `Si`/`Ci`).
 Accuracy: correctly-rounded",
         ci,
+        ci_body,
         Self,
-        { Self::new(p) },
+        { Self::new_body(p) },
         { NAN },
         p,
         usize
@@ -3830,6 +4400,7 @@ Accuracy: correctly-rounded",
 - MPFR oracle: no (`li(e)=Ei(1)` identity).
 Accuracy: correctly-rounded",
         li,
+        li_body,
         Self,
         { INF_POS },
         { NAN },
@@ -3846,6 +4417,15 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn fresnel_s(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.fresnel_s_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::fresnel_s`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn fresnel_s_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             this.fresnel_s_word(q, r, cc)
@@ -3867,6 +4447,15 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn fresnel_c(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.fresnel_c_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::fresnel_c`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn fresnel_c_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             this.fresnel_c_word(q, r, cc)
@@ -3904,6 +4493,15 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn ai(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.ai_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::ai`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn ai_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             this.ai_word(q, r, cc)
@@ -3916,7 +4514,7 @@ Accuracy: correctly-rounded",
             Flavor::Value(v) => Self::result_to_ext(v.ai(p, rm, cc), v.is_zero(), true),
             Flavor::Inf(s) => {
                 if s.is_positive() {
-                    Self::new(p)
+                    Self::new_body(p)
                 } else {
                     NAN
                 }
@@ -3935,6 +4533,15 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn bi(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.bi_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::bi`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn bi_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             this.bi_word(q, r, cc)
@@ -3966,6 +4573,15 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn ai_prime(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.ai_prime_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::ai_prime`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn ai_prime_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             this.ai_prime_word(q, r, cc)
@@ -3978,7 +4594,7 @@ Accuracy: correctly-rounded",
             Flavor::Value(v) => Self::result_to_ext(v.ai_prime(p, rm, cc), v.is_zero(), true),
             Flavor::Inf(s) => {
                 if s.is_positive() {
-                    Self::new(p)
+                    Self::new_body(p)
                 } else {
                     NAN
                 }
@@ -3997,6 +4613,15 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn bi_prime(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.bi_prime_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::bi_prime`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn bi_prime_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             this.bi_prime_word(q, r, cc)
@@ -4033,6 +4658,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn bessel_j(&self, n: usize, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.bessel_j_body(n, p, rm, cc)
+    }
+
+    /// Body of [`Self::bessel_j`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn bessel_j_body(
+        &self,
+        n: usize,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             this.bessel_j_word(n, q, r, cc)
@@ -4085,6 +4725,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn bessel_j_nu(&self, nu: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.bessel_j_nu_body(nu, p, rm, cc)
+    }
+
+    /// Body of [`Self::bessel_j_nu`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn bessel_j_nu_body(
+        &self,
+        nu: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let nu_c = nu.exact_copy_ext();
         Self::round_exact(
@@ -4111,6 +4766,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn bessel_y(&self, nu: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.bessel_y_body(nu, p, rm, cc)
+    }
+
+    /// Body of [`Self::bessel_y`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn bessel_y_body(
+        &self,
+        nu: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let nu_c = nu.exact_copy_ext();
         Self::round_exact(
@@ -4139,6 +4809,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn bessel_i(&self, nu: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.bessel_i_body(nu, p, rm, cc)
+    }
+
+    /// Body of [`Self::bessel_i`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn bessel_i_body(
+        &self,
+        nu: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let nu_c = nu.exact_copy_ext();
         Self::round_exact(
@@ -4165,6 +4850,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn bessel_k(&self, nu: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.bessel_k_body(nu, p, rm, cc)
+    }
+
+    /// Body of [`Self::bessel_k`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn bessel_k_body(
+        &self,
+        nu: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let nu_c = nu.exact_copy_ext();
         Self::round_exact(
@@ -4189,6 +4889,7 @@ Accuracy: correctly-rounded",
 - MPFR oracle: no (identity golds; GNU MPFR has no Carlson `K`).
 Accuracy: correctly-rounded",
         elliptic_k,
+        elliptic_k_body,
         Self,
         { NAN },
         { NAN },
@@ -4205,6 +4906,7 @@ Accuracy: correctly-rounded",
 - MPFR oracle: no.
 Accuracy: correctly-rounded",
         elliptic_e_complete,
+        elliptic_e_complete_body,
         Self,
         { NAN },
         { NAN },
@@ -4232,6 +4934,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn elliptic_f(&self, m: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.elliptic_f_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::elliptic_f`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn elliptic_f_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let m_c = m.exact_copy_ext();
         Self::round_exact(
@@ -4274,6 +4991,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn elliptic_e(&self, m: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.elliptic_e_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::elliptic_e`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn elliptic_e_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let m_c = m.exact_copy_ext();
         Self::round_exact(
@@ -4304,6 +5036,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn elliptic_pi_complete(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.elliptic_pi_complete_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::elliptic_pi_complete`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn elliptic_pi_complete_body(
         &self,
         m: &Self,
         p: usize,
@@ -4353,6 +5100,22 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn elliptic_pi(
+        &self,
+        x: &Self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.elliptic_pi_body(x, m, p, rm, cc)
+    }
+
+    /// Body of [`Self::elliptic_pi`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn elliptic_pi_body(
         &self,
         x: &Self,
         m: &Self,
@@ -4416,6 +5179,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn elliptic_f_phi(&self, m: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.elliptic_f_phi_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::elliptic_f_phi`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn elliptic_f_phi_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let m_c = m.exact_copy_ext();
         Self::round_exact(
@@ -4479,6 +5257,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn elliptic_e_phi(&self, m: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.elliptic_e_phi_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::elliptic_e_phi`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn elliptic_e_phi_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let m_c = m.exact_copy_ext();
         Self::round_exact(
@@ -4530,6 +5323,22 @@ Accuracy: correctly-rounded",
         rm: RoundingMode,
         cc: &mut Consts,
     ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.elliptic_pi_phi_body(phi, m, p, rm, cc)
+    }
+
+    /// Body of [`Self::elliptic_pi_phi`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn elliptic_pi_phi_body(
+        &self,
+        phi: &Self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let phi_c = phi.exact_copy_ext();
         let m_c = m.exact_copy_ext();
@@ -4570,6 +5379,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn jacobi_am(&self, m: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_am_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_am`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_am_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let m_c = m.exact_copy_ext();
         Self::round_exact(
@@ -4601,6 +5425,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn jacobi_sn(&self, m: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_sn_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_sn`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_sn_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let m_c = m.exact_copy_ext();
         Self::round_exact(
@@ -4631,6 +5470,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn jacobi_cn(&self, m: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_cn_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_cn`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_cn_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let m_c = m.exact_copy_ext();
         Self::round_exact(
@@ -4661,6 +5515,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn jacobi_dn(&self, m: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_dn_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_dn`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_dn_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let m_c = m.exact_copy_ext();
         Self::round_exact(
@@ -4691,6 +5560,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn jacobi_cd(&self, m: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_cd_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_cd`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_cd_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let m_c = m.exact_copy_ext();
         Self::round_exact(
@@ -4721,6 +5605,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn jacobi_ns(&self, m: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_ns_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_ns`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_ns_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let m_c = m.exact_copy_ext();
         Self::round_exact(
@@ -4751,6 +5650,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn jacobi_nc(&self, m: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_nc_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_nc`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_nc_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let m_c = m.exact_copy_ext();
         Self::round_exact(
@@ -4781,6 +5695,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn jacobi_nd(&self, m: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_nd_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_nd`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_nd_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let m_c = m.exact_copy_ext();
         Self::round_exact(
@@ -4811,6 +5740,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn jacobi_sc(&self, m: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_sc_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_sc`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_sc_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let m_c = m.exact_copy_ext();
         Self::round_exact(
@@ -4841,6 +5785,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn jacobi_sd(&self, m: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_sd_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_sd`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_sd_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let m_c = m.exact_copy_ext();
         Self::round_exact(
@@ -4871,6 +5830,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn jacobi_cs(&self, m: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_cs_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_cs`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_cs_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let m_c = m.exact_copy_ext();
         Self::round_exact(
@@ -4901,6 +5875,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn jacobi_ds(&self, m: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_ds_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_ds`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_ds_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let m_c = m.exact_copy_ext();
         Self::round_exact(
@@ -4931,6 +5920,21 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn jacobi_dc(&self, m: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_dc_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_dc`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_dc_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let m_c = m.exact_copy_ext();
         Self::round_exact(
@@ -4961,6 +5965,15 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: working-precision, 32 bits
     pub fn legendre_p(&self, n: u32, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.legendre_p_body(n, p, rm)
+    }
+
+    /// Body of [`Self::legendre_p`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn legendre_p_body(&self, n: u32, p: usize, rm: RoundingMode) -> Self {
         let this = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             this.legendre_p_word(n, q, r)
@@ -4985,6 +5998,15 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: working-precision, 32 bits
     pub fn assoc_legendre_p(&self, n: u32, m: i32, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.assoc_legendre_p_body(n, m, p, rm)
+    }
+
+    /// Body of [`Self::assoc_legendre_p`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn assoc_legendre_p_body(&self, n: u32, m: i32, p: usize, rm: RoundingMode) -> Self {
         let this = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             this.assoc_legendre_p_word(n, m, q, r)
@@ -5014,6 +6036,23 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn hypergeom_2f1(
+        &self,
+        b: &Self,
+        c: &Self,
+        z: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.hypergeom_2f1_body(b, c, z, p, rm, cc)
+    }
+
+    /// Body of [`Self::hypergeom_2f1`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn hypergeom_2f1_body(
         &self,
         b: &Self,
         c: &Self,
@@ -5068,6 +6107,22 @@ Accuracy: correctly-rounded",
     ///
     /// Accuracy: correctly-rounded
     pub fn betainc(&self, b: &Self, x: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.betainc_body(b, x, p, rm, cc)
+    }
+
+    /// Body of [`Self::betainc`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn betainc_body(
+        &self,
+        b: &Self,
+        x: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let b_c = b.exact_copy_ext();
         let x_c = x.exact_copy_ext();
@@ -5104,6 +6159,7 @@ Accuracy: correctly-rounded",
         Precision is rounded upwards to the word size. The function returns NaN if the precision `p` is incorrect.
 Accuracy: correctly-rounded",
         asinh,
+        asinh_body,
         Self,
         { INF_POS },
         { INF_NEG },
@@ -5116,6 +6172,7 @@ Accuracy: correctly-rounded",
         Precision is rounded upwards to the word size. The function returns NaN if the precision `p` is incorrect.
 Accuracy: correctly-rounded",
         acosh,
+        acosh_body,
         Self,
         { INF_POS },
         { NAN },
@@ -5128,6 +6185,7 @@ Accuracy: correctly-rounded",
         Precision is rounded upwards to the word size. The function returns NaN if the precision `p` is incorrect.
 Accuracy: correctly-rounded",
         atanh,
+        atanh_body,
         Self,
         { NAN },
         { NAN },
@@ -5243,7 +6301,7 @@ impl<'a> PartialOrd<&'a ExactNum> for ExactNum {
 
 impl Default for ExactNum {
     fn default() -> ExactNum {
-        ExactNum::new(DEFAULT_P)
+        ExactNum::new_body(DEFAULT_P)
     }
 }
 
@@ -5257,7 +6315,7 @@ impl FromStr for ExactNum {
     /// The implementation is not available in no_std environment.
     fn from_str(src: &str) -> Result<ExactNum, Self::Err> {
         let bf = crate::common::consts::with_tenpowers(|cc| {
-            Ok(ExactNum::parse(
+            Ok(ExactNum::parse_body(
                 src,
                 Radix::Dec,
                 usize::MAX,
@@ -5354,7 +6412,7 @@ impl core::ops::Add<&ExactNum> for ExactNum {
     type Output = ExactNum;
 
     fn add(self, rhs: &ExactNum) -> ExactNum {
-        ExactNum::add(self, rhs, DEFAULT_P, RoundingMode::ToEven)
+        ExactNum::add_body(self, rhs, DEFAULT_P, RoundingMode::ToEven)
     }
 }
 
@@ -5362,7 +6420,7 @@ impl core::ops::Add<ExactNum> for ExactNum {
     type Output = ExactNum;
 
     fn add(self, rhs: ExactNum) -> ExactNum {
-        ExactNum::add(self, &rhs, DEFAULT_P, RoundingMode::ToEven)
+        ExactNum::add_body(self, &rhs, DEFAULT_P, RoundingMode::ToEven)
     }
 }
 
@@ -5374,7 +6432,7 @@ impl core::ops::Add<ExactNum> for &ExactNum {
         if self.is_nan() && rhs.is_nan() {
             return ExactNum::nan(self.err());
         }
-        ExactNum::add(rhs, self, DEFAULT_P, RoundingMode::ToEven)
+        ExactNum::add_body(rhs, self, DEFAULT_P, RoundingMode::ToEven)
     }
 }
 
@@ -5382,7 +6440,7 @@ impl core::ops::Sub<&ExactNum> for ExactNum {
     type Output = ExactNum;
 
     fn sub(self, rhs: &ExactNum) -> ExactNum {
-        ExactNum::sub(self, rhs, DEFAULT_P, RoundingMode::ToEven)
+        ExactNum::sub_body(self, rhs, DEFAULT_P, RoundingMode::ToEven)
     }
 }
 
@@ -5390,7 +6448,7 @@ impl core::ops::Sub<ExactNum> for ExactNum {
     type Output = ExactNum;
 
     fn sub(self, rhs: ExactNum) -> ExactNum {
-        ExactNum::sub(self, &rhs, DEFAULT_P, RoundingMode::ToEven)
+        ExactNum::sub_body(self, &rhs, DEFAULT_P, RoundingMode::ToEven)
     }
 }
 
@@ -5402,7 +6460,7 @@ impl core::ops::Sub<ExactNum> for &ExactNum {
         if self.is_nan() && rhs.is_nan() {
             return ExactNum::nan(self.err());
         }
-        ExactNum::add(-rhs, self, DEFAULT_P, RoundingMode::ToEven)
+        ExactNum::add_body(-rhs, self, DEFAULT_P, RoundingMode::ToEven)
     }
 }
 
@@ -5413,7 +6471,7 @@ impl core::ops::Mul<&ExactNum> for ExactNum {
     type Output = ExactNum;
 
     fn mul(self, rhs: &ExactNum) -> ExactNum {
-        ExactNum::mul(self, rhs, DEFAULT_P, RoundingMode::ToEven)
+        ExactNum::mul_body(self, rhs, DEFAULT_P, RoundingMode::ToEven)
     }
 }
 
@@ -5421,7 +6479,7 @@ impl core::ops::Mul<ExactNum> for ExactNum {
     type Output = ExactNum;
 
     fn mul(self, rhs: ExactNum) -> ExactNum {
-        ExactNum::mul(self, &rhs, DEFAULT_P, RoundingMode::ToEven)
+        ExactNum::mul_body(self, &rhs, DEFAULT_P, RoundingMode::ToEven)
     }
 }
 
@@ -5433,7 +6491,7 @@ impl core::ops::Mul<ExactNum> for &ExactNum {
         if self.is_nan() && rhs.is_nan() {
             return ExactNum::nan(self.err());
         }
-        ExactNum::mul(rhs, self, DEFAULT_P, RoundingMode::ToEven)
+        ExactNum::mul_body(rhs, self, DEFAULT_P, RoundingMode::ToEven)
     }
 }
 
@@ -5441,7 +6499,7 @@ impl core::ops::Div<&ExactNum> for ExactNum {
     type Output = ExactNum;
 
     fn div(self, rhs: &ExactNum) -> ExactNum {
-        ExactNum::div(self, rhs, DEFAULT_P, RoundingMode::ToEven)
+        ExactNum::div_body(self, rhs, DEFAULT_P, RoundingMode::ToEven)
     }
 }
 
@@ -5449,7 +6507,7 @@ impl core::ops::Div<ExactNum> for ExactNum {
     type Output = ExactNum;
 
     fn div(self, rhs: ExactNum) -> ExactNum {
-        ExactNum::div(self, &rhs, DEFAULT_P, RoundingMode::ToEven)
+        ExactNum::div_body(self, &rhs, DEFAULT_P, RoundingMode::ToEven)
     }
 }
 
@@ -5457,7 +6515,7 @@ impl core::ops::Div<ExactNum> for &ExactNum {
     type Output = ExactNum;
 
     fn div(self, rhs: ExactNum) -> ExactNum {
-        ExactNum::div_ref(self, &rhs, DEFAULT_P, RoundingMode::ToEven)
+        ExactNum::div_ref_body(self, &rhs, DEFAULT_P, RoundingMode::ToEven)
     }
 }
 
@@ -5473,7 +6531,7 @@ where
 {
     fn from_ext(v: T, p: usize, rm: RoundingMode, _cc: &mut Consts) -> Self {
         let mut ret = ExactNum::from(v);
-        if let Err(err) = ret.set_precision(p, rm) {
+        if let Err(err) = ret.set_precision_body(p, rm) {
             ExactNum::nan(Some(err))
         } else {
             ret
@@ -5483,7 +6541,7 @@ where
 
 impl FromExt<&str> for ExactNum {
     fn from_ext(v: &str, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        ExactNum::parse(v, crate::Radix::Dec, p, rm, cc)
+        ExactNum::parse_body(v, crate::Radix::Dec, p, rm, cc)
     }
 }
 
@@ -10149,23 +11207,7 @@ mod unary_kernel_tests {
             vs.extend(rounding_edges()?);
             for v in vs {
                 let ps = [
-                    0,
-                    1,
-                    3,
-                    31,
-                    63,
-                    64,
-                    65,
-                    100,
-                    127,
-                    128,
-                    129,
-                    191,
-                    192,
-                    200,
-                    256,
-                    320,
-                    1000,
+                    0, 1, 3, 31, 63, 64, 65, 100, 127, 128, 129, 191, 192, 200, 256, 320, 1000,
                     4096,
                 ];
                 for p in ps {

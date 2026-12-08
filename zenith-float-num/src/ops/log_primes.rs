@@ -1542,7 +1542,7 @@ pub(crate) fn atan_frac_bsplit(
     prec: usize,
 ) -> ExactNum {
     if p.is_zero() {
-        return ExactNum::new(prec);
+        return ExactNum::new_body(prec);
     }
     if q.is_zero() || cmp_abs(p, q) != Ordering::Less {
         return ExactNum::nan(Some(Error::InvalidArgument));
@@ -1564,8 +1564,8 @@ pub(crate) fn atan_frac_bsplit(
     }
     let wp = prec.saturating_add(16);
     p_out
-        .to_exact_num(wp, NR)
-        .div(&q_out.to_exact_num(wp, NR), prec, NR)
+        .to_exact_num_body(wp, NR)
+        .div_body(&q_out.to_exact_num_body(wp, NR), prec, NR)
 }
 
 fn machin_for(n: usize) -> (&'static [&'static str], u64, &'static [i64], usize) {
@@ -1626,8 +1626,8 @@ fn add_prime_factors(
             exp += 1;
         }
         if exp > 0 {
-            let term = ExactNum::mul_ref(&lns[i], &ExactNum::from_u32(exp, wp), wp, NR);
-            *acc = ExactNum::add_ref(acc, &term, wp, NR);
+            let term = ExactNum::mul_ref_body(&lns[i], &ExactNum::from_u32(exp, wp), wp, NR);
+            *acc = ExactNum::add_ref_body(acc, &term, wp, NR);
         }
         if m == 1 {
             return;
@@ -1655,25 +1655,26 @@ pub(crate) fn ln_primes_vec_bsplit(n: usize, prec: usize, cc: &mut Consts) -> Ve
     let mut res = Vec::with_capacity(n);
     let den_f = ExactNum::from_u64(den, wp);
     for i in 0..n.min(ln) {
-        let mut acc = ExactNum::new(wp);
+        let mut acc = ExactNum::new_body(wp);
         let row = &coeffs[i * ln..(i + 1) * ln];
         for (j, &c) in row.iter().enumerate() {
             if c == 0 {
                 continue;
             }
-            let term = ExactNum::mul_ref(&y[j], &ExactNum::from_u64(c.unsigned_abs(), wp), wp, NR);
+            let term =
+                ExactNum::mul_ref_body(&y[j], &ExactNum::from_u64(c.unsigned_abs(), wp), wp, NR);
             let term = if c >= 0 { term } else { term.neg() };
-            acc = ExactNum::add_ref(&acc, &term, wp, NR);
+            acc = ExactNum::add_ref_body(&acc, &term, wp, NR);
         }
         if den != 1 {
-            acc = ExactNum::div_ref(&acc, &den_f, prec, NR);
+            acc = ExactNum::div_ref_body(&acc, &den_f, prec, NR);
         } else {
-            let _ = acc.set_precision(prec, RoundingMode::ToEven);
+            let _ = acc.set_precision_body(prec, RoundingMode::ToEven);
         }
         res.push(acc);
     }
 
-    let ln2 = cc.ln_2(wp, NR);
+    let ln2 = cc.ln_2_body(wp, NR);
     for i in ln..n {
         let prime = primes[i];
         // q = 2 p^2 - 1 may exceed u64 for huge p; use u128 then ExactInt.
@@ -1687,10 +1688,10 @@ pub(crate) fn ln_primes_vec_bsplit(n: usize, prec: usize, cc: &mut Consts) -> Ve
                 p.mul(&p).mul(&ExactInt::from_u64(2)).sub(&ExactInt::one())
             }
         };
-        let mut acc = atan_frac_bsplit(&one, &q, true, wp).ldexp(1, wp, NR);
+        let mut acc = atan_frac_bsplit(&one, &q, true, wp).ldexp_body(1, wp, NR);
         add_prime_factors(&mut acc, prime / 2, &primes, &res, i, wp);
         add_prime_factors(&mut acc, prime.div_ceil(2), &primes, &res, i, wp);
-        acc = ExactNum::add_ref(&acc.ldexp(-1, wp, NR), &ln2, prec, NR);
+        acc = ExactNum::add_ref_body(&acc.ldexp_body(-1, wp, NR), &ln2, prec, NR);
         res.push(acc);
     }
     res

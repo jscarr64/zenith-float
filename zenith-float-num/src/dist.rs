@@ -44,6 +44,22 @@ impl ExactNum {
         rm: RoundingMode,
         cc: &mut Consts,
     ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.normal_pdf_body(mu, sigma, p, rm, cc)
+    }
+
+    /// Body of [`Self::normal_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn normal_pdf_body(
+        &self,
+        mu: &Self,
+        sigma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let mu_c = mu.exact_copy_ext();
         let sigma_c = sigma.exact_copy_ext();
@@ -75,17 +91,21 @@ impl ExactNum {
         }
         let pw = work_p(p);
         let none = RoundingMode::None;
-        let z = ExactNum::sub_ref(self, mu, pw, none);
+        let z = ExactNum::sub_ref_body(self, mu, pw, none);
         let two = ExactNum::from_u8(2, pw);
-        let sig2 = sigma.sqr(pw, none);
+        let sig2 = sigma.sqr_body(pw, none);
         let expo = z
-            .sqr(pw, none)
-            .div(&ExactNum::from_u8(2, pw).mul(&sig2, pw, none), pw, none)
+            .sqr_body(pw, none)
+            .div_body(
+                &ExactNum::from_u8(2, pw).mul_body(&sig2, pw, none),
+                pw,
+                none,
+            )
             .neg();
-        let num = expo.exp(pw, none, cc);
-        let two_pi = two.mul(&cc.pi(pw, none), pw, none);
-        let den = two_pi.sqrt(pw, none).mul(sigma, pw, none);
-        num.div(&den, p, rm)
+        let num = expo.exp_body(pw, none, cc);
+        let two_pi = two.mul_body(&cc.pi_body(pw, none), pw, none);
+        let den = two_pi.sqrt_body(pw, none).mul_body(sigma, pw, none);
+        num.div_body(&den, p, rm)
     }
 
     /// Normal CDF \(\Phi(x;\mu,\sigma)=(1+\mathrm{erf}((x-\mu)/(\sigma\sqrt{2})))/2\).
@@ -98,6 +118,22 @@ impl ExactNum {
     /// - Bound: working precision `p + WORD_BIT_SIZE`.
     /// - MPFR oracle: no (composite of `erfc`).
     pub fn normal_cdf(
+        &self,
+        mu: &Self,
+        sigma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.normal_cdf_body(mu, sigma, p, rm, cc)
+    }
+
+    /// Body of [`Self::normal_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn normal_cdf_body(
         &self,
         mu: &Self,
         sigma: &Self,
@@ -134,14 +170,14 @@ impl ExactNum {
         let pw = work_p(p);
         let none = RoundingMode::None;
         let two = ExactNum::from_u8(2, pw);
-        let z = ExactNum::sub_ref(self, mu, pw, none).div(
-            &two.sqrt(pw, none).mul(sigma, pw, none),
+        let z = ExactNum::sub_ref_body(self, mu, pw, none).div_body(
+            &two.sqrt_body(pw, none).mul_body(sigma, pw, none),
             pw,
             none,
         );
         // Φ = erfc(−z)/2 keeps full relative accuracy in the lower tail, where 1 + erf(z)
         // would cancel.
-        z.neg().erfc(pw, none, cc).div(&two, p, rm)
+        z.neg().erfc_body(pw, none, cc).div_body(&two, p, rm)
     }
 
     /// Gamma density on the scale parameterization
@@ -162,6 +198,22 @@ impl ExactNum {
         rm: RoundingMode,
         cc: &mut Consts,
     ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.gamma_pdf_body(alpha, beta, p, rm, cc)
+    }
+
+    /// Body of [`Self::gamma_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn gamma_pdf_body(
+        &self,
+        alpha: &Self,
+        beta: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         if self.is_nan() || alpha.is_nan() || beta.is_nan() {
             return NAN;
         }
@@ -170,15 +222,15 @@ impl ExactNum {
         }
         let pw = work_p(p);
         let none = RoundingMode::None;
-        let am1 = ExactNum::from_u8(1, pw).neg().add(alpha, pw, none);
-        let xb = ExactNum::div_ref(self, beta, pw, none);
-        let num = self
-            .pow(&am1, pw, none, cc)
-            .mul(&xb.neg().exp(pw, none, cc), pw, none);
-        let den = beta
-            .pow(alpha, pw, none, cc)
-            .mul(&alpha.gamma(pw, none, cc), pw, none);
-        num.div(&den, p, rm)
+        let am1 = ExactNum::from_u8(1, pw).neg().add_body(alpha, pw, none);
+        let xb = ExactNum::div_ref_body(self, beta, pw, none);
+        let num =
+            self.pow_body(&am1, pw, none, cc)
+                .mul_body(&xb.neg().exp_body(pw, none, cc), pw, none);
+        let den =
+            beta.pow_body(alpha, pw, none, cc)
+                .mul_body(&alpha.gamma_body(pw, none, cc), pw, none);
+        num.div_body(&den, p, rm)
     }
 
     /// Beta density \(x^{\alpha-1}(1-x)^{\beta-1}/B(\alpha,\beta)\) with
@@ -199,6 +251,22 @@ impl ExactNum {
         rm: RoundingMode,
         cc: &mut Consts,
     ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.beta_pdf_body(alpha, beta, p, rm, cc)
+    }
+
+    /// Body of [`Self::beta_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn beta_pdf_body(
+        &self,
+        alpha: &Self,
+        beta: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         if self.is_nan() || alpha.is_nan() || beta.is_nan() {
             return NAN;
         }
@@ -212,22 +280,22 @@ impl ExactNum {
         let pw = work_p(p);
         let none = RoundingMode::None;
         let one = ExactNum::from_u8(1, pw);
-        let am1 = ExactNum::from_u8(1, pw).neg().add(alpha, pw, none);
-        let bm1 = ExactNum::from_u8(1, pw).neg().add(beta, pw, none);
-        let num = self.pow(&am1, pw, none, cc).mul(
-            &one.sub(self, pw, none).pow(&bm1, pw, none, cc),
+        let am1 = ExactNum::from_u8(1, pw).neg().add_body(alpha, pw, none);
+        let bm1 = ExactNum::from_u8(1, pw).neg().add_body(beta, pw, none);
+        let num = self.pow_body(&am1, pw, none, cc).mul_body(
+            &one.sub_body(self, pw, none).pow_body(&bm1, pw, none, cc),
             pw,
             none,
         );
         let bfn = alpha
-            .gamma(pw, none, cc)
-            .mul(&beta.gamma(pw, none, cc), pw, none)
-            .div(
-                &ExactNum::add_ref(alpha, beta, pw, none).gamma(pw, none, cc),
+            .gamma_body(pw, none, cc)
+            .mul_body(&beta.gamma_body(pw, none, cc), pw, none)
+            .div_body(
+                &ExactNum::add_ref_body(alpha, beta, pw, none).gamma_body(pw, none, cc),
                 pw,
                 none,
             );
-        num.div(&bfn, p, rm)
+        num.div_body(&bfn, p, rm)
     }
 
     /// Poisson PMF \(\lambda^k e^{-\lambda}/k!\) for a non-negative integer `self` \(= k\).
@@ -238,6 +306,21 @@ impl ExactNum {
     /// - Bound: working precision `p + WORD_BIT_SIZE`.
     /// - MPFR oracle: no.
     pub fn poisson_pmf(&self, lambda: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.poisson_pmf_body(lambda, p, rm, cc)
+    }
+
+    /// Body of [`Self::poisson_pmf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn poisson_pmf_body(
+        &self,
+        lambda: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         if self.is_nan() || lambda.is_nan() {
             return NAN;
         }
@@ -247,12 +330,12 @@ impl ExactNum {
         let pw = work_p(p);
         let none = RoundingMode::None;
         let kf = ExactNum::from_u8(1, pw)
-            .add(self, pw, none)
-            .gamma(pw, none, cc);
+            .add_body(self, pw, none)
+            .gamma_body(pw, none, cc);
         lambda
-            .pow(self, pw, none, cc)
-            .mul(&lambda.neg_via_mul().exp(pw, none, cc), pw, none)
-            .div(&kf, p, rm)
+            .pow_body(self, pw, none, cc)
+            .mul_body(&lambda.neg_via_mul().exp_body(pw, none, cc), pw, none)
+            .div_body(&kf, p, rm)
     }
 
     /// Binomial PMF \(\binom{n}{k} \mathrm{prob}^k (1-\mathrm{prob})^{n-k}\).
@@ -265,6 +348,22 @@ impl ExactNum {
     /// - Bound: working precision `p + WORD_BIT_SIZE`.
     /// - MPFR oracle: no.
     pub fn binomial_pmf(
+        &self,
+        n: &Self,
+        prob: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.binomial_pmf_body(n, prob, p, rm, cc)
+    }
+
+    /// Body of [`Self::binomial_pmf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn binomial_pmf_body(
         &self,
         n: &Self,
         prob: &Self,
@@ -286,10 +385,10 @@ impl ExactNum {
         let pw = work_p(p);
         let none = RoundingMode::None;
         let c = binom_mul(n, self, pw);
-        let q = ExactNum::from_u8(1, pw).sub(prob, pw, none);
-        let nmk = ExactNum::sub_ref(n, self, pw, none);
-        c.mul(&prob.pow(self, pw, none, cc), pw, none)
-            .mul(&q.pow(&nmk, pw, none, cc), pw, none)
+        let q = ExactNum::from_u8(1, pw).sub_body(prob, pw, none);
+        let nmk = ExactNum::sub_ref_body(n, self, pw, none);
+        c.mul_body(&prob.pow_body(self, pw, none, cc), pw, none)
+            .mul_body(&q.pow_body(&nmk, pw, none, cc), pw, none)
             .set_prec_val(p, rm)
     }
 
@@ -303,6 +402,21 @@ impl ExactNum {
     /// - Bound: working precision `p + WORD_BIT_SIZE`.
     /// - MPFR oracle: no.
     pub fn chi_squared_cdf(&self, k: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.chi_squared_cdf_body(k, p, rm, cc)
+    }
+
+    /// Body of [`Self::chi_squared_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn chi_squared_cdf_body(
+        &self,
+        k: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         if self.is_nan() || k.is_nan() {
             return NAN;
         }
@@ -312,10 +426,10 @@ impl ExactNum {
         let pw = work_p(p);
         let none = RoundingMode::None;
         let two = ExactNum::from_u8(2, pw);
-        let s = ExactNum::div_ref(k, &two, pw, none);
-        let xh = ExactNum::div_ref(self, &two, pw, none);
-        s.gammainc(&xh, pw, none, cc)
-            .div(&s.gamma(pw, none, cc), p, rm)
+        let s = ExactNum::div_ref_body(k, &two, pw, none);
+        let xh = ExactNum::div_ref_body(self, &two, pw, none);
+        s.gammainc_body(&xh, pw, none, cc)
+            .div_body(&s.gamma_body(pw, none, cc), p, rm)
     }
 
     /// Student-\(t\) density via \(\Gamma\):
@@ -329,6 +443,21 @@ impl ExactNum {
     /// - Bound: working precision `p + WORD_BIT_SIZE`.
     /// - MPFR oracle: no.
     pub fn student_t_pdf(&self, nu: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.student_t_pdf_body(nu, p, rm, cc)
+    }
+
+    /// Body of [`Self::student_t_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn student_t_pdf_body(
+        &self,
+        nu: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         if self.is_nan() || nu.is_nan() {
             return NAN;
         }
@@ -339,22 +468,21 @@ impl ExactNum {
         let none = RoundingMode::None;
         let one = ExactNum::from_u8(1, pw);
         let two = ExactNum::from_u8(2, pw);
-        let np1 = ExactNum::from_u8(1, pw).add(nu, pw, none);
-        let half_np1 = np1.div(&two, pw, none);
-        let half_n = ExactNum::div_ref(nu, &two, pw, none);
-        let pref = half_np1.gamma(pw, none, cc).div(
-            &cc.pi(pw, none).mul(nu, pw, none).sqrt(pw, none).mul(
-                &half_n.gamma(pw, none, cc),
-                pw,
-                none,
-            ),
+        let np1 = ExactNum::from_u8(1, pw).add_body(nu, pw, none);
+        let half_np1 = np1.div_body(&two, pw, none);
+        let half_n = ExactNum::div_ref_body(nu, &two, pw, none);
+        let pref = half_np1.gamma_body(pw, none, cc).div_body(
+            &cc.pi_body(pw, none)
+                .mul_body(nu, pw, none)
+                .sqrt_body(pw, none)
+                .mul_body(&half_n.gamma_body(pw, none, cc), pw, none),
             pw,
             none,
         );
         let body = one
-            .add(&self.sqr(pw, none).div(nu, pw, none), pw, none)
-            .pow(&half_np1.neg(), pw, none, cc);
-        pref.mul(&body, p, rm)
+            .add_body(&self.sqr_body(pw, none).div_body(nu, pw, none), pw, none)
+            .pow_body(&half_np1.neg(), pw, none, cc);
+        pref.mul_body(&body, p, rm)
     }
 }
 
@@ -367,14 +495,14 @@ fn binom_mul(n: &ExactNum, k: &ExactNum, pw: usize) -> ExactNum {
     let mut i = ExactNum::from_u8(1, pw);
     let mut c = ExactNum::from_u8(1, pw);
     // `term` = n - k + i, stepped with `i` (integers, exact)
-    let mut term = ExactNum::sub_ref(n, k, pw, none).add(&one, pw, none);
+    let mut term = ExactNum::sub_ref_body(n, k, pw, none).add_body(&one, pw, none);
     loop {
-        c = c.mul(&term, pw, none).div(&i, pw, none);
+        c = c.mul_body(&term, pw, none).div_body(&i, pw, none);
         if i.compare(k) == Some(0) {
             return c;
         }
-        i = i.add(&one, pw, none);
-        term = term.add(&one, pw, none);
+        i = i.add_body(&one, pw, none);
+        term = term.add_body(&one, pw, none);
         if i.compare(k) == Some(1) {
             return c;
         }
@@ -383,7 +511,7 @@ fn binom_mul(n: &ExactNum, k: &ExactNum, pw: usize) -> ExactNum {
 
 impl ExactNum {
     fn set_prec_val(mut self, p: usize, rm: RoundingMode) -> Self {
-        let _ = self.set_precision(p, rm);
+        let _ = self.set_precision_body(p, rm);
         self
     }
 }

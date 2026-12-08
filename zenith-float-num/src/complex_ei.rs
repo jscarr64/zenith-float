@@ -24,7 +24,7 @@ use core::ops::Neg;
 const EI_SERIES_THRESHOLD: u32 = 16;
 
 fn abs_below(z: &ExactComplex, bound: u32, p: usize) -> bool {
-    let a = z.abs(p, RoundingMode::None);
+    let a = z.abs_body(p, RoundingMode::None);
     let b = ExactNum::from_u32(bound, p);
     matches!(a.compare(&b), Some(c) if c < 0)
 }
@@ -44,10 +44,12 @@ fn use_ei_series(z: &ExactComplex, dest_p: usize) -> bool {
 /// about \(e^{\lvert z\rvert}\) and the result about \(e^{\mathrm{Re}\,z}/\lvert z\rvert\).
 fn ei_series_loss_bits(z: &ExactComplex) -> usize {
     let p = 64;
-    let az = z.abs(p, RoundingMode::None);
-    let d =
-        az.sub(z.re(), p, RoundingMode::None)
-            .add(&ExactNum::from_u32(1, p), p, RoundingMode::None);
+    let az = z.abs_body(p, RoundingMode::None);
+    let d = az.sub_body(z.re(), p, RoundingMode::None).add_body(
+        &ExactNum::from_u32(1, p),
+        p,
+        RoundingMode::None,
+    );
     match d.exponent() {
         Some(e) if e > 0 => {
             // d < 2^e and 1.4427 d < 1.5 * 2^e
@@ -70,6 +72,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn ei(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.ei_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::ei`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn ei_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.ei_word(p, rm, cc))
@@ -97,6 +108,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn si(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.si_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::si`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn si_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.si_word(p, rm, cc))
@@ -122,11 +142,11 @@ impl ExactComplex {
         let re_zero = self.re().is_zero();
         let im_zero = self.im().is_zero();
         let im_zero_neg = im_zero && !re_zero && {
-            let sx = self.re().sin(WORD_BIT_SIZE, RoundingMode::ToEven, cc);
+            let sx = self.re().sin_body(WORD_BIT_SIZE, RoundingMode::ToEven, cc);
             self.im().is_negative() ^ (sx.is_negative() ^ self.re().is_negative())
         };
         let zero = |neg: bool, pw: usize| {
-            let mut z = ExactNum::new(pw);
+            let mut z = ExactNum::new_body(pw);
             if neg {
                 z = z.neg();
             }
@@ -154,6 +174,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn ci(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.ci_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::ci`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn ci_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.ci_word(p, rm, cc))
@@ -172,10 +201,10 @@ impl ExactComplex {
         // off the cut); the exactly-zero imaginary part is pinned, as in `si_word`, so Ziv does
         // not chase rounding noise. Its sign is the limit's: Im Ci(x + iy) ≈ y cos(x)/x.
         if self.im().is_zero() && self.re().is_positive() {
-            let cx = self.re().cos(WORD_BIT_SIZE, RoundingMode::ToEven, cc);
+            let cx = self.re().cos_body(WORD_BIT_SIZE, RoundingMode::ToEven, cc);
             // The imaginary part is an exact signed zero; do not allocate dest for it.
             let z = crate::complex::compact_signed_zero(self.im().is_negative() ^ cx.is_negative());
-            return ExactComplex::new(self.re().ci(dest, rm, cc), z);
+            return ExactComplex::new(self.re().ci_body(dest, rm, cc), z);
         }
         ziv_complex(dest, rm, |pw| self.ci_at(pw, dest, cc))
     }
@@ -190,6 +219,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn li(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.li_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::li`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn li_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.li_word(p, rm, cc))
@@ -216,6 +254,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn fresnel_s(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.fresnel_s_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::fresnel_s`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn fresnel_s_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.fresnel_s_word(p, rm, cc))
@@ -239,8 +286,8 @@ impl ExactComplex {
             let pw = dest + WORD_BIT_SIZE;
             let v = self.fresnel_pair_plain(pw, cc).0;
             let (mut re, mut im) = v.into_parts();
-            let _ = re.set_precision(dest, rm);
-            let _ = im.set_precision(dest, rm);
+            let _ = re.set_precision_body(dest, rm);
+            let _ = im.set_precision_body(dest, rm);
             return ExactComplex::new(re, im);
         }
         if let Some(v) = self.fresnel_axis(true, dest, rm, cc) {
@@ -260,6 +307,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn fresnel_c(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.fresnel_c_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::fresnel_c`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn fresnel_c_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.fresnel_c_word(p, rm, cc))
@@ -283,8 +339,8 @@ impl ExactComplex {
             let pw = dest + WORD_BIT_SIZE;
             let v = self.fresnel_pair_plain(pw, cc).1;
             let (mut re, mut im) = v.into_parts();
-            let _ = re.set_precision(dest, rm);
-            let _ = im.set_precision(dest, rm);
+            let _ = re.set_precision_body(dest, rm);
+            let _ = im.set_precision_body(dest, rm);
             return ExactComplex::new(re, im);
         }
         if let Some(v) = self.fresnel_axis(false, dest, rm, cc) {
@@ -313,29 +369,29 @@ impl ExactComplex {
             if s == 0 {
                 a
             } else {
-                let pi = cc.pi(work_p, RoundingMode::None);
+                let pi = cc.pi_body(work_p, RoundingMode::None);
                 let pi = if s < 0 { pi.neg() } else { pi };
                 let (re, im) = a.into_parts();
-                ExactComplex::new(re, im.add(&pi, work_p, RoundingMode::None))
+                ExactComplex::new(re, im.add_body(&pi, work_p, RoundingMode::None))
             }
         }
     }
 
     /// \(\mathrm{Ei}(z)=\gamma+\mathrm{Ln}\,z+\sum z^n/(n\cdot n!)\). Principal \(\mathrm{Ln}\).
     fn ei_series(&self, p: usize, cc: &mut Consts) -> Self {
-        let g = ExactComplex::from_real(cc.euler_gamma(p, RoundingMode::None), p);
-        let lnz = self.ln(p, RoundingMode::None, cc);
+        let g = ExactComplex::from_real_body(cc.euler_gamma_body(p, RoundingMode::None), p);
+        let lnz = self.ln_body(p, RoundingMode::None, cc);
         let mut term = self.clone();
         let mut sum = term.clone();
         // Terms peak near n = |z| and then decay; run until the tail is below 2^{-p}.
         let mut n: u32 = 2;
         loop {
-            let nw = ExactComplex::from_real(ExactNum::from_u32(n, p), p);
+            let nw = ExactComplex::from_real_body(ExactNum::from_u32(n, p), p);
             term = term
-                .mul(self, p, RoundingMode::None)
-                .div(&nw, p, RoundingMode::None);
-            let piece = term.div(&nw, p, RoundingMode::None);
-            sum = sum.add(&piece, p, RoundingMode::None);
+                .mul_body(self, p, RoundingMode::None)
+                .div_body(&nw, p, RoundingMode::None);
+            let piece = term.div_body(&nw, p, RoundingMode::None);
+            sum = sum.add_body(&piece, p, RoundingMode::None);
             if term_negligible(&piece, p) {
                 break;
             }
@@ -344,33 +400,33 @@ impl ExactComplex {
             };
             n = next;
         }
-        g.add(&lnz, p, RoundingMode::None)
-            .add(&sum, p, RoundingMode::None)
+        g.add_body(&lnz, p, RoundingMode::None)
+            .add_body(&sum, p, RoundingMode::None)
     }
 
     /// \(\mathrm{Ei}(z)\sim e^z/z\sum k!/z^k\), stopped at the smallest term.
     fn ei_asymptotic(&self, p: usize, cc: &mut Consts) -> Self {
         let pre = self
-            .exp(p, RoundingMode::None, cc)
-            .div(self, p, RoundingMode::None);
-        let mut term = ExactComplex::one(p);
+            .exp_body(p, RoundingMode::None, cc)
+            .div_body(self, p, RoundingMode::None);
+        let mut term = ExactComplex::one_body(p);
         let mut s = term.clone();
         let mut prev_e = Exponent::MIN;
         let mut k: u32 = 1;
         loop {
-            let kk = ExactComplex::from_real(ExactNum::from_u32(k, p), p);
+            let kk = ExactComplex::from_real_body(ExactNum::from_u32(k, p), p);
             term = term
-                .mul(&kk, p, RoundingMode::None)
-                .div(self, p, RoundingMode::None);
+                .mul_body(&kk, p, RoundingMode::None)
+                .div_body(self, p, RoundingMode::None);
             let e = term
-                .abs(p, RoundingMode::None)
+                .abs_body(p, RoundingMode::None)
                 .exponent()
                 .unwrap_or(Exponent::MIN);
             if k > 1 && e > prev_e {
                 break;
             }
             prev_e = e;
-            s = s.add(&term, p, RoundingMode::None);
+            s = s.add_body(&term, p, RoundingMode::None);
             if term_negligible(&term, p) {
                 break;
             }
@@ -379,12 +435,12 @@ impl ExactComplex {
             };
             k = next;
         }
-        pre.mul(&s, p, RoundingMode::None)
+        pre.mul_body(&s, p, RoundingMode::None)
     }
 
     fn si_at(&self, work_p: usize, dest_p: usize, cc: &mut Consts) -> Self {
         if self.re().is_zero() && self.im().is_zero() {
-            return ExactComplex::zero(work_p);
+            return ExactComplex::zero_body(work_p);
         }
         // \(\mathrm{Si}\) is odd; the \(\mathrm{Ei}\) combination minus \(\pi/2\) is the
         // principal value for \(\mathrm{Re}\,z\ge 0\).
@@ -395,89 +451,90 @@ impl ExactComplex {
         if re_neg || (self.re().is_zero() && self.im().is_negative()) {
             return neg_c(self.neg_via_mul().si_at(work_p, dest_p, cc));
         }
-        let iz = ExactComplex::i(work_p).mul(self, work_p, RoundingMode::None);
+        let iz = ExactComplex::i_body(work_p).mul_body(self, work_p, RoundingMode::None);
         let e_plus = iz.ei_at(work_p, dest_p, cc);
         let e_minus = neg_c(iz).ei_at(work_p, dest_p, cc);
-        let two_i = two_c(work_p).mul(&ExactComplex::i(work_p), work_p, RoundingMode::None);
-        let half_pi = pi_c(work_p, cc).mul(&half_c(work_p), work_p, RoundingMode::None);
+        let two_i =
+            two_c(work_p).mul_body(&ExactComplex::i_body(work_p), work_p, RoundingMode::None);
+        let half_pi = pi_c(work_p, cc).mul_body(&half_c(work_p), work_p, RoundingMode::None);
         e_plus
-            .sub(&e_minus, work_p, RoundingMode::None)
-            .div(&two_i, work_p, RoundingMode::None)
-            .sub(&half_pi, work_p, RoundingMode::None)
+            .sub_body(&e_minus, work_p, RoundingMode::None)
+            .div_body(&two_i, work_p, RoundingMode::None)
+            .sub_body(&half_pi, work_p, RoundingMode::None)
     }
 
     fn ci_at(&self, work_p: usize, dest_p: usize, cc: &mut Consts) -> Self {
-        let iz = ExactComplex::i(work_p).mul(self, work_p, RoundingMode::None);
+        let iz = ExactComplex::i_body(work_p).mul_body(self, work_p, RoundingMode::None);
         let e_plus = iz.ei_at(work_p, dest_p, cc);
         let e_minus = iz.neg_via_mul().ei_at(work_p, dest_p, cc);
         // (Ei(iz) + Ei(-iz)) / 2 = γ + (ln(iz) + ln(-iz)) / 2 + (entire part). The principal
         // Ci(z) = γ + ln z + (entire part) (DLMF 6.2.11), so add i·(arg z − (arg(iz) + arg(−iz)) / 2),
         // which is 0 for Re z > 0 and ±π for Re z < 0.
-        let half_sum = e_plus.add(&e_minus, work_p, RoundingMode::None).div(
-            &two_c(work_p),
-            work_p,
-            RoundingMode::None,
-        );
-        let arg_z = self.ln(work_p, RoundingMode::None, cc).im().clone();
-        let arg_p = iz.ln(work_p, RoundingMode::None, cc).im().clone();
-        let (_, arg_m) = neg_c(iz).ln(work_p, RoundingMode::None, cc).into_parts();
-        let corr = arg_z.sub(
+        let half_sum = e_plus
+            .add_body(&e_minus, work_p, RoundingMode::None)
+            .div_body(&two_c(work_p), work_p, RoundingMode::None);
+        let arg_z = self.ln_body(work_p, RoundingMode::None, cc).im().clone();
+        let arg_p = iz.ln_body(work_p, RoundingMode::None, cc).im().clone();
+        let (_, arg_m) = neg_c(iz)
+            .ln_body(work_p, RoundingMode::None, cc)
+            .into_parts();
+        let corr = arg_z.sub_body(
             &arg_p
-                .add(&arg_m, work_p, RoundingMode::None)
-                .ldexp(-1, work_p, RoundingMode::None),
+                .add_body(&arg_m, work_p, RoundingMode::None)
+                .ldexp_body(-1, work_p, RoundingMode::None),
             work_p,
             RoundingMode::None,
         );
         let (re, im) = half_sum.into_parts();
-        ExactComplex::new(re, im.add(&corr, work_p, RoundingMode::None))
+        ExactComplex::new(re, im.add_body(&corr, work_p, RoundingMode::None))
     }
 
     fn li_at(&self, work_p: usize, dest_p: usize, cc: &mut Consts) -> Self {
-        let one = ExactComplex::one(work_p);
+        let one = ExactComplex::one_body(work_p);
         if self.im().is_zero() && self.re().compare(one.re()) == Some(0) {
             return nan_pair(Error::InvalidArgument);
         }
-        self.ln(work_p, RoundingMode::None, cc)
+        self.ln_body(work_p, RoundingMode::None, cc)
             .ei_at(work_p, dest_p, cc)
     }
 
     /// One-shot `(S, C)` from complex `erf` (non-finite operands keep its NaN results).
     fn fresnel_pair_plain(&self, p: usize, cc: &mut Consts) -> (Self, Self) {
-        let sqrt_pi =
-            ExactComplex::from_real(cc.pi(p, RoundingMode::None).sqrt(p, RoundingMode::None), p);
-        let scale = sqrt_pi
-            .mul(self, p, RoundingMode::None)
-            .mul(&half_c(p), p, RoundingMode::None);
-        let one = ExactComplex::one(p);
-        let i = ExactComplex::i(p);
-        let one_p_i = ExactComplex::one(p).add(&i, p, RoundingMode::None);
-        let one_m_i = one.sub(&i, p, RoundingMode::None);
-        let erf_m = one_m_i
-            .mul(&scale, p, RoundingMode::None)
-            .erf(p, RoundingMode::None, cc);
-        let erf_p = one_p_i
-            .mul(&scale, p, RoundingMode::None)
-            .erf(p, RoundingMode::None, cc);
-        let c_plus_is =
-            one_p_i
-                .mul(&half_c(p), p, RoundingMode::None)
-                .mul(&erf_m, p, RoundingMode::None);
-        let c_minus_is =
-            one_m_i
-                .mul(&half_c(p), p, RoundingMode::None)
-                .mul(&erf_p, p, RoundingMode::None);
-        let two_i = two_c(p).mul(&i, p, RoundingMode::None);
-        // `c+ - c-` is `-c- + c+`: both stay borrowed until the sum below takes `c+`.
-        let s = ExactComplex::sub_ref(&c_plus_is, &c_minus_is, p, RoundingMode::None).div(
-            &two_i,
+        let sqrt_pi = ExactComplex::from_real_body(
+            cc.pi_body(p, RoundingMode::None)
+                .sqrt_body(p, RoundingMode::None),
             p,
-            RoundingMode::None,
         );
-        let c = c_plus_is.add(&c_minus_is, p, RoundingMode::None).mul(
+        let scale = sqrt_pi.mul_body(self, p, RoundingMode::None).mul_body(
             &half_c(p),
             p,
             RoundingMode::None,
         );
+        let one = ExactComplex::one_body(p);
+        let i = ExactComplex::i_body(p);
+        let one_p_i = ExactComplex::one_body(p).add_body(&i, p, RoundingMode::None);
+        let one_m_i = one.sub_body(&i, p, RoundingMode::None);
+        let erf_m =
+            one_m_i
+                .mul_body(&scale, p, RoundingMode::None)
+                .erf_body(p, RoundingMode::None, cc);
+        let erf_p =
+            one_p_i
+                .mul_body(&scale, p, RoundingMode::None)
+                .erf_body(p, RoundingMode::None, cc);
+        let c_plus_is = one_p_i
+            .mul_body(&half_c(p), p, RoundingMode::None)
+            .mul_body(&erf_m, p, RoundingMode::None);
+        let c_minus_is = one_m_i
+            .mul_body(&half_c(p), p, RoundingMode::None)
+            .mul_body(&erf_p, p, RoundingMode::None);
+        let two_i = two_c(p).mul_body(&i, p, RoundingMode::None);
+        // `c+ - c-` is `-c- + c+`: both stay borrowed until the sum below takes `c+`.
+        let s = ExactComplex::sub_ref_body(&c_plus_is, &c_minus_is, p, RoundingMode::None)
+            .div_body(&two_i, p, RoundingMode::None);
+        let c = c_plus_is
+            .add_body(&c_minus_is, p, RoundingMode::None)
+            .mul_body(&half_c(p), p, RoundingMode::None);
         (s, c)
     }
 
@@ -499,12 +556,13 @@ impl ExactComplex {
         }
         let real_fn = |x: &ExactNum, rm: RoundingMode, cc: &mut Consts| {
             if sine {
-                x.fresnel_s(p, rm, cc)
+                x.fresnel_s_body(p, rm, cc)
             } else {
-                x.fresnel_c(p, rm, cc)
+                x.fresnel_c_body(p, rm, cc)
             }
         };
-        let zero = |neg: bool| if neg { ExactNum::new(p).neg() } else { ExactNum::new(p) };
+        let zero =
+            |neg: bool| if neg { ExactNum::new_body(p).neg() } else { ExactNum::new_body(p) };
         if im.is_zero() {
             let (s, c) = pi_half_sq_signs(re)?;
             let sigma = if im.is_negative() { -1 } else { 1 };
@@ -553,7 +611,7 @@ impl ExactComplex {
     /// `(S, C)` as balls: `S ± iC`-type combinations of `erf((1 ∓ i)√π z/2)` (DLMF 7.5.7),
     /// with the erf arguments' rounding carried by [`ExactComplex::erf_of_ball`].
     fn fresnel_pair_ball(&self, q: usize, cc: &mut Consts) -> Option<(CB, CB)> {
-        let sqrt_pi = RB::rounded(cc.pi(q, RoundingMode::None), q)?.sqrt(q)?;
+        let sqrt_pi = RB::rounded(cc.pi_body(q, RoundingMode::None), q)?.sqrt(q)?;
         let scale = CB::exact(self).mul_real(&sqrt_pi, q)?.scale2(-1)?;
         let one = || RB::exact(ExactNum::from_u8(1, WORD_BIT_SIZE));
         let one_p_i = CB::from_parts(one(), one());
@@ -575,17 +633,18 @@ fn finite_parts(z: &ExactComplex) -> bool {
 
 /// Signs (−1, 0, 1) of `sin(πx²/2)` and `cos(πx²/2)`, exactly, from `t = x²/2 mod 2`.
 fn pi_half_sq_signs(x: &ExactNum) -> Option<(i32, i32)> {
-    let t = x.mul_full_prec(x).ldexp(
+    let t = x.mul_full_prec(x).ldexp_body(
         -1,
         x.mantissa_max_bit_len()?.saturating_mul(2) + WORD_BIT_SIZE,
         RoundingMode::None,
     );
     let r = t.rem(&ExactNum::from_u8(2, WORD_BIT_SIZE));
     let at = |k: u8, d: i64| {
-        let v = ExactNum::from_u8(k, WORD_BIT_SIZE).ldexp(d, WORD_BIT_SIZE, RoundingMode::None);
+        let v =
+            ExactNum::from_u8(k, WORD_BIT_SIZE).ldexp_body(d, WORD_BIT_SIZE, RoundingMode::None);
         r.compare(&v)
     };
-    let c0 = r.compare(&ExactNum::new(WORD_BIT_SIZE))?; // r ≥ 0
+    let c0 = r.compare(&ExactNum::new_body(WORD_BIT_SIZE))?; // r ≥ 0
     let c_half = at(1, -1)?;
     let c_one = at(1, 0)?;
     let c_3half = at(3, -1)?;

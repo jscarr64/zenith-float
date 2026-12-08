@@ -108,7 +108,9 @@ fn working_prec(a: &ExactNum, b: &ExactNum) -> Option<usize> {
     let pb = b.precision().map_or(MIN_PREC, |p| p.max(MIN_PREC));
     // The width the public operations take is at most `MAX_PRECISION`; both endpoints round in a fixed direction, so a
     // capped width keeps the enclosure sound (it may be looser, so a verdict may be `Unknown` where a wider one decides).
-    pa.max(pb).checked_add(GUARD_BITS).map(|w| w.min(MAX_PRECISION))
+    pa.max(pb)
+        .checked_add(GUARD_BITS)
+        .map(|w| w.min(MAX_PRECISION))
 }
 
 /// Rusty (2026-11-10): every endpoint verdict and every pair of them. A one-sided failure (one endpoint

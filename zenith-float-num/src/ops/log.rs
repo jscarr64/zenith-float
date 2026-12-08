@@ -555,7 +555,9 @@ fn log_is_exact_dyadic(
         .mantissa_max_bit_len()
         .saturating_mul(den)
         .saturating_add(WORD_BIT_SIZE);
-    if lhs_bits > crate::defs::MAX_INTERNAL_WORKING_WIDTH || rhs_bits > crate::defs::MAX_INTERNAL_WORKING_WIDTH {
+    if lhs_bits > crate::defs::MAX_INTERNAL_WORKING_WIDTH
+        || rhs_bits > crate::defs::MAX_INTERNAL_WORKING_WIDTH
+    {
         return Ok(false);
     }
     let Ok(lhs) = base.powi(a, lhs_bits, RoundingMode::None) else {

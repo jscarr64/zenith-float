@@ -4956,6 +4956,21 @@ pub(crate) fn asymp_min_exponent(p: usize, terms: usize) -> Exponent {
 /// Largest `n` for which Γ(n+½) and ψ(n+½) use their closed forms.
 /// Beta function `B(a, b)` at `p` bits with `rm`; see [`ExactNumNumber::beta`].
 pub fn beta(a: &ExactNum, b: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> ExactNum {
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    beta_body(a, b, p, rm, cc)
+}
+
+/// Body of [`beta`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn beta_body(
+    a: &ExactNum,
+    b: &ExactNum,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> ExactNum {
     let a_c = a.exact_copy_ext();
     let b_c = b.exact_copy_ext();
     ExactNum::round_exact(

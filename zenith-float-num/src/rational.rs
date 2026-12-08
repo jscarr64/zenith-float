@@ -74,8 +74,8 @@ fn reduce(mut num: ExactNum, mut den: ExactNum) -> ExactRational {
         let g = gcd_int(num.clone(), den.clone());
         if !g.is_zero() && g.compare(&rat_one()) != Some(0) {
             let p = work_p(&[&num, &den, &g]);
-            num = num.div(&g, p, RoundingMode::ToEven);
-            den = den.div(&g, p, RoundingMode::ToEven);
+            num = num.div_body(&g, p, RoundingMode::ToEven);
+            den = den.div_body(&g, p, RoundingMode::ToEven);
         }
     }
     ExactRational { num, den }
@@ -133,10 +133,10 @@ impl ExactRational {
         }
         let p = work_p(&[&self.num, &self.den, &rhs.num, &rhs.den]);
         let rm = RoundingMode::None;
-        let ad = ExactNum::mul_ref(&self.num, &rhs.den, p, rm);
-        let bc = ExactNum::mul_ref(&rhs.num, &self.den, p, rm);
-        let num = if subtract { ad.sub(&bc, p, rm) } else { ad.add(&bc, p, rm) };
-        let den = ExactNum::mul_ref(&self.den, &rhs.den, p, rm);
+        let ad = ExactNum::mul_ref_body(&self.num, &rhs.den, p, rm);
+        let bc = ExactNum::mul_ref_body(&rhs.num, &self.den, p, rm);
+        let num = if subtract { ad.sub_body(&bc, p, rm) } else { ad.add_body(&bc, p, rm) };
+        let den = ExactNum::mul_ref_body(&self.den, &rhs.den, p, rm);
         Self::new(num, den)
     }
 
@@ -148,8 +148,8 @@ impl ExactRational {
         let p = work_p(&[&self.num, &self.den, &rhs.num, &rhs.den]);
         let rm = RoundingMode::None;
         Self::new(
-            ExactNum::mul_ref(&self.num, &rhs.num, p, rm),
-            ExactNum::mul_ref(&self.den, &rhs.den, p, rm),
+            ExactNum::mul_ref_body(&self.num, &rhs.num, p, rm),
+            ExactNum::mul_ref_body(&self.den, &rhs.den, p, rm),
         )
     }
 
@@ -161,22 +161,31 @@ impl ExactRational {
         let p = work_p(&[&self.num, &self.den, &rhs.num, &rhs.den]);
         let rm = RoundingMode::None;
         Self::new(
-            ExactNum::mul_ref(&self.num, &rhs.den, p, rm),
-            ExactNum::mul_ref(&self.den, &rhs.num, p, rm),
+            ExactNum::mul_ref_body(&self.num, &rhs.den, p, rm),
+            ExactNum::mul_ref_body(&self.den, &rhs.num, p, rm),
         )
     }
 
     /// Convert to an `ExactNum` at `(p, rm)`.
     pub fn to_exact_num(&self, p: usize, rm: RoundingMode) -> ExactNum {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.to_exact_num_body(p, rm)
+    }
+
+    /// Body of [`Self::to_exact_num`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn to_exact_num_body(&self, p: usize, rm: RoundingMode) -> ExactNum {
         if self.is_nan() {
             return NAN;
         }
-        ExactNum::div_ref(&self.num, &self.den, p, rm)
+        ExactNum::div_ref_body(&self.num, &self.den, p, rm)
     }
 
     fn quot(&self) -> ExactNum {
         let p = work_p(&[&self.num, &self.den]);
-        ExactNum::div_ref(&self.num, &self.den, p, RoundingMode::None)
+        ExactNum::div_ref_body(&self.num, &self.den, p, RoundingMode::None)
     }
 
     /// Greatest integer `≤ self` as a rational with denominator `1`.
@@ -203,17 +212,17 @@ impl ExactRational {
         // Exact integer division |num| = q·den + r; round up when 2r ≥ den (ties away from zero).
         let p = work_p(&[&self.num, &self.den]);
         // |num| at p bits (exact): copysign with +1, a borrowing op.
-        let a = self.num.copysign(&rat_one(), p, RoundingMode::None);
+        let a = self.num.copysign_body(&rat_one(), p, RoundingMode::None);
         let r = a.rem(&self.den);
-        let mut q = ExactNum::div_ref(
-            &ExactNum::sub_ref(&a, &r, p, RoundingMode::None),
+        let mut q = ExactNum::div_ref_body(
+            &ExactNum::sub_ref_body(&a, &r, p, RoundingMode::None),
             &self.den,
             p,
             RoundingMode::None,
         );
-        let two_r = ExactNum::add_ref(&r, &r, p, RoundingMode::None);
+        let two_r = ExactNum::add_ref_body(&r, &r, p, RoundingMode::None);
         if matches!(two_r.compare(&self.den), Some(c) if c >= 0) {
-            q = ExactNum::add_ref(&q, &rat_one(), p, RoundingMode::None);
+            q = ExactNum::add_ref_body(&q, &rat_one(), p, RoundingMode::None);
         }
         if self.num.is_negative() {
             q = q.neg();
@@ -232,8 +241,8 @@ impl ExactRational {
             .max(DEFAULT_P)
             .saturating_add(WORD_BIT_SIZE);
         Self::new(
-            num.to_exact_num(p, RoundingMode::None),
-            den.to_exact_num(p, RoundingMode::None),
+            num.to_exact_num_body(p, RoundingMode::None),
+            den.to_exact_num_body(p, RoundingMode::None),
         )
     }
 
@@ -302,8 +311,8 @@ impl ExactRational {
         }
         let p = work_p(&[&self.num, &self.den, &other.num, &other.den]);
         let rm = RoundingMode::None;
-        let left = ExactNum::mul_ref(&self.num, &other.den, p, rm);
-        let right = ExactNum::mul_ref(&other.num, &self.den, p, rm);
+        let left = ExactNum::mul_ref_body(&self.num, &other.den, p, rm);
+        let right = ExactNum::mul_ref_body(&other.num, &self.den, p, rm);
         match left.compare(&right) {
             Some(c) if c > 0 => Some(Ordering::Greater),
             Some(c) if c < 0 => Some(Ordering::Less),
@@ -463,7 +472,7 @@ impl ExactNum {
             return None;
         }
         let p = den.bit_length().max(WORD_BIT_SIZE);
-        Some(r.to_exact_num(p, RoundingMode::None))
+        Some(r.to_exact_num_body(p, RoundingMode::None))
     }
 
     /// Minimum digits in `rdx` that recover `self` exactly when the value is a

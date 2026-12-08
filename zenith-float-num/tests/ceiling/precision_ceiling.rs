@@ -61,7 +61,13 @@ fn run_child(job: &Job) -> Result<(String, u128), String> {
     let mut child = Command::new("sh")
         .args(["-c", "ulimit -v 4194304 && exec \"$0\" \"$@\""])
         .arg(exe)
-        .args(["--exact", "precision_ceiling::ceiling_child", "--nocapture", "--test-threads", "1"])
+        .args([
+            "--exact",
+            "precision_ceiling::ceiling_child",
+            "--nocapture",
+            "--test-threads",
+            "1",
+        ])
         .env(CHILD_ENV, job.name)
         .env(CHILD_P_ENV, job.p.to_string())
         .stdout(Stdio::piped())
@@ -84,13 +90,21 @@ fn run_child(job: &Job) -> Result<(String, u128), String> {
     let text = String::from_utf8_lossy(&out.stdout);
     for line in text.lines() {
         // libtest prints `test name ... ` before the child's own text, on the same line.
-        let Some(at) = line.find("ZFCEIL\t") else { continue };
+        let Some(at) = line.find("ZFCEIL\t") else {
+            continue;
+        };
         let mut f = line[at..].split('\t');
         if let (Some("ZFCEIL"), Some(class), Some(us)) = (f.next(), f.next(), f.next()) {
-            return Ok((class.to_string(), us.parse().map_err(|e| format!("{us}: {e}"))?));
+            return Ok((
+                class.to_string(),
+                us.parse().map_err(|e| format!("{us}: {e}"))?,
+            ));
         }
     }
-    Err(format!("child printed no result (status {:?})", out.status.code()))
+    Err(format!(
+        "child printed no result (status {:?})",
+        out.status.code()
+    ))
 }
 
 fn run_all(jobs: &[Job]) -> Vec<String> {
@@ -110,7 +124,10 @@ fn run_all(jobs: &[Job]) -> Vec<String> {
                         if class != "InvalidArgument" && class != "None" {
                             Some(format!("{} p={}: {class}", job.name, job.p))
                         } else if !quick {
-                            Some(format!("{} p={}: refused in {micros} us, over 1 s", job.name, job.p))
+                            Some(format!(
+                                "{} p={}: refused in {micros} us, over 1 s",
+                                job.name, job.p
+                            ))
                         } else {
                             None
                         }
@@ -147,7 +164,12 @@ fn every_entry_point_refuses_a_precision_above_the_ceiling() -> Result<(), Strin
     if fails.is_empty() {
         Ok(())
     } else {
-        Err(format!("{} of {} calls were not refused quickly with InvalidArgument:\n{}", fails.len(), jobs.len(), fails.join("\n")))
+        Err(format!(
+            "{} of {} calls were not refused quickly with InvalidArgument:\n{}",
+            fails.len(),
+            jobs.len(),
+            fails.join("\n")
+        ))
     }
 }
 
@@ -182,7 +204,11 @@ fn the_ceiling_is_two_pow_24_and_it_is_accepted() -> Result<(), String> {
     for p in [1, 64, CEILING - WORD_BIT_SIZE, CEILING - 1, CEILING] {
         let x = ExactNum::from_word(3, p);
         if x.is_nan() || x.precision() != Some(p.div_ceil(WORD_BIT_SIZE) * WORD_BIT_SIZE) {
-            return Err(format!("from_word at p={p}: {:?} {:?}", x.err(), x.precision()));
+            return Err(format!(
+                "from_word at p={p}: {:?} {:?}",
+                x.err(),
+                x.precision()
+            ));
         }
     }
     let over = ExactNum::from_word(3, CEILING + 1);
@@ -197,10 +223,19 @@ fn the_ceiling_is_two_pow_24_and_it_is_accepted() -> Result<(), String> {
 #[test]
 fn a_kernel_at_the_ceiling_still_widens_past_it() -> Result<(), String> {
     let tiny = ExactNum::min_positive(CEILING);
-    let two = ExactNum::add(tiny, &ExactNum::min_positive(CEILING), CEILING, RoundingMode::ToEven);
+    let two = ExactNum::add(
+        tiny,
+        &ExactNum::min_positive(CEILING),
+        CEILING,
+        RoundingMode::ToEven,
+    );
     let want = ExactNum::min_positive(CEILING).ldexp(1, CEILING, RoundingMode::ToEven);
     if two.is_nan() || want.is_nan() || two.compare(&want) != Some(0) {
-        return Err(format!("min_positive + min_positive: {:?} vs {:?}", two.err(), want.err()));
+        return Err(format!(
+            "min_positive + min_positive: {:?} vs {:?}",
+            two.err(),
+            want.err()
+        ));
     }
     Ok(())
 }

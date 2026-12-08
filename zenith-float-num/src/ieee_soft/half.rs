@@ -73,10 +73,10 @@ fn to_exact(bits: u16, f: Layout, p: usize) -> ExactNum {
         FpCategory::Zero => ExactNum::from_u8(0, p),
         // (-1)^s * m * 2^(1 - bias - frac)
         FpCategory::Subnormal => {
-            ExactNum::from_u64(u64::from(m), p).ldexp(1 - f.bias - fr, p, RoundingMode::None)
+            ExactNum::from_u64(u64::from(m), p).ldexp_body(1 - f.bias - fr, p, RoundingMode::None)
         }
         // (-1)^s * (2^frac + m) * 2^(e - bias - frac)
-        FpCategory::Normal => ExactNum::from_u64(u64::from(m | f.hidden()), p).ldexp(
+        FpCategory::Normal => ExactNum::from_u64(u64::from(m | f.hidden()), p).ldexp_body(
             Exponent::from(e) - f.bias - fr,
             p,
             RoundingMode::None,

@@ -18,7 +18,10 @@
 //!   `add_op` / `sub_op` with `RoundingMode::None` and `full_prec = true`). The `mode` column of the
 //!   524 table rows is an audit-table artifact, not an input: `eval` ignores it for them, and the
 //!   7-mode matrix below covers only the 13 huge-p functions.
-//! * Destination precision `p` in `MIN_PRECISION..=MAX_PRECISION` that cannot be allocated: `NaN`
+//! * The 64 huge rows were written when `MAX_PRECISION` was `2^60 - 1`. Since the precision
+//!   ceiling (`MAX_PRECISION = 2^24`, Jeff ruling 2026-12-07 11:56 PM CT) every one of them has
+//!   `p > MAX_PRECISION` and is refused with `NaN(InvalidArgument)` before any allocation. The
+//!   earlier contract for a valid destination precision that cannot be allocated still holds: `NaN`
 //!   carrying `MemoryAllocation`, in every rounding mode, also at `x = +-0` where the true value
 //!   would be representable (Jeff ruling 2026-11-18 3:21 PM CT, `CHANGELOG.md:128`: fail fast with
 //!   `MemoryAllocation`). Not every huge-p row has `x = +-0`; `hypergeom_1f1` uses `-5p1,-3p0,5p1`
@@ -342,18 +345,18 @@ fn mem524_rows_span_is_unstorable_and_result_is_memory_allocation() -> Result<()
     }
 }
 
-/// The 64 huge rows: `2^59 <= p <= MAX_PRECISION` is valid but unallocatable.
+/// The 64 huge rows: `2^59 <= p < 2^60`, above the ceiling, so refused with `InvalidArgument`.
 #[test]
-fn huge64_rows_valid_unallocatable_p_is_memory_allocation() -> Result<(), String> {
+fn huge64_rows_above_the_ceiling_are_invalid_argument() -> Result<(), String> {
     let mut cc = Consts::new().map_err(|e| format!("{e:?}"))?;
     let (mut bad, mut n) = (Vec::new(), 0usize);
     for r in rows()?.iter().filter(|r| r.class == "huge64") {
         n += 1;
-        if !(1usize << 59..=MAX_PRECISION).contains(&r.p) {
-            bad.push(format!("{}: p {} outside 2^59..=MAX_PRECISION", r.id, r.p));
+        if !(1usize << 59..1usize << 60).contains(&r.p) || r.p <= MAX_PRECISION {
+            bad.push(format!("{}: p {} outside 2^59..2^60", r.id, r.p));
         }
         let got = eval(r.f, &r.args, r.p, parse_mode(r.mode)?, &mut cc)?;
-        if !is_mem_alloc(&got) {
+        if !(got.is_nan() && got.err() == Some(Error::InvalidArgument)) {
             bad.push(format!(
                 "{} {} p={}: got {}",
                 r.id,
@@ -387,35 +390,29 @@ fn huge_representatives() -> Result<Vec<(String, Vec<String>)>, String> {
     Ok(out)
 }
 
-/// Boundary precisions for each of the 13 huge-p functions (not `add_full_prec`/`sub_full_prec`,
-/// which take no rounding mode), in all 7 rounding modes. The 11 cases, exactly as in `cases`
-/// (`MAX = MAX_PRECISION = 2^60 - 1`, so `2^60 == MAX + 1` is the `MAX + 1` case, not a separate one):
-///
-/// * `MemoryAllocation`: `MAX`, `MAX - 1`, `MAX - 63`, `MAX - 64`, `MAX - 127`, `MAX - 128`, `2^59`.
-/// * `InvalidArgument`: `0`, `MAX + 1`, `usize::MAX / 2`, `usize::MAX`.
-///
-/// Row p values `2^60 - k` are `MAX - (k - 1)`: the rows' `2^60-2`, `2^60-64`, `2^60-65`, `2^60-128`
-/// and `2^60-129` are the matrix's `MAX - 1`, `MAX - 63`, `MAX - 64`, `MAX - 127` and `MAX - 128`.
+/// Precisions above the ceiling for each of the 13 huge-p functions (not `add_full_prec`/
+/// `sub_full_prec`, which take no rounding mode), in all 7 rounding modes: every one is refused with
+/// `InvalidArgument`. The cases are `0`, `MAX_PRECISION + 1`, the former limit's neighbourhood
+/// (`2^59`, `2^60 - 129`, `2^60 - 1`, `2^60`) and `usize::MAX / 2`, `usize::MAX`. The top of the
+/// valid range (`MAX_PRECISION`) is computed by the ceiling harness (`tests/ceiling/`).
 #[test]
 fn huge_p_boundary_matrix_all_modes() -> Result<(), String> {
     let mut cc = Consts::new().map_err(|e| format!("{e:?}"))?;
     let mut bad = Vec::new();
-    let cases: [(usize, Option<Error>); 11] = [
-        (MAX_PRECISION, Some(Error::MemoryAllocation)),
-        (MAX_PRECISION - 1, Some(Error::MemoryAllocation)),
-        (MAX_PRECISION - 63, Some(Error::MemoryAllocation)),
-        (MAX_PRECISION - 64, Some(Error::MemoryAllocation)),
-        (MAX_PRECISION - 127, Some(Error::MemoryAllocation)),
-        (MAX_PRECISION - 128, Some(Error::MemoryAllocation)),
-        (1 << 59, Some(Error::MemoryAllocation)),
-        (0, Some(Error::InvalidArgument)),
-        (MAX_PRECISION + 1, Some(Error::InvalidArgument)),
-        (usize::MAX / 2, Some(Error::InvalidArgument)),
-        (usize::MAX, Some(Error::InvalidArgument)),
+    let cases: [usize; 8] = [
+        0,
+        MAX_PRECISION + 1,
+        1 << 59,
+        (1 << 60) - 129,
+        (1 << 60) - 1,
+        1 << 60,
+        usize::MAX / 2,
+        usize::MAX,
     ];
+    let want = Some(Error::InvalidArgument);
     for (f, args) in huge_representatives()? {
         let raw: Vec<&str> = args.iter().map(String::as_str).collect();
-        for (p, want) in cases {
+        for p in cases {
             for rm in MODES {
                 let got = eval(&f, &raw, p, rm, &mut cc)?;
                 if !(got.is_nan() && got.err() == want) {
