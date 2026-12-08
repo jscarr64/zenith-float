@@ -34,7 +34,7 @@ fn to_row(p: usize, rm: RoundingMode, vals: &[ExactNum]) -> Option<ExactNumArray
 
 /// `k` as an `ExactNum` at `p` bits (exact for every `usize`).
 fn num(k: usize, p: usize) -> Option<ExactNum> {
-    Some(ExactNum::from_u64(u64::try_from(k).ok()?, p))
+    Some(ExactNum::from_u64_body(u64::try_from(k).ok()?, p))
 }
 
 /// Real vector from a `(1, n)` or `(n, 1)` array whose length is a power of two at most
@@ -69,7 +69,7 @@ fn pad_fft(
     let extra = n2 - x.len();
     x.try_reserve_exact(extra).ok()?;
     for _ in 0..extra {
-        x.push(ExactNum::from_u8(0, p));
+        x.push(ExactNum::from_u8_body(0, p));
     }
     fft_complex(x, try_zeros(n2, p)?, false, p, RoundingMode::None, cc)
 }
@@ -357,7 +357,7 @@ fn idct_idst(
     let mut zi = try_zeros(n2, wrk)?;
     let pi = cc.pi_body(wrk, none);
     let two_n = num(n2, wrk)?;
-    let half = ExactNum::from_u8(1, wrk).div_body(&ExactNum::from_u8(2, wrk), wrk, none);
+    let half = ExactNum::from_u8_body(1, wrk).div_body(&ExactNum::from_u8_body(2, wrk), wrk, none);
     for (k, xk) in x.iter().enumerate() {
         let idx = if sine { k + 1 } else { k };
         let ang = num(idx, wrk)?
@@ -368,13 +368,13 @@ fn idct_idst(
         let d = if halve {
             ExactNum::mul_ref_body(&half, xk, wrk, none)
         } else {
-            ExactNum::mul_ref_body(&ExactNum::from_u8(1, wrk), xk, wrk, none)
+            ExactNum::mul_ref_body(&ExactNum::from_u8_body(1, wrk), xk, wrk, none)
         };
         *zr.get_mut(idx)? = ExactNum::mul_ref_body(&cs, &d, wrk, none);
         *zi.get_mut(idx)? = sn.mul_body(&d, wrk, none).neg();
     }
     let (fr, fi) = fft_complex(zr, zi, false, wrk, none, cc)?;
-    let scale = ExactNum::from_u8(2, wrk).div_body(&num(n, wrk)?, wrk, none);
+    let scale = ExactNum::from_u8_body(2, wrk).div_body(&num(n, wrk)?, wrk, none);
     let mut out = try_vec(n)?;
     for j in 0..n {
         let v = if sine {
@@ -453,22 +453,22 @@ fn window_len_ok(n: usize) -> bool {
 }
 
 fn frac(num: u32, den: u32, p: usize, rm: RoundingMode) -> ExactNum {
-    ExactNum::from_u32(num, p).div_body(&ExactNum::from_u32(den, p), p, rm)
+    ExactNum::from_u32_body(num, p).div_body(&ExactNum::from_u32_body(den, p), p, rm)
 }
 
 /// Symmetric cosine argument `2π k / (n−1)`. `n ≥ 2`.
 fn two_pi_k_over_nm1(k: usize, n: usize, p: usize, rm: RoundingMode, cc: &mut Consts) -> ExactNum {
-    let two = ExactNum::from_u8(2, p);
+    let two = ExactNum::from_u8_body(2, p);
     two.mul_body(&cc.pi_body(p, rm), p, rm)
-        .mul_body(&ExactNum::from_u32(k as u32, p), p, rm)
-        .div_body(&ExactNum::from_u32((n - 1) as u32, p), p, rm)
+        .mul_body(&ExactNum::from_u32_body(k as u32, p), p, rm)
+        .div_body(&ExactNum::from_u32_body((n - 1) as u32, p), p, rm)
 }
 
 fn ones_row(n: usize, p: usize, rm: RoundingMode) -> Option<ExactNumArray> {
     if !window_len_ok(n) {
         return None;
     }
-    let mut one = ExactNum::from_u8(1, p);
+    let mut one = ExactNum::from_u8_body(1, p);
     let _ = one.set_precision_body(p, rm);
     Some(ExactNumArray::filled_body(p, n, &one))
 }
@@ -503,7 +503,7 @@ pub(crate) fn hann_window_body(
     let half = frac(1, 2, wrk, none);
     let mut vals = Vec::with_capacity(n);
     for k in 0..n {
-        let one = ExactNum::from_u8(1, wrk);
+        let one = ExactNum::from_u8_body(1, wrk);
         let c = two_pi_k_over_nm1(k, n, wrk, none, cc).cos_body(wrk, none, cc);
         let w = one.sub_body(&c, wrk, none).mul_body(&half, wrk, none);
         if !finite(&w) {
@@ -588,7 +588,7 @@ pub(crate) fn blackman_window_body(
     let none = RoundingMode::None;
     let a1 = frac(1, 2, wrk, none);
     let a2 = frac(2, 25, wrk, none);
-    let two = ExactNum::from_u8(2, wrk);
+    let two = ExactNum::from_u8_body(2, wrk);
     let mut vals = Vec::with_capacity(n);
     for k in 0..n {
         let a0 = frac(21, 50, wrk, none);
@@ -640,17 +640,17 @@ pub(crate) fn kaiser_window_body(
     let wrk = work_p(p);
     let none = RoundingMode::None;
     let b = copy_p(beta, wrk, none);
-    let nu0 = ExactNum::from_u8(0, wrk);
+    let nu0 = ExactNum::from_u8_body(0, wrk);
     let i0b = b.bessel_i_body(&nu0, wrk, none, cc);
     if !finite(&i0b) || i0b.is_zero() {
         return None;
     }
-    let two = ExactNum::from_u8(2, wrk);
-    let mid = ExactNum::from_u32((n - 1) as u32, wrk).div_body(&two, wrk, none);
+    let two = ExactNum::from_u8_body(2, wrk);
+    let mid = ExactNum::from_u32_body((n - 1) as u32, wrk).div_body(&two, wrk, none);
     let mut vals = Vec::with_capacity(n);
     for k in 0..n {
-        let one = ExactNum::from_u8(1, wrk);
-        let t = ExactNum::from_u32(k as u32, wrk)
+        let one = ExactNum::from_u8_body(1, wrk);
+        let t = ExactNum::from_u32_body(k as u32, wrk)
             .sub_body(&mid, wrk, none)
             .div_body(&mid, wrk, none);
         let rad = one.sub_body(&t.sqr_body(wrk, none), wrk, none);

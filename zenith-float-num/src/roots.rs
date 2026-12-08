@@ -45,7 +45,7 @@ pub fn root_default_tol(p: usize, rm: RoundingMode) -> ExactNum {
 /// Body of [`root_default_tol`]: the same computation without the ceiling check, for the kernels at
 /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
 pub(crate) fn root_default_tol_body(p: usize, rm: RoundingMode) -> ExactNum {
-    ExactNum::from_u8(1, p).ldexp_body(Exponent::from(ROOT_DEFAULT_TOL), p, rm)
+    ExactNum::from_u8_body(1, p).ldexp_body(Exponent::from(ROOT_DEFAULT_TOL), p, rm)
 }
 
 fn bisect_counted<F>(
@@ -69,7 +69,7 @@ where
     if !opposite_signs(&fa, &fb) {
         return None;
     }
-    let two = ExactNum::from_u8(2, wrk);
+    let two = ExactNum::from_u8_body(2, wrk);
     let mut k = 0usize;
     loop {
         k += 1;
@@ -262,7 +262,7 @@ where
         return None;
     }
     let wrk = work_p(p);
-    let two = ExactNum::from_u8(2, wrk);
+    let two = ExactNum::from_u8_body(2, wrk);
     let mut fa = f(&a, wrk, RoundingMode::None, cc);
     let mut fb = f(&b, wrk, RoundingMode::None, cc);
     if !opposite_signs(&fa, &fb) {
@@ -389,14 +389,14 @@ where
     }
     let wrk = work_p(p);
     let none = RoundingMode::None;
-    let one = ExactNum::from_u8(1, wrk);
-    let two = ExactNum::from_u8(2, wrk);
+    let one = ExactNum::from_u8_body(1, wrk);
+    let two = ExactNum::from_u8_body(2, wrk);
     let half_tol = if tol.is_negative() {
         tol.neg_via_mul().div_body(&two, wrk, none)
     } else {
         ExactNum::div_ref_body(tol, &two, wrk, none)
     };
-    let eps2 = ExactNum::from_u8(1, wrk).ldexp_body(1 - wrk as Exponent, wrk, none);
+    let eps2 = ExactNum::from_u8_body(1, wrk).ldexp_body(1 - wrk as Exponent, wrk, none);
     let mut fa = f(&a, wrk, none, cc);
     let mut fb = f(&b, wrk, none, cc);
     if !opposite_signs(&fa, &fb) {
@@ -438,7 +438,7 @@ where
         if !abs_lt(&e, &tol1) && abs_lt(&fb, &fa) {
             // Secant (a == c) or inverse quadratic interpolation, as the correction p/q.
             let s = ExactNum::div_ref_body(&fb, &fa, wrk, none);
-            let two_m = ExactNum::from_u8(2, wrk).mul_body(&m, wrk, none);
+            let two_m = ExactNum::from_u8_body(2, wrk).mul_body(&m, wrk, none);
             let (mut pn, mut q) = if a.compare(&c) == Some(0) {
                 (
                     two_m.mul_body(&s, wrk, none),
@@ -452,7 +452,7 @@ where
                     .mul_body(&ExactNum::sub_ref_body(&qa, &r, wrk, none), wrk, none)
                     .sub_body(
                         &a.neg().add_body(&b, wrk, none).mul_body(
-                            &ExactNum::from_u8(1, wrk).neg().add_body(&r, wrk, none),
+                            &ExactNum::from_u8_body(1, wrk).neg().add_body(&r, wrk, none),
                             wrk,
                             none,
                         ),
@@ -463,7 +463,7 @@ where
                     .sub_body(&one, wrk, none)
                     .mul_body(&r.sub_body(&one, wrk, none), wrk, none)
                     .mul_body(
-                        &ExactNum::from_u8(1, wrk).neg().add_body(&s, wrk, none),
+                        &ExactNum::from_u8_body(1, wrk).neg().add_body(&s, wrk, none),
                         wrk,
                         none,
                     );
@@ -474,7 +474,7 @@ where
             } else {
                 pn = pn.neg();
             }
-            let lim1 = ExactNum::from_u8(3, wrk)
+            let lim1 = ExactNum::from_u8_body(3, wrk)
                 .mul_body(&m, wrk, none)
                 .mul_body(&q, wrk, none)
                 .sub_body(
@@ -484,7 +484,10 @@ where
                 );
             let lim2 = e.mul_body(&q, wrk, none).abs();
             let lim = if lt(&lim1, &lim2) { lim1 } else { lim2 };
-            if lt(&ExactNum::from_u8(2, wrk).mul_body(&pn, wrk, none), &lim) {
+            if lt(
+                &ExactNum::from_u8_body(2, wrk).mul_body(&pn, wrk, none),
+                &lim,
+            ) {
                 e = d;
                 d = pn.div_body(&q, wrk, none);
             } else {

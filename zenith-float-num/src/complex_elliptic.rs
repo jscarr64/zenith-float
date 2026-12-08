@@ -28,11 +28,11 @@ fn rm() -> RoundingMode {
 }
 
 fn c_u32(n: u32, p: usize) -> ExactComplex {
-    ExactComplex::from_real_body(ExactNum::from_u32(n, p), p)
+    ExactComplex::from_real_body(ExactNum::from_u32_body(n, p), p)
 }
 
 fn c_u64(n: u64, p: usize) -> ExactComplex {
-    ExactComplex::from_real_body(ExactNum::from_u64(n, p), p)
+    ExactComplex::from_real_body(ExactNum::from_u64_body(n, p), p)
 }
 
 fn is_c_zero(z: &ExactComplex) -> bool {
@@ -42,7 +42,7 @@ fn is_c_zero(z: &ExactComplex) -> bool {
 fn is_c_one(z: &ExactComplex, _p: usize) -> bool {
     // Compare against a compact 1: a dest-width `from_u8(1, dest)` would allocate
     // before the exact specials K(1)=∞ and E(1)=1 can return.
-    z.im().is_zero() && z.re().compare(&ExactNum::from_u8(1, WORD_BIT_SIZE)) == Some(0)
+    z.im().is_zero() && z.re().compare(&ExactNum::from_u8_body(1, WORD_BIT_SIZE)) == Some(0)
 }
 
 fn inf_part(neg: bool) -> ExactNum {
@@ -58,7 +58,7 @@ fn is_real_outside_unit(x: &ExactComplex) -> bool {
     x.im().is_zero()
         && x.re()
             .abs_ref()
-            .compare(&ExactNum::from_u8(1, WORD_BIT_SIZE))
+            .compare(&ExactNum::from_u8_body(1, WORD_BIT_SIZE))
             == Some(1)
 }
 
@@ -74,7 +74,7 @@ fn m_one_cut_sides_conflict(x: &ExactComplex, m: &ExactComplex) -> bool {
 /// `K - E` is the sign of `m` (`dK/dm > 0`, `dE/dm < 0`, equal at `m = 0`) and the imaginary part is zero; else the
 /// difference is evaluated with the working precision doubled until both parts are nonzero (at most 4096 bits).
 fn k_minus_e_signs(m: &ExactComplex, cc: &mut Consts) -> (bool, bool) {
-    if m.im().is_zero() && m.re().compare(&ExactNum::from_u8(1, WORD_BIT_SIZE)) == Some(-1) {
+    if m.im().is_zero() && m.re().compare(&ExactNum::from_u8_body(1, WORD_BIT_SIZE)) == Some(-1) {
         return (!m.re().is_negative() && !m.re().is_zero(), false);
     }
     // One evaluation at 1024 bits: K - E vanishes only at m = 0 (real branch above), and the cancellation in K - E
@@ -149,7 +149,7 @@ fn x_dir(x: &ExactComplex) -> XDir<'_> {
 }
 
 fn signed_one(neg: bool, p: usize) -> ExactNum {
-    let v = ExactNum::from_u8(1, p);
+    let v = ExactNum::from_u8_body(1, p);
     if neg {
         v.neg_ref()
     } else {
@@ -200,7 +200,7 @@ fn m7_args(
         }
         XDir::Diag { re_neg, im_neg } => {
             // u = (+-1 +- i) / sqrt 2, A = -u^2 = -i e1 e2, B = A m = (e1 e2 Im m, -e1 e2 Re m).
-            let h = ExactNum::from_u8(1, p)
+            let h = ExactNum::from_u8_body(1, p)
                 .ldexp_ref_body(-1, p, rm())
                 .sqrt_body(p, rm());
             let u = ExactComplex::new(
@@ -400,7 +400,7 @@ fn pi_complete_m1(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> ExactComplex {
-    let one = ExactNum::from_u8(1, WORD_BIT_SIZE);
+    let one = ExactNum::from_u8_body(1, WORD_BIT_SIZE);
     let m_neg = m.im().is_negative();
     let n_im_neg = n.im().is_negative();
     if n.re().is_inf() && n.im().is_zero() {
@@ -493,10 +493,10 @@ fn any_nan(args: &[&ExactComplex]) -> bool {
 fn rc_log1p_none(z: &ExactComplex, p: usize, cc: &mut Consts) -> ExactComplex {
     let x = z.re();
     let y = z.im();
-    let two_x = ExactNum::from_u8(2, p).add_body(x, p, rm());
+    let two_x = ExactNum::from_u8_body(2, p).add_body(x, p, rm());
     let t = ExactNum::mul_ref_body(x, &two_x, p, rm()).add_body(&y.sqr_body(p, rm()), p, rm());
     let re = t.log1p_body(p, rm(), cc).ldexp_body(-1, p, rm());
-    let one_x = ExactNum::from_u8(1, p).add_body(x, p, rm());
+    let one_x = ExactNum::from_u8_body(1, p).add_body(x, p, rm());
     let im = y.atan2_body(&one_x, p, rm(), cc);
     ExactComplex::new(re, im)
 }
@@ -505,13 +505,13 @@ fn rc_log1p_none(z: &ExactComplex, p: usize, cc: &mut Consts) -> ExactComplex {
 /// `atan(z)=(i/2) log1p(2z/(i−z))`. Forming `ln((i+z)/(i−z))` first loses
 /// ~p/6 bits when `z` is small (the late R_J increments, where `1+e_m≈1`).
 fn rc_atan_none(z: &ExactComplex, p: usize, cc: &mut Consts) -> ExactComplex {
-    let i = ExactComplex::new(ExactNum::new_body(p), ExactNum::from_u8(1, p));
+    let i = ExactComplex::new(ExactNum::new_body(p), ExactNum::from_u8_body(1, p));
     let twoz = z.mul_body(&c_u32(2, p), p, rm());
     let w = twoz.div_body(&i.sub_body(z, p, rm()), p, rm());
     let ln = rc_log1p_none(&w, p, cc);
     let half_i = ExactComplex::new(
         ExactNum::new_body(p),
-        ExactNum::from_u8(1, p).ldexp_body(-1, p, rm()),
+        ExactNum::from_u8_body(1, p).ldexp_body(-1, p, rm()),
     );
     half_i.mul_body(&ln, p, rm())
 }
@@ -864,7 +864,8 @@ fn one_minus(w: &ExactComplex, p: usize) -> ExactComplex {
 /// destination precision, not the Ziv work width.
 fn leave_cut(z: &ExactComplex, dest: usize) -> ExactComplex {
     if is_real_c(z) && z.re().is_negative() {
-        let mut eps = ExactNum::from_u8(1, dest).ldexp_body(-((dest as Exponent) + 16), dest, rm());
+        let mut eps =
+            ExactNum::from_u8_body(1, dest).ldexp_body(-((dest as Exponent) + 16), dest, rm());
         if z.im().is_negative() {
             eps.set_sign(Sign::Neg);
         }
@@ -880,7 +881,8 @@ fn leave_cut(z: &ExactComplex, dest: usize) -> ExactComplex {
 /// (IEEE `(−0)+(+0)=+0`), putting \(1-mx^2\) on the wrong side of the cut.
 fn bump_real(z: &ExactComplex, dest: usize) -> ExactComplex {
     if is_real_c(z) {
-        let mut eps = ExactNum::from_u8(1, dest).ldexp_body(-((dest as Exponent) + 16), dest, rm());
+        let mut eps =
+            ExactNum::from_u8_body(1, dest).ldexp_body(-((dest as Exponent) + 16), dest, rm());
         if z.im().is_negative() {
             eps.set_sign(Sign::Neg);
         }
@@ -905,7 +907,7 @@ fn rj_cut_work(dest: usize, pw: usize) -> usize {
 /// a leftover \(2^{-(\mathrm{dest}+16)}\) part is representable at dest
 /// precision but is not part of the limit (Π(1+i, 2) is real).
 fn flush_cut_bias(z: ExactComplex, dest: usize) -> ExactComplex {
-    let thresh = ExactNum::from_u8(1, dest).ldexp_body(-((dest as Exponent) + 8), dest, rm());
+    let thresh = ExactNum::from_u8_body(1, dest).ldexp_body(-((dest as Exponent) + 8), dest, rm());
     let flush = |c: ExactNum| {
         if matches!(c.abs_ref().compare(&thresh), Some(o) if o < 0) {
             ExactNum::new_body(dest)
@@ -1035,7 +1037,7 @@ fn path_hits_sings(
         return is_c_zero(&fp);
     }
     let s = c_neg(&fp, p).div_body(step, p, rm());
-    is_real_c(&s) && s.re().is_positive() && ratio_in_unit(s.re(), &ExactNum::from_u8(1, p))
+    is_real_c(&s) && s.re().is_positive() && ratio_in_unit(s.re(), &ExactNum::from_u8_body(1, p))
         || is_c_zero(&s)
 }
 
@@ -1048,11 +1050,11 @@ fn shift_n(
 ) -> (ExactComplex, Option<ExactComplex>) {
     // N_re = 1 + max(0, −Re of each argument), so Re(arg+N) ≥ 1.
     let zero = ExactNum::new_body(p);
-    let one = ExactNum::from_u8(1, p);
+    let one = ExactNum::from_u8_body(1, p);
     let rx = min_ref(min_ref(x.re(), y.re()), min_ref(z.re(), pv.re()));
     let n_re = if rx.is_negative() { one.sub_body(rx, p, rm()) } else { one };
     let n_real = ExactComplex::from_real_body(n_re, p);
-    let half_im = ExactComplex::new(zero, ExactNum::from_u8(1, p).ldexp_body(-1, p, rm()));
+    let half_im = ExactComplex::new(zero, ExactNum::from_u8_body(1, p).ldexp_body(-1, p, rm()));
     let n_up = ExactComplex::add_ref_body(&n_real, &half_im, p, rm());
     let n_dn = ExactComplex::sub_ref_body(&n_real, &half_im, p, rm());
     let origin = ExactComplex::zero_body(p);
@@ -1120,18 +1122,18 @@ fn conv_series(a: &[ExactComplex], b: &[ExactComplex], p: usize) -> Vec<ExactCom
 /// is not strictly below 1.
 fn rj_panel_kmax(wabs: &ExactNum, rho: &ExactNum, p: usize) -> usize {
     let cap = (p + 32).max(16);
-    let den = ExactNum::from_u8(9, p)
-        .div_body(&ExactNum::from_u8(10, p), p, rm())
+    let den = ExactNum::from_u8_body(9, p)
+        .div_body(&ExactNum::from_u8_body(10, p), p, rm())
         .mul_body(rho, p, rm());
     if den.is_zero() {
         return cap;
     }
     let r = ExactNum::div_ref_body(wabs, &den, p, rm());
-    let one = ExactNum::from_u8(1, p);
+    let one = ExactNum::from_u8_body(1, p);
     if r.is_zero() || r.is_negative() || matches!(r.compare(&one), Some(c) if c >= 0) {
         return cap;
     }
-    let thresh = ExactNum::from_u8(1, p).ldexp_body(-((p as Exponent) + 8), p, rm());
+    let thresh = ExactNum::from_u8_body(1, p).ldexp_body(-((p as Exponent) + 8), p, rm());
     // r^k; `None` while k = 1 (r read in place).
     let mut uk_slot: Option<ExactNum> = None;
     let mut k = 1usize;
@@ -1380,7 +1382,7 @@ fn rj_u2_segment(
     let u_end = ExactComplex::from_real_body(to_abs, p).sqrt_body(p, rm(), cc);
     let mut u = ExactComplex::zero_body(p);
     let mut acc = ExactComplex::zero_body(p);
-    let tiny = ExactNum::from_u8(1, p).ldexp_body(-((p as Exponent) + 16), p, rm());
+    let tiny = ExactNum::from_u8_body(1, p).ldexp_body(-((p as Exponent) + 16), p, rm());
     let mut prev_abs: Option<ExactNum> = None;
     loop {
         let rem = ExactComplex::sub_ref_body(&u_end, &u, p, rm());
@@ -1432,7 +1434,7 @@ fn rj_line_integral(
             return rj_u2_segment(to, x, y, z, pv, p, cc);
         }
     }
-    let tiny = ExactNum::from_u8(1, p).ldexp_body(-((p as Exponent) + 16), p, rm());
+    let tiny = ExactNum::from_u8_body(1, p).ldexp_body(-((p as Exponent) + 16), p, rm());
     let mut prev_abs: Option<ExactNum> = None;
     loop {
         let a = a_slot.as_ref().unwrap_or(from);
@@ -1691,7 +1693,7 @@ fn carlson_rj(
 fn leave_cut_visible(z: &ExactComplex, p: usize, force_lower: bool) -> ExactComplex {
     if is_real_c(z) && z.re().is_negative() {
         let shift = if p > 32 { (p as Exponent) - 16 } else { (p as Exponent) / 2 + 2 };
-        let mut eps = ExactNum::from_u8(1, p).ldexp_body(-shift, p, rm());
+        let mut eps = ExactNum::from_u8_body(1, p).ldexp_body(-shift, p, rm());
         // Lower side of the m-cut is Im(m)→0−, so Im(1-m)→0+.
         if !force_lower && z.im().is_negative() {
             eps.set_sign(Sign::Neg);
@@ -1717,7 +1719,7 @@ fn on_legendre_cut(z: &ExactComplex, p: usize) -> bool {
     if !is_real_c(z) || z.re().is_negative() {
         return false;
     }
-    matches!(z.re().compare(&ExactNum::from_u8(1, p)), Some(c) if c >= 0)
+    matches!(z.re().compare(&ExactNum::from_u8_body(1, p)), Some(c) if c >= 0)
 }
 
 /// Sufficient domain for the principal-sqrt DLMF 19.8.7–19.8.8 AGM,
@@ -1743,7 +1745,7 @@ fn pi_complete_agm_applicable(n: &ExactComplex, m: &ExactComplex, p: usize) -> b
     if on_legendre_cut(n, p) || on_legendre_cut(m, p) {
         return false;
     }
-    matches!(n.re().compare(&ExactNum::from_u8(1, p)), Some(c) if c <= 0)
+    matches!(n.re().compare(&ExactNum::from_u8_body(1, p)), Some(c) if c <= 0)
 }
 
 /// DLMF 19.8.7–19.8.8, principal square roots.
@@ -1772,7 +1774,7 @@ fn pi_complete_agm(
     }
     let mut q = ExactComplex::one_body(p);
     let mut qsum = ExactComplex::one_body(p);
-    let thresh = ExactNum::from_u8(1, p).ldexp_body(-((p as Exponent) + 32), p, rm());
+    let thresh = ExactNum::from_u8_body(1, p).ldexp_body(-((p as Exponent) + 32), p, rm());
     // Quadratic AGM: about log2(p) iterations.
     for _ in 0..=p {
         let ag = a.mul_body(&g, p, rm());
@@ -2303,7 +2305,7 @@ impl ExactComplex {
                 return ExactComplex::zero_body(dest);
             }
             if self.im().is_zero()
-                && self.re().compare(&ExactNum::from_u8(1, WORD_BIT_SIZE)) == Some(-1)
+                && self.re().compare(&ExactNum::from_u8_body(1, WORD_BIT_SIZE)) == Some(-1)
             {
                 return ExactComplex::new(
                     crate::complex::compact_signed_zero(false),
@@ -2327,7 +2329,7 @@ impl ExactComplex {
                 let n_im_neg = self.im().is_negative();
                 return if self.re().is_negative() {
                     let real_below_one = m.im().is_zero()
-                        && m.re().compare(&ExactNum::from_u8(1, WORD_BIT_SIZE)) == Some(-1);
+                        && m.re().compare(&ExactNum::from_u8_body(1, WORD_BIT_SIZE)) == Some(-1);
                     ExactComplex::new(
                         crate::complex::compact_signed_zero(false),
                         crate::complex::compact_signed_zero(if real_below_one {

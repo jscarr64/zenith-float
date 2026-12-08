@@ -52,7 +52,7 @@ impl ExactNumPoly {
     /// Body of [`Self::one`]: the same computation without the ceiling check, for the kernels at
     /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
     pub(crate) fn one_body(p: usize, rm: RoundingMode) -> Self {
-        Self::from_coeffs_body(p, rm, &[ExactNum::from_u8(1, p)])
+        Self::from_coeffs_body(p, rm, &[ExactNum::from_u8_body(1, p)])
     }
 
     /// Build from coefficients, lowest degree first. Each coefficient is
@@ -88,7 +88,10 @@ impl ExactNumPoly {
     /// Body of [`Self::from_i64_coeffs`]: the same computation without the ceiling check, for the kernels at
     /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
     pub(crate) fn from_i64_coeffs_body(p: usize, rm: RoundingMode, coeffs: &[i64]) -> Self {
-        let xs: Vec<ExactNum> = coeffs.iter().map(|&k| ExactNum::from_i64(k, p)).collect();
+        let xs: Vec<ExactNum> = coeffs
+            .iter()
+            .map(|&k| ExactNum::from_i64_body(k, p))
+            .collect();
         Self::from_coeffs_body(p, rm, &xs)
     }
 
@@ -500,7 +503,7 @@ impl ExactNumPoly {
         }
         let mut out = Vec::with_capacity(self.coeffs.len() - 1);
         for (k, c) in self.coeffs.iter().enumerate().skip(1) {
-            let n = ExactNum::from_u32(k as u32, p);
+            let n = ExactNum::from_u32_body(k as u32, p);
             out.push(n.mul_body(c, p, rm));
         }
         Self::from_coeffs_body(p, rm, &out)
@@ -523,7 +526,7 @@ impl ExactNumPoly {
         let mut out = Vec::with_capacity(self.coeffs.len() + 1);
         out.push(ExactNum::new_body(p));
         for (k, c) in self.coeffs.iter().enumerate() {
-            let den = ExactNum::from_u32((k + 1) as u32, p);
+            let den = ExactNum::from_u32_body((k + 1) as u32, p);
             out.push(ExactNum::div_ref_body(c, &den, p, rm));
         }
         Self::from_coeffs_body(p, rm, &out)
@@ -557,7 +560,7 @@ impl ExactNumPoly {
         }
         let mut vals = vec![ExactNum::new_body(p); n * n];
         for i in 1..n {
-            vals[i * n + (i - 1)] = ExactNum::from_u8(1, p);
+            vals[i * n + (i - 1)] = ExactNum::from_u8_body(1, p);
         }
         for i in 0..n {
             let a = self.coeff(i).div_body(&lc, p, rm);
@@ -619,7 +622,7 @@ impl ExactNumPoly {
         let a = self.coeff(2);
         let b = self.coeff(1);
         let c = self.coeff(0);
-        let four = ExactNum::from_u8(4, wrk);
+        let four = ExactNum::from_u8_body(4, wrk);
         let disc = b.sqr_body(wrk, RoundingMode::None).sub_body(
             &four
                 .mul_body(&a, wrk, RoundingMode::None)
@@ -630,7 +633,7 @@ impl ExactNumPoly {
         if disc.is_negative() {
             return Some(Vec::new());
         }
-        let two_a = ExactNum::from_u8(2, wrk).mul_body(&a, wrk, RoundingMode::None);
+        let two_a = ExactNum::from_u8_body(2, wrk).mul_body(&a, wrk, RoundingMode::None);
         if two_a.is_zero() {
             return None;
         }

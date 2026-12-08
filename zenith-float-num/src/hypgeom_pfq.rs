@@ -16,7 +16,7 @@ fn one(p: usize) -> ExactComplex {
 }
 
 fn ui(k: usize, p: usize) -> ExactComplex {
-    ExactComplex::from_real_body(ExactNum::from_u32(k as u32, p), p)
+    ExactComplex::from_real_body(ExactNum::from_u32_body(k as u32, p), p)
 }
 
 fn add_ui(x: &ExactComplex, k: usize, p: usize) -> ExactComplex {

@@ -115,15 +115,18 @@ fn em_bound1(s: &ExactNum, a: &ExactNum, n: u64, m: u64, cc: &mut Consts) -> Opt
     let sigma = { s.rounded_to(wp, UP) };
     let alpha = { a.rounded_to(wp, UP) };
     // A = N+a, B = σ+2M; need A>1 and σ+2M>1.
-    let an = ExactNum::from_u64(n, wp).add_body(&alpha, wp, UP);
-    let s2m = sigma.add_body(&ExactNum::from_u64(two_m, wp), wp, UP);
-    if !an.is_positive() || matches!(an.compare(&ExactNum::from_u8(1, wp)), Some(c) if c <= 0) {
+    let an = ExactNum::from_u64_body(n, wp).add_body(&alpha, wp, UP);
+    let s2m = sigma.add_body(&ExactNum::from_u64_body(two_m, wp), wp, UP);
+    if !an.is_positive() || matches!(an.compare(&ExactNum::from_u8_body(1, wp)), Some(c) if c <= 0)
+    {
         return None;
     }
-    if !s2m.is_positive() || matches!(s2m.compare(&ExactNum::from_u8(1, wp)), Some(c) if c <= 0) {
+    if !s2m.is_positive()
+        || matches!(s2m.compare(&ExactNum::from_u8_body(1, wp)), Some(c) if c <= 0)
+    {
         return None;
     }
-    let bm1 = s2m.sub_body(&ExactNum::from_u8(1, wp), wp, UP);
+    let bm1 = s2m.sub_body(&ExactNum::from_u8_body(1, wp), wp, UP);
     if !bm1.is_positive() {
         return None;
     }
@@ -134,9 +137,12 @@ fn em_bound1(s: &ExactNum, a: &ExactNum, n: u64, m: u64, cc: &mut Consts) -> Opt
     // I0 = 1 / (A^{B-1} (B-1)), I1 = (1+(B-1)ln A) / (A^{B-1} (B-1)^2).
     let a_pow = an.pow_body(&bm1, wp, UP, cc);
     let den0 = a_pow.mul_body(&bm1, wp, UP);
-    let i0 = ExactNum::from_u8(1, wp).div_body(&den0, wp, UP);
-    let one_plus =
-        ExactNum::from_u8(1, wp).add_body(&ExactNum::mul_ref_body(&bm1, &ln_a, wp, UP), wp, UP);
+    let i0 = ExactNum::from_u8_body(1, wp).div_body(&den0, wp, UP);
+    let one_plus = ExactNum::from_u8_body(1, wp).add_body(
+        &ExactNum::mul_ref_body(&bm1, &ln_a, wp, UP),
+        wp,
+        UP,
+    );
     let den1 = den0.mul_body(&bm1, wp, UP);
     let i1 = one_plus.div_body(&den1, wp, UP);
 
@@ -146,17 +152,21 @@ fn em_bound1(s: &ExactNum, a: &ExactNum, n: u64, m: u64, cc: &mut Consts) -> Opt
         let _ = t.set_precision_body(wp, UP);
         t
     };
-    let mut f0 = ExactNum::from_u8(1, wp);
+    let mut f0 = ExactNum::from_u8_body(1, wp);
     let mut harm = ExactNum::new_body(wp);
     for i in 0..two_m {
-        let term = ExactNum::add_ref_body(&sabs, &ExactNum::from_u64(i, wp), wp, UP);
+        let term = ExactNum::add_ref_body(&sabs, &ExactNum::from_u64_body(i, wp), wp, UP);
         if !term.is_positive() || term.is_zero() {
             // A zero factor makes the |s|-rising vanish; the length-2 jet
             // of the true rising factorial does not. Treat as "bound failed".
             return None;
         }
         f0 = f0.mul_body(&term, wp, UP);
-        harm = harm.add_body(&ExactNum::from_u8(1, wp).div_body(&term, wp, UP), wp, UP);
+        harm = harm.add_body(
+            &ExactNum::from_u8_body(1, wp).div_body(&term, wp, UP),
+            wp,
+            UP,
+        );
     }
     let f1 = ExactNum::mul_ref_body(&f0, &harm, wp, UP);
     let r0 = ExactNum::mul_ref_body(&f0, &i0, wp, UP);
@@ -167,9 +177,9 @@ fn em_bound1(s: &ExactNum, a: &ExactNum, n: u64, m: u64, cc: &mut Consts) -> Opt
     );
     // 4 / (2π)^{2M}
     let pi = cc.pi_body(wp, UP);
-    let two_pi = ExactNum::from_u8(2, wp).mul_body(&pi, wp, UP);
-    let pow = two_pi.pow_body(&ExactNum::from_u64(two_m, wp), wp, UP, cc);
-    let scale = ExactNum::from_u8(4, wp).div_body(&pow, wp, UP);
+    let two_pi = ExactNum::from_u8_body(2, wp).mul_body(&pi, wp, UP);
+    let pow = two_pi.pow_body(&ExactNum::from_u64_body(two_m, wp), wp, UP, cc);
+    let scale = ExactNum::from_u8_body(4, wp).div_body(&pow, wp, UP);
     let b0 = r0.mul_body(&scale, wp, UP);
     let b1 = r1.mul_body(&scale, wp, UP);
     let mag = if matches!(b1.compare(&b0), Some(c) if c > 0) { b1 } else { b0 };
@@ -185,11 +195,11 @@ fn a_pow_neg_s_mag(s: &ExactNum, a: &ExactNum, cc: &mut Consts) -> ExactNum {
     let aa = a.rounded_to(wp, UP);
     let ss = s.rounded_to(wp, UP);
     if aa.is_zero() {
-        return ExactNum::from_u8(1, wp);
+        return ExactNum::from_u8_body(1, wp);
     }
     let v = aa.pow_body(&ss.neg(), wp, UP, cc);
     if v.is_nan() || v.is_inf() || v.is_zero() {
-        ExactNum::from_u8(1, wp)
+        ExactNum::from_u8_body(1, wp)
     } else {
         v.abs()
     }
@@ -258,7 +268,7 @@ fn bernoulli_even(m: usize, p: usize) -> Option<Vec<ExactNum>> {
 /// with `deflate = false`.
 fn em_sum(s: &ExactNum, a: &ExactNum, n: u64, m: u64, p: usize, cc: &mut Consts) -> Option<Jet> {
     let p = p.saturating_add(2 * (bit_count(n) as usize + 2));
-    let one = ExactNum::from_u8(1, p);
+    let one = ExactNum::from_u8_body(1, p);
     #[cfg(all(test, feature = "std"))]
     let t_powsum = std::time::Instant::now();
     let mut sum = if let Some(fast) = powsum_s_minus_one(s, a, n, p, cc) {
@@ -268,7 +278,7 @@ fn em_sum(s: &ExactNum, a: &ExactNum, n: u64, m: u64, p: usize, cc: &mut Consts)
     } else {
         let mut sum = Jet::zero(p);
         for k in 0..n {
-            let t = ExactNum::from_u64(k, WORD_BIT_SIZE).add_body(a, p, NR);
+            let t = ExactNum::from_u64_body(k, WORD_BIT_SIZE).add_body(a, p, NR);
             if !t.is_positive() {
                 return None;
             }
@@ -276,7 +286,7 @@ fn em_sum(s: &ExactNum, a: &ExactNum, n: u64, m: u64, p: usize, cc: &mut Consts)
         }
         sum
     };
-    let na = ExactNum::from_u64(n, WORD_BIT_SIZE).add_body(a, p, NR);
+    let na = ExactNum::from_u64_body(n, WORD_BIT_SIZE).add_body(a, p, NR);
     // t = (N+a)^{-(s+x)}
     let tjet = invpow_jet(&na, s, p, cc);
     // u = (N+a)^{1-(s+x)} / ((s-1)+x)
@@ -284,14 +294,14 @@ fn em_sum(s: &ExactNum, a: &ExactNum, n: u64, m: u64, p: usize, cc: &mut Consts)
     if sm1.is_zero() {
         return None;
     }
-    let v = ExactNum::sub_ref_body(s, &ExactNum::from_u8(1, p), p, NR);
+    let v = ExactNum::sub_ref_body(s, &ExactNum::from_u8_body(1, p), p, NR);
     let u_pow = invpow_jet(&na, &v, p, cc);
     // divide by (s-1)+x: u0 = w0/(s-1), u1 = (w1 - u0)/(s-1)
     let u0 = ExactNum::div_ref_body(&u_pow.c0, &sm1, p, NR);
     let u1 = ExactNum::sub_ref_body(&u_pow.c1, &u0, p, NR).div_body(&sm1, p, NR);
     sum = sum.add(&Jet { c0: u0, c1: u1 }, p);
     // + 1/2 t
-    let half = ExactNum::from_u8(1, p).ldexp_body(-1, p, NR);
+    let half = ExactNum::from_u8_body(1, p).ldexp_body(-1, p, NR);
     sum = sum.add(&tjet.scale(&half, p), p);
 
     #[cfg(all(test, feature = "std"))]
@@ -314,17 +324,21 @@ fn em_sum(s: &ExactNum, a: &ExactNum, n: u64, m: u64, p: usize, cc: &mut Consts)
         // them at dest `p` made each of the ~10^4 tail steps a full-width mul.
         let splus0 = ExactNum::add_ref_body(
             s,
-            &ExactNum::from_u64((2 * r - 1) as u64, WORD_BIT_SIZE),
+            &ExactNum::from_u64_body((2 * r - 1) as u64, WORD_BIT_SIZE),
             p,
             NR,
         );
         term = term.mul_cpx(&splus0, p);
-        let splus1 =
-            ExactNum::add_ref_body(s, &ExactNum::from_u64((2 * r) as u64, WORD_BIT_SIZE), p, NR);
+        let splus1 = ExactNum::add_ref_body(
+            s,
+            &ExactNum::from_u64_body((2 * r) as u64, WORD_BIT_SIZE),
+            p,
+            NR,
+        );
         term = term.mul_cpx(&splus1, p);
         let den = ExactNum::mul_ref_body(
             &na2,
-            &ExactNum::from_u64((2 * r + 1) as u64 * (2 * r + 2) as u64, WORD_BIT_SIZE),
+            &ExactNum::from_u64_body((2 * r + 1) as u64 * (2 * r + 2) as u64, WORD_BIT_SIZE),
             p,
             NR,
         );
@@ -363,8 +377,8 @@ pub(crate) fn hurwitz_em_jet(
 static ZETA_PRIME_M1: std::sync::RwLock<Option<ExactNum>> = std::sync::RwLock::new(None);
 
 fn zeta_prime_minus_one_uncached(p: usize, cc: &mut Consts) -> ExactNum {
-    let s = ExactNum::from_i32(-1, p);
-    let a = ExactNum::from_u8(1, p);
+    let s = ExactNum::from_i32_body(-1, p);
+    let a = ExactNum::from_u8_body(1, p);
     match hurwitz_em_jet(&s, &a, p, cc) {
         Some((_, zp)) => zp,
         None => ExactNum::nan(Some(crate::Error::InvalidArgument)),
@@ -411,18 +425,18 @@ pub(crate) fn log_barnes_g_zeta(z: &ExactNum, p: usize, cc: &mut Consts) -> Exac
     // for G(±1/2) after the recurrence for the negative argument.
     let zp = if is_exact_half(z, p) {
         let ln2 = cc.ln_2_body(p, NR);
-        ln2.div_body(&ExactNum::from_u32(24, p), p, NR)
+        ln2.div_body(&ExactNum::from_u32_body(24, p), p, NR)
             .neg()
             .sub_body(&c.ldexp_ref_body(-1, p, NR), p, NR)
     } else {
-        let s = ExactNum::from_i32(-1, p);
+        let s = ExactNum::from_i32_body(-1, p);
         let Some((_, zp)) = hurwitz_em_jet(&s, z, p, cc) else {
             return ExactNum::nan(Some(crate::Error::InvalidArgument));
         };
         zp
     };
     let lng = z.ln_gamma_body(p, NR, cc);
-    let zm1 = ExactNum::sub_ref_body(z, &ExactNum::from_u8(1, p), p, NR);
+    let zm1 = ExactNum::sub_ref_body(z, &ExactNum::from_u8_body(1, p), p, NR);
     zm1.mul_body(&lng, p, NR)
         .sub_body(&zp, p, NR)
         .add_body(&c, p, NR)
@@ -454,7 +468,7 @@ fn sum_k_ln_k(n: u64, p: usize, cc: &mut Consts) -> ExactNum {
 }
 
 fn is_exact_one(x: &ExactNum, p: usize) -> bool {
-    matches!(x.compare(&ExactNum::from_u8(1, p)), Some(0))
+    matches!(x.compare(&ExactNum::from_u8_body(1, p)), Some(0))
 }
 
 fn is_exact_half(x: &ExactNum, p: usize) -> bool {
@@ -463,7 +477,7 @@ fn is_exact_half(x: &ExactNum, p: usize) -> bool {
 }
 
 fn is_exact_neg_one(x: &ExactNum, p: usize) -> bool {
-    matches!(x.compare(&ExactNum::from_i32(-1, p)), Some(0))
+    matches!(x.compare(&ExactNum::from_i32_body(-1, p)), Some(0))
 }
 
 /// Memory cap for the dense `k^{-s}` tables (two arrays of `ExactNum`).
@@ -486,13 +500,13 @@ fn powsum_term_from_ln(
     cc: &mut Consts,
 ) -> Option<Jet> {
     let inv = if k <= 1 {
-        ExactNum::from_u8(1, p)
+        ExactNum::from_u8_body(1, p)
     } else if is_exact_half(s, p) {
-        ExactNum::from_u64(k, p)
+        ExactNum::from_u64_body(k, p)
             .sqrt_body(p, NR)
             .reciprocal_body(p, NR)
     } else if s.is_int() {
-        ExactNum::from_u64(k, p).pow_body(&s.neg_ref(), p, NR, cc)
+        ExactNum::from_u64_body(k, p).pow_body(&s.neg_ref(), p, NR, cc)
     } else {
         ExactNum::mul_ref_body(s, ln, p, NR)
             .neg()
@@ -535,7 +549,7 @@ fn powsum_sieved(s: &ExactNum, a: &ExactNum, n: u64, p: usize, cc: &mut Consts) 
     }
     if n == 1 {
         return Some(Jet {
-            c0: ExactNum::from_u8(1, p),
+            c0: ExactNum::from_u8_body(1, p),
             c1: ExactNum::new_body(p),
         });
     }
@@ -598,7 +612,7 @@ fn powsum_sieved(s: &ExactNum, a: &ExactNum, n: u64, p: usize, cc: &mut Consts) 
         let ku = k as usize;
         let t = if k == 1 {
             Jet {
-                c0: ExactNum::from_u8(1, p),
+                c0: ExactNum::from_u8_body(1, p),
                 c1: ExactNum::new_body(p),
             }
         } else if divisors[(ku - 1) / 2] == 0 {
@@ -707,11 +721,11 @@ fn powsum_sieved_factored(
         }
     }
 
-    let mut c0 = ExactNum::from_u8(1, p);
+    let mut c0 = ExactNum::from_u8_body(1, p);
     let mut c1 = ExactNum::new_body(p);
     for k in 2..=n_us {
         let mut rem = k as u32;
-        let mut inv = ExactNum::from_u8(1, p);
+        let mut inv = ExactNum::from_u8_body(1, p);
         let mut lnk = ExactNum::new_body(p);
         while rem > 1 {
             let pr = spf[rem as usize];

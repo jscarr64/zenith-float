@@ -112,7 +112,10 @@ pub(crate) fn compact_complex_zero(re_neg: bool, im_neg: bool) -> ExactComplex {
 
 /// Compact `1 + 0i`.
 pub(crate) fn compact_one() -> ExactComplex {
-    ExactComplex::new(ExactNum::from_u8(1, DEFAULT_P), compact_signed_zero(false))
+    ExactComplex::new(
+        ExactNum::from_u8_body(1, DEFAULT_P),
+        compact_signed_zero(false),
+    )
 }
 
 /// Compact `±∞ ± 0i`.
@@ -174,7 +177,7 @@ impl ExactComplex {
     /// Body of [`Self::one`]: the same computation without the ceiling check, for the kernels at
     /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
     pub(crate) fn one_body(p: usize) -> Self {
-        Self::new(ExactNum::from_u8(1, p), ExactNum::new_body(p))
+        Self::new(ExactNum::from_u8_body(1, p), ExactNum::new_body(p))
     }
 
     /// `0 + 1i` at precision `p`.
@@ -188,7 +191,7 @@ impl ExactComplex {
     /// Body of [`Self::i`]: the same computation without the ceiling check, for the kernels at
     /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
     pub(crate) fn i_body(p: usize) -> Self {
-        Self::new(ExactNum::new_body(p), ExactNum::from_u8(1, p))
+        Self::new(ExactNum::new_body(p), ExactNum::from_u8_body(1, p))
     }
 
     /// True if this operation rounded either part. Operations on `ExactComplex` report the
@@ -907,12 +910,12 @@ impl ExactComplex {
     }
 
     fn is_one(z: &Self) -> bool {
-        z.im.is_zero() && z.re.compare(&ExactNum::from_u8(1, WORD_BIT_SIZE)) == Some(0)
+        z.im.is_zero() && z.re.compare(&ExactNum::from_u8_body(1, WORD_BIT_SIZE)) == Some(0)
     }
 
     /// `z = ±i` (the poles of `atan`).
     fn is_pm_i(&self) -> bool {
-        self.re.is_zero() && self.im.abs_cmp(&ExactNum::from_u8(1, WORD_BIT_SIZE)) == Some(0)
+        self.re.is_zero() && self.im.abs_cmp(&ExactNum::from_u8_body(1, WORD_BIT_SIZE)) == Some(0)
     }
 
     fn finite_pair(z: &Self) -> bool {
@@ -932,14 +935,14 @@ impl ExactComplex {
         let y2 = y.ldexp_ref_body(1, pw, n);
         let (s2y, c2y) = y2.sin_cos_body(pw, n, cc);
         let big = matches!(
-            x.abs_cmp(&ExactNum::from_u32(u32::try_from(pw).unwrap_or(u32::MAX), WORD_BIT_SIZE)),
+            x.abs_cmp(&ExactNum::from_u32_body(u32::try_from(pw).unwrap_or(u32::MAX), WORD_BIT_SIZE)),
             Some(o) if o > 0
         );
         if big {
             let e = x2.abs_ref().neg().exp_body(pw, n, cc);
             let two_e = e.ldexp_ref_body(1, pw, n);
             let e2 = e.sqr_body(pw, n);
-            let den = ExactNum::from_u8(1, pw)
+            let den = ExactNum::from_u8_body(1, pw)
                 .add_body(&ExactNum::mul_ref_body(&c2y, &two_e, pw, n), pw, n)
                 .add_body(&e2, pw, n);
             let delta = c2y
@@ -953,13 +956,13 @@ impl ExactComplex {
                 .is_some_and(|e| i128::from(e) < -(i128::try_from(pw).unwrap_or(i128::MAX)) - 4);
             let mut re = if tiny && !delta.is_zero() {
                 let pe = pw.saturating_add(8);
-                let mut t = ExactNum::from_u8(1, pe).ldexp_body(-(pw as Exponent) - 4, pe, n);
+                let mut t = ExactNum::from_u8_body(1, pe).ldexp_body(-(pw as Exponent) - 4, pe, n);
                 if delta.is_negative() {
                     t = t.neg();
                 }
-                ExactNum::from_u8(1, pe).sub_body(&t, pe, n)
+                ExactNum::from_u8_body(1, pe).sub_body(&t, pe, n)
             } else {
-                ExactNum::from_u8(1, pw).sub_body(&delta, pw, n)
+                ExactNum::from_u8_body(1, pw).sub_body(&delta, pw, n)
             };
             if x.is_negative() {
                 re = re.neg();
@@ -1080,7 +1083,7 @@ impl ExactComplex {
         let ax = self.re.abs_ref();
         let h = a.add_body(&ax, pw, n).ldexp_body(-1, pw, n);
         let t = h.sqrt_body(pw, n);
-        let t2 = ExactNum::mul_ref_body(&t, &ExactNum::from_u8(2, WORD_BIT_SIZE), pw, n);
+        let t2 = ExactNum::mul_ref_body(&t, &ExactNum::from_u8_body(2, WORD_BIT_SIZE), pw, n);
         let ay = self.im.abs_ref();
         let u = ay.div_body(&t2, pw, n);
         let neg_im = self.im.is_negative();
@@ -1242,7 +1245,7 @@ impl ExactComplex {
     /// real `log` (correctly rounded, with its exact-dyadic check, e.g. `log_2 8 = 3`) and the
     /// exact zero imaginary part of `(ln z)/(ln base)`. `None` otherwise; operands are finite.
     fn log_exact(&self, base: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Option<Self> {
-        let one = ExactNum::from_u8(1, WORD_BIT_SIZE);
+        let one = ExactNum::from_u8_body(1, WORD_BIT_SIZE);
         let is_one = |z: &Self| z.im.is_zero() && z.re.compare(&one) == Some(0);
         let is_zero = |z: &Self| z.re.is_zero() && z.im.is_zero();
         if is_zero(self) || is_zero(base) || is_one(base) {
@@ -1259,7 +1262,7 @@ impl ExactComplex {
             if crate::complex_special::nan_if_dest_unallocatable(p).is_some() {
                 return Some(crate::complex::compact_one());
             }
-            let mut re = ExactNum::from_u8(1, round_p(p));
+            let mut re = ExactNum::from_u8_body(1, round_p(p));
             if let Err(e) = re.set_precision_body(p, rm) {
                 return Some(Self::new(ExactNum::nan(Some(e)), ExactNum::nan(Some(e))));
             }
@@ -1310,7 +1313,10 @@ impl ExactComplex {
             return n;
         }
         let minus_one = self.im.is_zero()
-            && self.re.compare(&ExactNum::from_u8(1, WORD_BIT_SIZE).neg()) == Some(0);
+            && self
+                .re
+                .compare(&ExactNum::from_u8_body(1, WORD_BIT_SIZE).neg())
+                == Some(0);
         if !Self::finite_pair(self) || minus_one {
             let p_x = Self::work_p(p);
             return Self::one_body(p_x)
@@ -1327,7 +1333,8 @@ impl ExactComplex {
             rm,
             cc,
             |pw, cc| {
-                let two_x = ExactNum::from_u8(2, WORD_BIT_SIZE).add_body(x, pw, RoundingMode::None);
+                let two_x =
+                    ExactNum::from_u8_body(2, WORD_BIT_SIZE).add_body(x, pw, RoundingMode::None);
                 let t = ExactNum::mul_ref_body(x, &two_x, pw, RoundingMode::None).add_body(
                     &y.sqr_body(pw, RoundingMode::None),
                     pw,
@@ -1336,17 +1343,18 @@ impl ExactComplex {
                 let re =
                     t.log1p_body(pw, RoundingMode::None, cc)
                         .ldexp_body(-1, pw, RoundingMode::None);
-                let one_x = ExactNum::from_u8(1, WORD_BIT_SIZE).add_body(x, pw, RoundingMode::None);
+                let one_x =
+                    ExactNum::from_u8_body(1, WORD_BIT_SIZE).add_body(x, pw, RoundingMode::None);
                 let im = y.atan2_body(&one_x, pw, RoundingMode::None, cc);
                 Self::new(re, im)
             },
             |q, cc| {
                 let x = RB::exact(self.re.clone());
                 let y = RB::exact(self.im.clone());
-                let two_x = RB::exact(ExactNum::from_u8(2, WORD_BIT_SIZE)).add(&x, q)?;
+                let two_x = RB::exact(ExactNum::from_u8_body(2, WORD_BIT_SIZE)).add(&x, q)?;
                 let t = x.mul(&two_x, q)?.add(&y.sqr(q)?, q)?;
                 let re = t.log1p(q, cc)?.scale2(-1)?;
-                let one_x = RB::exact(ExactNum::from_u8(1, WORD_BIT_SIZE)).add(&x, q)?;
+                let one_x = RB::exact(ExactNum::from_u8_body(1, WORD_BIT_SIZE)).add(&x, q)?;
                 let im = y.atan2(&one_x, q, cc)?;
                 Some(CB::from_parts(re, im))
             },
@@ -1604,14 +1612,17 @@ impl ExactComplex {
             cc,
             |pw, cc| {
                 let ln = self.ln_body(pw, RoundingMode::None, cc);
-                let nn = Self::from_real_body(ExactNum::from_u32(n as u32, pw), pw);
+                let nn = Self::from_real_body(ExactNum::from_u32_body(n as u32, pw), pw);
                 ln.div_body(&nn, pw, RoundingMode::None)
                     .exp_body(pw, RoundingMode::None, cc)
             },
             |q, cc| {
                 CB::exact(self)
                     .ln(q, cc)?
-                    .div_real(&RB::exact(ExactNum::from_u32(n as u32, WORD_BIT_SIZE)), q)?
+                    .div_real(
+                        &RB::exact(ExactNum::from_u32_body(n as u32, WORD_BIT_SIZE)),
+                        q,
+                    )?
                     .exp(q, cc)
             },
         )
@@ -1999,10 +2010,10 @@ impl ExactComplex {
                 let m = mag.nth_root_body(n, pw, nr);
                 let pi_q = cc
                     .pi_body(pw, nr)
-                    .mul_body(&ExactNum::from_i64(num, pw), pw, nr)
-                    .div_body(&ExactNum::from_i64(den, pw), pw, nr);
+                    .mul_body(&ExactNum::from_i64_body(num, pw), pw, nr)
+                    .div_body(&ExactNum::from_i64_body(den, pw), pw, nr);
                 let part = |ex: Option<i64>, cc: &mut Consts, sin: bool| match ex {
-                    Some(v) => ExactNum::mul_ref_body(&m, &ExactNum::from_i64(v, pw), pw, nr)
+                    Some(v) => ExactNum::mul_ref_body(&m, &ExactNum::from_i64_body(v, pw), pw, nr)
                         .ldexp_body(-1, pw, nr),
                     None => {
                         let t =
@@ -2023,8 +2034,9 @@ impl ExactComplex {
                     };
                     let wp = p.max(64).saturating_add(64);
                     let nr = RoundingMode::None;
-                    let mut want = ExactNum::mul_ref_body(&m, &ExactNum::from_i64(c, wp), wp, nr)
-                        .ldexp_body(-1, wp, nr);
+                    let mut want =
+                        ExactNum::mul_ref_body(&m, &ExactNum::from_i64_body(c, wp), wp, nr)
+                            .ldexp_body(-1, wp, nr);
                     if want.set_precision_body(p, rm).is_err() {
                         return part;
                     }
@@ -2042,7 +2054,11 @@ impl ExactComplex {
         let nr = RoundingMode::None;
         let n_u32 = u32::try_from(n).ok()?;
         let root = |pw: usize, cc: &mut Consts| {
-            let ninv = ExactNum::from_u32(1, pw).div_body(&ExactNum::from_u32(n_u32, pw), pw, nr);
+            let ninv = ExactNum::from_u32_body(1, pw).div_body(
+                &ExactNum::from_u32_body(n_u32, pw),
+                pw,
+                nr,
+            );
             let l = self.ln_body(pw, nr, cc);
             Self::new(l.re.mul_body(&ninv, pw, nr), l.im.mul_body(&ninv, pw, nr))
                 .exp_body(pw, nr, cc)
@@ -2055,7 +2071,7 @@ impl ExactComplex {
                 return v;
             };
             if ev < eo - Exponent::try_from(round_p(p) + WORD_BIT_SIZE).unwrap_or(Exponent::MAX) {
-                let mut z = ExactNum::from_u8(0, WORD_BIT_SIZE);
+                let mut z = ExactNum::from_u8_body(0, WORD_BIT_SIZE);
                 if let Some(sg) = v.sign() {
                     z.set_sign(sg);
                 }
@@ -2178,11 +2194,11 @@ impl ExactComplex {
     /// `(sin(π yu), cos(π yu))`, with exact `0, ±1` when `2 yu` is an integer.
     fn cos_sin_pi_times(yu: &ExactNum, p: usize, cc: &mut Consts) -> Option<(ExactNum, ExactNum)> {
         let n = RoundingMode::None;
-        let t = yu.rem(&ExactNum::from_u8(2, WORD_BIT_SIZE));
+        let t = yu.rem(&ExactNum::from_u8_body(2, WORD_BIT_SIZE));
         let two_t = t.ldexp_ref_body(1, p.max(t.precision().unwrap_or(p)) + 2, n);
         if two_t.is_int() {
             let k = two_t.to_i64(RoundingMode::ToZero).ok()?.rem_euclid(4);
-            let (one, zero) = (ExactNum::from_u8(1, p), || ExactNum::new_body(p));
+            let (one, zero) = (ExactNum::from_u8_body(1, p), || ExactNum::new_body(p));
             Some(match k {
                 0 => (zero(), one),
                 1 => (one, zero()),
@@ -2207,7 +2223,7 @@ impl ExactComplex {
         let m = self.axis_half_turns()?;
         let imag_axis = self.re.is_zero() && !self.im.is_zero();
         let r = if imag_axis { self.im.abs_ref() } else { self.re.abs_ref() };
-        let one = ExactNum::from_u8(1, p);
+        let one = ExactNum::from_u8_body(1, p);
         let r_is_one = r.compare(&one) == Some(0);
         let ra = r.pow_body(a, p, n, cc);
         if !finite_val(&ra) {
@@ -2216,7 +2232,7 @@ impl ExactComplex {
         let pi = cc.pi_body(p, n);
         let theta = pi
             .ldexp_ref_body(-1, p, n)
-            .mul_body(&ExactNum::from_i32(m, p), p, n);
+            .mul_body(&ExactNum::from_i32_body(m, p), p, n);
         let mag = if m == 0 || b.is_zero() {
             ra
         } else {
@@ -2288,7 +2304,7 @@ impl ExactComplex {
         let m = self.axis_half_turns()?;
         let imag_axis = self.re.is_zero() && !self.im.is_zero();
         let r = if imag_axis { self.im.abs_ref() } else { self.re.abs_ref() };
-        let one = ExactNum::from_u8(1, p);
+        let one = ExactNum::from_u8_body(1, p);
         let r_is_one = r.compare(&one) == Some(0);
         // Enclose π (and ln r) in a ball so exp(-b m π/2) and the angle
         // contain the exact values; RB::rounded(exp(-π_q)) is too tight and
@@ -2296,9 +2312,9 @@ impl ExactComplex {
         let pi_b = RB::rounded(cc.pi_body(p, n), p)?;
         let theta_b = pi_b
             .scale2(-1)?
-            .mul(&RB::exact(ExactNum::from_i32(m, p)), p)?;
+            .mul(&RB::exact(ExactNum::from_i32_body(m, p)), p)?;
         let ra = if r_is_one {
-            RB::exact(ExactNum::from_u8(1, p))
+            RB::exact(ExactNum::from_u8_body(1, p))
         } else {
             RB::exact(r.clone())
                 .ln(p, cc)?
@@ -2401,12 +2417,12 @@ impl ExactComplex {
         } else {
             y
         };
-        let t = yu.rem(&ExactNum::from_u8(2, WORD_BIT_SIZE));
+        let t = yu.rem(&ExactNum::from_u8_body(2, WORD_BIT_SIZE));
         let two_t = t.ldexp_ref_body(1, p.max(t.precision().unwrap_or(p)) + 2, n);
         let (sn, cs) = if two_t.is_int() {
             // t ∈ {0, ±1/2, ±1, ±3/2}: exact cos πt and sin πt.
             let k = two_t.to_i64(RoundingMode::ToZero).ok()?.rem_euclid(4);
-            let (one, zero) = (ExactNum::from_u8(1, p), || ExactNum::new_body(p));
+            let (one, zero) = (ExactNum::from_u8_body(1, p), || ExactNum::new_body(p));
             match k {
                 0 => (zero(), one),
                 1 => (one, zero()),
@@ -2474,12 +2490,12 @@ impl ExactComplex {
         } else {
             y
         };
-        let t = yu.rem(&ExactNum::from_u8(2, WORD_BIT_SIZE));
+        let t = yu.rem(&ExactNum::from_u8_body(2, WORD_BIT_SIZE));
         let two_t = t.ldexp_ref_body(1, p.max(t.precision().unwrap_or(p)) + 2, n);
         let (sn, cs) = if two_t.is_int() {
             // t ∈ {0, ±1/2, ±1, ±3/2}: exact cos πt and sin πt.
             let k = two_t.to_i64(RoundingMode::ToZero).ok()?.rem_euclid(4);
-            let (one, zero) = (ExactNum::from_u8(1, p), || ExactNum::new_body(p));
+            let (one, zero) = (ExactNum::from_u8_body(1, p), || ExactNum::new_body(p));
             let (s, c) = match k {
                 0 => (zero(), one),
                 1 => (one, zero()),
@@ -2655,7 +2671,7 @@ impl ExactComplex {
         if !(self.im.is_zero() && self.im.is_negative()) {
             return false;
         }
-        let one = ExactNum::from_u8(1, WORD_BIT_SIZE);
+        let one = ExactNum::from_u8_body(1, WORD_BIT_SIZE);
         matches!(self.re.abs_cmp(&one), Some(ord) if ord > 0)
     }
 
@@ -2730,7 +2746,7 @@ impl ExactComplex {
                 z
             }
         };
-        let one = ExactNum::from_u8(1, WORD_BIT_SIZE);
+        let one = ExactNum::from_u8_body(1, WORD_BIT_SIZE);
         let le1 = |x: &ExactNum, strict: bool| matches!(x.abs_cmp(&one), Some(c) if c < 0 || (!strict && c == 0));
         let (x, y) = (&self.re, &self.im);
         // `±f` correctly rounded: a negated value is rounded with the mirrored mode.
@@ -2863,7 +2879,7 @@ impl ExactComplex {
         if !self.re.is_zero() {
             return None;
         }
-        let one = ExactNum::from_u8(1, WORD_BIT_SIZE);
+        let one = ExactNum::from_u8_body(1, WORD_BIT_SIZE);
         match self.im.abs_cmp(&one) {
             Some(c) if c < 0 => Some(Self::new(
                 signed_zero(&self.re),
@@ -3068,7 +3084,7 @@ impl ExactComplex {
             let xneg = self.re.is_negative();
             let ineg = self.im.is_negative();
             return crate::complex_ball::ziv_complex_ball(p, rm, |q| {
-                let one = RB::exact(ExactNum::from_u8(1, WORD_BIT_SIZE));
+                let one = RB::exact(ExactNum::from_u8_body(1, WORD_BIT_SIZE));
                 let lp = a.add(&one, q)?.ln(q, cc)?;
                 let lm = a.sub(&one, q)?.ln(q, cc)?;
                 let re = lp.sub(&lm, q)?.scale2(-1)?;

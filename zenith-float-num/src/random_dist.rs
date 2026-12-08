@@ -23,7 +23,7 @@ fn finite_pos(x: &ExactNum) -> bool {
 fn random_unit(p: usize, rm: RoundingMode) -> ExactNum {
     let pw = p.max(WORD_BIT_SIZE);
     let nwords = pw.div_ceil(WORD_BIT_SIZE);
-    let mut acc = ExactNum::from_u8(0, pw);
+    let mut acc = ExactNum::from_u8_body(0, pw);
     for _ in 0..nwords {
         let w: Word = random();
         acc = acc.ldexp_body(WORD_BIT_SIZE as Exponent, pw, RoundingMode::None);
@@ -104,8 +104,8 @@ impl ExactNum {
         let none = RoundingMode::None;
         let u1 = random_unit_open(pw, none);
         let u2 = random_unit(pw, none);
-        let two = ExactNum::from_u8(2, pw);
-        let r = ExactNum::from_i8(-2, pw)
+        let two = ExactNum::from_u8_body(2, pw);
+        let r = ExactNum::from_i8_body(-2, pw)
             .mul_body(&u1.ln_body(pw, none, cc), pw, none)
             .sqrt_body(pw, none);
         let theta = two

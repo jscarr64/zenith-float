@@ -27,7 +27,7 @@ fn rm() -> RoundingMode {
 fn z_on_lower_cut(z: &ExactComplex, p: usize) -> ExactComplex {
     if z.im().is_zero()
         && !z.im().is_negative()
-        && matches!(z.re().compare(&ExactNum::from_u8(1, p)), Some(cmp) if cmp > 0)
+        && matches!(z.re().compare(&ExactNum::from_u8_body(1, p)), Some(cmp) if cmp > 0)
     {
         let mut im = z.im().clone();
         im.set_sign(crate::Sign::Neg);
@@ -56,7 +56,7 @@ fn is_c_zero(z: &ExactComplex) -> bool {
 }
 
 fn is_c_one(z: &ExactComplex, p: usize) -> bool {
-    z.im().is_zero() && z.re().compare(&ExactNum::from_u8(1, p)) == Some(0)
+    z.im().is_zero() && z.re().compare(&ExactNum::from_u8_body(1, p)) == Some(0)
 }
 
 fn c_eq(a: &ExactComplex, b: &ExactComplex) -> bool {
@@ -65,7 +65,7 @@ fn c_eq(a: &ExactComplex, b: &ExactComplex) -> bool {
 
 fn abs_lt_one(z: &ExactComplex, p: usize) -> bool {
     let az = z.abs_body(p, rm());
-    matches!(az.compare(&ExactNum::from_u8(1, p)), Some(c) if c < 0)
+    matches!(az.compare(&ExactNum::from_u8_body(1, p)), Some(c) if c < 0)
 }
 
 fn mag64(z: &ExactComplex) -> ExactNum {
@@ -133,7 +133,7 @@ fn hypergeom_series(
 ) -> ExactComplex {
     let mut term = ExactComplex::one_body(p);
     let mut sum = ExactComplex::one_body(p);
-    let tiny = ExactNum::from_u8(1, p).ldexp_body(-((p as Exponent) - 8), p, rm());
+    let tiny = ExactNum::from_u8_body(1, p).ldexp_body(-((p as Exponent) - 8), p, rm());
     // Stop when the term is below 2^-p relative to the sum, past the largest parameter (so the
     // terms are decreasing). Hitting the cap means the series has not converged: NaN rather than
     // a silently truncated value.
@@ -143,7 +143,7 @@ fn hypergeom_series(
         if n > 0 && u64::from(n) > big && term_small_rel(&term, &sum, p) {
             return sum;
         }
-        let nn = ExactComplex::from_real_body(ExactNum::from_u32(n, p), p);
+        let nn = ExactComplex::from_real_body(ExactNum::from_u32_body(n, p), p);
         let n_plus_c = int_plus(n, c, p);
         let n_plus_1 = trim_c(ExactComplex::one_body(p).add_body(&nn, p, rm()));
         let den = trim_c(n_plus_c.mul_body(&n_plus_1, p, rm()));
@@ -197,7 +197,7 @@ fn trim_c(z: ExactComplex) -> ExactComplex {
 /// the sum is exact in a few words, which keeps the per-term products and quotient of the
 /// `p`-bit term cheap at a high working precision.
 fn int_plus(n: u32, a: &ExactComplex, p: usize) -> ExactComplex {
-    trim_c(ExactComplex::from_real_body(ExactNum::from_u32(n, p), p).add_body(a, p, rm()))
+    trim_c(ExactComplex::from_real_body(ExactNum::from_u32_body(n, p), p).add_body(a, p, rm()))
 }
 
 /// Upper bound on `max(|a|, |b|, |c|)` as an integer (saturating).
@@ -271,7 +271,7 @@ fn kummer_z_one(
 /// \({}_2F_1(1,1;2;z)=-\ln(1-z)/z\).
 fn is_112(a: &ExactComplex, b: &ExactComplex, c: &ExactComplex, p: usize) -> bool {
     let one = ExactComplex::one_body(p);
-    let two = ExactComplex::from_real_body(ExactNum::from_u8(2, p), p);
+    let two = ExactComplex::from_real_body(ExactNum::from_u8_body(2, p), p);
     c_eq(a, &one) && c_eq(b, &one) && c_eq(c, &two)
 }
 
@@ -405,7 +405,7 @@ fn log_case_sum(
 ) -> Option<(ExactComplex, Exponent)> {
     let one = ExactComplex::one_body(p);
     let w = one_minus(z, p);
-    let re = |v: u32| ExactComplex::from_real_body(ExactNum::from_u32(v, p), p);
+    let re = |v: u32| ExactComplex::from_real_body(ExactNum::from_u32_body(v, p), p);
     let mf = re(m);
     let gc = c.gamma_at(p, cc);
     let mut max_e = Exponent::MIN;
@@ -418,7 +418,7 @@ fn log_case_sum(
             .mul_body(&rgamma_c(&re(m).add_body(b, p, rm()), p, cc), p, rm());
         let mut t = ExactComplex::one_body(p);
         let mut s = ExactComplex::one_body(p);
-        let one_m = ExactComplex::from_real_body(ExactNum::from_i64(1 - m as i64, p), p);
+        let one_m = ExactComplex::from_real_body(ExactNum::from_i64_body(1 - m as i64, p), p);
         for n in 0..m - 1 {
             let nn = re(n);
             let num = re(n)
@@ -486,9 +486,9 @@ fn log_case_sum(
 }
 
 fn factorial_c(n: u32, p: usize) -> ExactComplex {
-    let mut acc = ExactNum::from_u8(1, p);
+    let mut acc = ExactNum::from_u8_body(1, p);
     for k in 2..=n {
-        acc = acc.mul_body(&ExactNum::from_u32(k, p), p, rm());
+        acc = acc.mul_body(&ExactNum::from_u32_body(k, p), p, rm());
     }
     ExactComplex::from_real_body(acc, p)
 }
@@ -558,7 +558,7 @@ fn near_int_loss(a: &ExactComplex, b: &ExactComplex, c: &ExactComplex, p: usize)
     };
     let (re, im) = cab.into_parts();
     let f = re.fract().abs();
-    let g = ExactNum::from_u8(1, p).sub_body(&f, p, rm());
+    let g = ExactNum::from_u8_body(1, p).sub_body(&f, p, rm());
     let re_e = e(&f).min(e(&g));
     let dist_e = re_e.max(e(&im));
     usize::try_from(-dist_e).unwrap_or(0)
@@ -665,7 +665,7 @@ fn inv_log_sum(
     p: usize,
     cc: &mut Consts,
 ) -> Option<(ExactComplex, Exponent)> {
-    let re = |v: u32| ExactComplex::from_real_body(ExactNum::from_u32(v, p), p);
+    let re = |v: u32| ExactComplex::from_real_body(ExactNum::from_u32_body(v, p), p);
     let one = ExactComplex::one_body(p);
     let mz = z.neg_via_mul();
     let lnmz = mz.ln_body(p, rm(), cc);
@@ -849,7 +849,7 @@ fn hypergeom_at(
     // |z| ≥ 1) and the generic 1 − z transform is singular, so use the logarithmic connection.
     if let Some(m) = int_cab(a, b, c, p) {
         let omz = ExactComplex::one_body(p).sub_body(z, p, rm());
-        let half = ExactNum::from_u8(1, p).div_body(&ExactNum::from_u8(2, p), p, rm());
+        let half = ExactNum::from_u8_body(1, p).div_body(&ExactNum::from_u8_body(2, p), p, rm());
         let near = matches!(omz.abs_body(p, rm()).compare(&half), Some(o) if o <= 0);
         if seen & (1 << 6) == 0 && (near || (abs_lt_one(&omz, p) && !abs_lt_one(z, p))) {
             return transform_1mz_log([a, b, c], z, m, p, cc, seen | (1 << 6));
@@ -867,7 +867,7 @@ fn hypergeom_at(
         if tag != 1 && seen & (1 << tag) != 0 {
             return;
         }
-        if !mag_lt(&m, &ExactNum::from_u8(1, 64)) {
+        if !mag_lt(&m, &ExactNum::from_u8_body(1, 64)) {
             return;
         }
         if best_m.as_ref().is_none_or(|b| mag_lt(&m, b)) {
@@ -1001,7 +1001,7 @@ impl ExactComplex {
             && b.im().is_zero()
             && c.im().is_zero()
             && z.im().is_zero()
-            && matches!(z.re().compare(&ExactNum::from_u8(1, dest)), Some(o) if o < 0)
+            && matches!(z.re().compare(&ExactNum::from_u8_body(1, dest)), Some(o) if o < 0)
         {
             let r = self
                 .re()

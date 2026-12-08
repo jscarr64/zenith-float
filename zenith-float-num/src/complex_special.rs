@@ -46,7 +46,7 @@ fn stirling_choose_param(z: &ExactComplex, p: usize, digamma: bool) -> (usize, u
     let w_ceil = u32::try_from((beta_pct * prec as u128).div_ceil(100))
         .unwrap_or(u32::MAX)
         .max(1);
-    let w2 = ExactNum::from_u32(w_ceil, wp).sqr_body(wp, RoundingMode::None);
+    let w2 = ExactNum::from_u32_body(w_ceil, wp).sqr_body(wp, RoundingMode::None);
     let one = ExactComplex::one_body(wp);
     // `z + r`; `None` while r = 0 (z read in place).
     let mut shifted: Option<ExactComplex> = None;
@@ -55,7 +55,7 @@ fn stirling_choose_param(z: &ExactComplex, p: usize, digamma: bool) -> (usize, u
         let t = shifted.as_ref().unwrap_or(z);
         let re_lt_one = t.re().is_negative()
             || t.re().is_zero()
-            || matches!(t.re().compare(&ExactNum::from_u8(1, wp)), Some(c) if c < 0);
+            || matches!(t.re().compare(&ExactNum::from_u8_body(1, wp)), Some(c) if c < 0);
         let az2 = t.re().sqr_body(wp, RoundingMode::None).add_body(
             &t.im().sqr_body(wp, RoundingMode::None),
             wp,
@@ -168,7 +168,7 @@ fn add_ui_c(z: &ExactComplex, n: usize, p: usize) -> ExactComplex {
 
 fn exact_from_usize(n: usize, p: usize) -> ExactNum {
     if n <= u32::MAX as usize {
-        ExactNum::from_u32(n as u32, p)
+        ExactNum::from_u32_body(n as u32, p)
     } else {
         ExactNum::from_word_body(n as Word, p)
     }
@@ -197,7 +197,7 @@ fn rising_block_coeffs(k: usize, l: usize) -> Vec<ExactNum> {
         .saturating_mul(((k + l).max(2).ilog2() as usize) + 2)
         .saturating_add(64);
     let p = round_p(bits.max(64));
-    let mut c = alloc::vec![ExactNum::from_u8(1, p)];
+    let mut c = alloc::vec![ExactNum::from_u8_body(1, p)];
     for j in 0..l {
         let a = exact_from_usize(k + j, p);
         let mut nxt = alloc::vec![ExactNum::new_body(p); c.len() + 1];
@@ -327,11 +327,12 @@ pub(crate) fn neg_c(z: ExactComplex) -> ExactComplex {
 }
 
 pub(crate) fn two_c(p: usize) -> ExactComplex {
-    ExactComplex::from_real_body(ExactNum::from_u8(2, p), p)
+    ExactComplex::from_real_body(ExactNum::from_u8_body(2, p), p)
 }
 
 pub(crate) fn half_c(p: usize) -> ExactComplex {
-    let h = ExactNum::from_u8(1, p).div_body(&ExactNum::from_u8(2, p), p, RoundingMode::None);
+    let h =
+        ExactNum::from_u8_body(1, p).div_body(&ExactNum::from_u8_body(2, p), p, RoundingMode::None);
     ExactComplex::from_real_body(h, p)
 }
 
@@ -369,7 +370,7 @@ fn l1_below_series_bound(z: &ExactComplex, p: usize) -> bool {
         (true, false) => ExactNum::sub_ref_body(im, re, p, RoundingMode::None),
         (true, true) => re.neg_via_mul().sub_body(im, p, RoundingMode::None),
     };
-    let bound = ExactNum::from_u32(FADDEEVA_SERIES_L1, p);
+    let bound = ExactNum::from_u32_body(FADDEEVA_SERIES_L1, p);
     matches!(s.compare(&bound), Some(c) if c < 0)
 }
 
@@ -381,7 +382,7 @@ fn use_faddeeva_series(z: &ExactComplex, p: usize) -> bool {
     }
     let az = z.abs_body(p, RoundingMode::None);
     let az2 = az.sqr_body(p, RoundingMode::None);
-    let thresh = ExactNum::from_u32(p.min(u32::MAX as usize) as u32, p);
+    let thresh = ExactNum::from_u32_body(p.min(u32::MAX as usize) as u32, p);
     matches!(az2.compare(&thresh), Some(c) if c < 0)
 }
 
@@ -449,10 +450,10 @@ fn even_bernoulli_numbers(kmax: usize, p: usize) -> Result<Vec<ExactNum>, Error>
 }
 
 fn factorial_um1(n: u32, p: usize) -> ExactComplex {
-    let mut acc = ExactNum::from_u8(1, p);
+    let mut acc = ExactNum::from_u8_body(1, p);
     if n >= 2 {
         for k in 2..n {
-            acc = acc.mul_body(&ExactNum::from_u32(k, p), p, RoundingMode::None);
+            acc = acc.mul_body(&ExactNum::from_u32_body(k, p), p, RoundingMode::None);
         }
     }
     ExactComplex::from_real_body(acc, p)
@@ -566,7 +567,7 @@ fn stirling_improved_plan(
 }
 
 fn fact_ui(n: usize, p: usize) -> ExactNum {
-    let mut acc = ExactNum::from_u8(1, p);
+    let mut acc = ExactNum::from_u8_body(1, p);
     for i in 2..=n {
         acc = acc.mul_body(&exact_from_usize(i, p), p, RoundingMode::None);
     }
@@ -575,16 +576,16 @@ fn fact_ui(n: usize, p: usize) -> ExactNum {
 
 fn num_pow_ui(base: usize, exp: usize, p: usize) -> ExactNum {
     if exp == 0 {
-        return ExactNum::from_u8(1, p);
+        return ExactNum::from_u8_body(1, p);
     }
     if base <= 1 {
-        return ExactNum::from_u8(base as u8, p);
+        return ExactNum::from_u8_body(base as u8, p);
     }
     let bits = exp
         .saturating_mul((base.ilog2() as usize) + 1)
         .saturating_add(8);
     let wp = round_p(p.max(bits));
-    let mut acc = ExactNum::from_u8(1, wp);
+    let mut acc = ExactNum::from_u8_body(1, wp);
     let mut b = exact_from_usize(base, wp);
     let mut e = exp;
     loop {
@@ -641,7 +642,7 @@ fn c_powers(base: &ExactComplex, n: usize, p: usize) -> Vec<ExactComplex> {
 fn ui_pair_c(a: usize, b: usize, p: usize) -> ExactComplex {
     let prod = (a as u128).saturating_mul(b as u128);
     if prod <= u32::MAX as u128 {
-        ExactComplex::from_real_body(ExactNum::from_u32(prod as u32, p), p)
+        ExactComplex::from_real_body(ExactNum::from_u32_body(prod as u32, p), p)
     } else {
         ExactComplex::from_real_body(
             exact_from_usize(a, p).mul_body(&exact_from_usize(b, p), p, RoundingMode::None),
@@ -661,8 +662,8 @@ fn stirling_log_sum_horner(z: &ExactComplex, terms: usize, p: usize) -> ExactCom
     let mut prev_e = Exponent::MIN;
     for (k, b) in bs.into_iter().enumerate() {
         let k = k + 1;
-        let two_k = ExactNum::from_u32((2 * k) as u32, p);
-        let two_k_m1 = ExactNum::from_u32((2 * k - 1) as u32, p);
+        let two_k = ExactNum::from_u32_body((2 * k) as u32, p);
+        let two_k_m1 = ExactNum::from_u32_body((2 * k - 1) as u32, p);
         let den_r = two_k.mul_body(&two_k_m1, p, RoundingMode::None);
         let zpow = zpow_owned.as_ref().unwrap_or(z);
         let den = ExactComplex::from_real_body(den_r, p).mul_body(zpow, p, RoundingMode::None);
@@ -699,7 +700,7 @@ fn stirling_digamma_coeff_sum_horner(z: &ExactComplex, terms: usize, p: usize) -
     for (k, b) in bs.into_iter().enumerate() {
         let k = k + 1;
         zp = zp.mul_body(&z2, p, RoundingMode::None);
-        let two_k = ExactComplex::from_real_body(ExactNum::from_u32((2 * k) as u32, p), p);
+        let two_k = ExactComplex::from_real_body(ExactNum::from_u32_body((2 * k) as u32, p), p);
         let den = two_k.mul_body(&zp, p, RoundingMode::None);
         let term = ExactComplex::from_real_body(b, p).div_body(&den, p, RoundingMode::None);
         s = s.add_body(&term, p, RoundingMode::None);
@@ -756,17 +757,17 @@ fn stirling_sum_s3(
     while kodd < k_max {
         let mut k = kodd;
         let mut ukpow: Vec<ExactComplex> = alloc::vec![];
-        let mut kpow = ExactNum::from_u8(1, wp);
+        let mut kpow = ExactNum::from_u8_body(1, wp);
         let mut kpow_exp: i64 = 0;
         while k < k_max {
             if k == 1 {
                 ukpow = upow.clone();
-                kpow = ExactNum::from_u8(1, wp);
+                kpow = ExactNum::from_u8_body(1, wp);
                 kpow_exp = 0;
             } else if k == kodd {
                 let km = mk[k].saturating_sub(m_head).saturating_sub(1).min(mblk);
                 ukpow = alloc::vec![upow[0].clone()];
-                let mut k2p = ExactNum::from_u8(1, wp);
+                let mut k2p = ExactNum::from_u8_body(1, wp);
                 for uj in upow.iter().take(km + 1).skip(1) {
                     k2p = k2p.mul_body(
                         &exact_from_usize(k.saturating_mul(k), wp),
@@ -873,8 +874,8 @@ fn stirling_log_sum_s2(z: &ExactComplex, m_head: usize, p: usize) -> ExactComple
     loop {
         let i = n - 1;
         let b = &bs[n - 1];
-        let den_r = ExactNum::from_u32((2 * n) as u32, p).mul_body(
-            &ExactNum::from_u32((2 * n - 1) as u32, p),
+        let den_r = ExactNum::from_u32_body((2 * n) as u32, p).mul_body(
+            &ExactNum::from_u32_body((2 * n - 1) as u32, p),
             p,
             RoundingMode::None,
         );
@@ -916,7 +917,7 @@ fn stirling_digamma_sum_s2(z: &ExactComplex, m_head: usize, p: usize) -> ExactCo
     let mut n = m_head - 1;
     loop {
         let b = &bs[n - 1];
-        let den = ExactComplex::from_real_body(ExactNum::from_u32((2 * n) as u32, p), p);
+        let den = ExactComplex::from_real_body(ExactNum::from_u32_body((2 * n) as u32, p), p);
         let mut term =
             ExactComplex::from_real_body(b.clone(), p).div_body(&den, p, RoundingMode::None);
         term = term.mul_body(&upow[n % mblk], p, RoundingMode::None);
@@ -1059,7 +1060,7 @@ impl ExactComplex {
         let im = ziv_complex_ball(dest, rm, |q| {
             let v = self.erf_off_axis_ball(q, dest, cc)?;
             Some(CB::from_parts(
-                RB::exact(ExactNum::from_u8(1, WORD_BIT_SIZE)),
+                RB::exact(ExactNum::from_u8_body(1, WORD_BIT_SIZE)),
                 v.im,
             ))
         });
@@ -1331,7 +1332,7 @@ impl ExactComplex {
         // erfc(±0 + iy) = 1 − i·erfi(y): the real part is exactly 1.
         if self.re().is_zero() {
             let (_, im) = self.erf_off_axis_plain(work_p, dest_p, cc).into_parts();
-            return ExactComplex::new(ExactNum::from_u8(1, work_p), im.neg());
+            return ExactComplex::new(ExactNum::from_u8_body(1, work_p), im.neg());
         }
         if use_faddeeva_series(self, dest_p) {
             ExactComplex::one_body(work_p).sub_body(
@@ -1413,19 +1414,19 @@ impl ExactComplex {
         let p = dest_p + erf_series_guard_bits(u);
         let pi = cc.pi_body(p, RoundingMode::None);
         let sqrt_pi = pi.sqrt_body(p, RoundingMode::None);
-        let scale = ExactNum::from_u8(2, p).div_body(&sqrt_pi, p, RoundingMode::None);
+        let scale = ExactNum::from_u8_body(2, p).div_body(&sqrt_pi, p, RoundingMode::None);
         let u2 = u.mul_body(u, p, RoundingMode::None);
         let mut upow = u.clone();
-        let mut nfact = ExactNum::from_u8(1, p);
+        let mut nfact = ExactNum::from_u8_body(1, p);
         let mut sum = u.clone();
         let mut n: u32 = 1;
         loop {
-            nfact = nfact.mul_body(&ExactNum::from_u32(n, p), p, RoundingMode::None);
+            nfact = nfact.mul_body(&ExactNum::from_u32_body(n, p), p, RoundingMode::None);
             upow = upow.mul_body(&u2, p, RoundingMode::None);
             let two_n_1 = n
                 .checked_mul(2)
                 .and_then(|v| v.checked_add(1))
-                .map(|v| ExactNum::from_u32(v, p));
+                .map(|v| ExactNum::from_u32_body(v, p));
             let Some(two_n_1) = two_n_1 else {
                 return nan_pair(Error::PrecisionRetryExhausted);
             };
@@ -1459,7 +1460,7 @@ impl ExactComplex {
             let Some(odd_n) = odd_n else {
                 return nan_pair(Error::PrecisionRetryExhausted);
             };
-            let odd = ExactComplex::from_real_body(ExactNum::from_u32(odd_n, p), p);
+            let odd = ExactComplex::from_real_body(ExactNum::from_u32_body(odd_n, p), p);
             term =
                 term.mul_body(&odd, p, RoundingMode::None)
                     .div_body(&two_z2, p, RoundingMode::None);
@@ -1556,7 +1557,7 @@ impl ExactComplex {
         if self.re().is_zero() {
             let v = self.erf_off_axis_ball(q, dest_p, cc)?;
             return Some(CB::from_parts(
-                RB::exact(ExactNum::from_u8(1, WORD_BIT_SIZE)),
+                RB::exact(ExactNum::from_u8_body(1, WORD_BIT_SIZE)),
                 v.im.neg(),
             ));
         }
@@ -1621,7 +1622,7 @@ impl ExactComplex {
         let guard = erf_series_guard_bits(u);
         let p = dest_p + guard;
         let pi = RB::rounded(cc.pi_body(p, RoundingMode::None), p)?;
-        let scale = RB::exact(ExactNum::from_u8(2, WORD_BIT_SIZE)).div(&pi.sqrt(p)?, p)?;
+        let scale = RB::exact(ExactNum::from_u8_body(2, WORD_BIT_SIZE)).div(&pi.sqrt(p)?, p)?;
         let ub = CB::exact(u);
         let mu2 = ub.mul(&ub, p)?.neg();
         let u_abs = ub.abs_ub();
@@ -1634,8 +1635,8 @@ impl ExactComplex {
             let k2 = n32.checked_mul(2)?.checked_add(1)?;
             term = term
                 .mul(&mu2, p)?
-                .div_real(&RB::exact(ExactNum::from_u32(n32, WORD_BIT_SIZE)), p)?;
-            let a = term.div_real(&RB::exact(ExactNum::from_u32(k2, WORD_BIT_SIZE)), p)?;
+                .div_real(&RB::exact(ExactNum::from_u32_body(n32, WORD_BIT_SIZE)), p)?;
+            let a = term.div_real(&RB::exact(ExactNum::from_u32_body(k2, WORD_BIT_SIZE)), p)?;
             sum = sum.add(&a, p)?;
             let am = a.abs_ub();
             let small = am
@@ -1678,7 +1679,7 @@ impl ExactComplex {
         loop {
             let odd = u32::try_from(m.checked_mul(2)?.checked_sub(1)?).ok()?;
             term = term
-                .mul_real(&RB::exact(ExactNum::from_u32(odd, WORD_BIT_SIZE)), q)?
+                .mul_real(&RB::exact(ExactNum::from_u32_body(odd, WORD_BIT_SIZE)), q)?
                 .div(&two_z2, q)?;
             s = s.add(&term, q)?;
             let tm = term.abs_ub();
@@ -1769,7 +1770,7 @@ impl ExactComplex {
         let pi = pi_c(p, cc);
         let two_pi = two_c(p).mul_body(&pi, p, RoundingMode::None);
         let ln2 = ExactComplex::from_real_body(cc.ln_2_body(p, RoundingMode::None), p);
-        let i = ExactComplex::new(ExactNum::new_body(p), ExactNum::from_u8(1, p));
+        let i = ExactComplex::new(ExactNum::new_body(p), ExactNum::from_u8_body(1, p));
         let zmh = ExactComplex::sub_ref_body(z, &half_c(p), p, RoundingMode::None);
         let i_pi = i.mul_body(&pi, p, RoundingMode::None);
         // Arb: Im(z) < 0 is a numeric comparison, so Im = −0 takes the real-cut form.
@@ -1811,7 +1812,7 @@ impl ExactComplex {
             p,
             RoundingMode::None,
         );
-        let half = ExactNum::from_u8(1, p).ldexp_body(-1, p, RoundingMode::None);
+        let half = ExactNum::from_u8_body(1, p).ldexp_body(-1, p, RoundingMode::None);
         let k = delta.add_body(&half, p, RoundingMode::None).floor();
         if k.is_zero() {
             return prin;
@@ -1904,8 +1905,8 @@ impl ExactComplex {
                     if n >= 2 {
                         let mut h = ExactNum::new_body(p);
                         for k in 1..n {
-                            let t = ExactNum::from_u8(1, p).div_body(
-                                &ExactNum::from_u32(k, p),
+                            let t = ExactNum::from_u8_body(1, p).div_body(
+                                &ExactNum::from_u32_body(k, p),
                                 p,
                                 RoundingMode::None,
                             );
@@ -1929,11 +1930,11 @@ impl ExactComplex {
                                 let ln2 = cc.ln_2_body(p, RoundingMode::None);
                                 let two_ln2 = ln2.ldexp_body(1, p, RoundingMode::None);
                                 let mut v = g.neg().sub_body(&two_ln2, p, RoundingMode::None);
-                                let two = ExactNum::from_u8(2, p);
+                                let two = ExactNum::from_u8_body(2, p);
                                 for k in 1..=n {
                                     let t = ExactNum::div_ref_body(
                                         &two,
-                                        &ExactNum::from_u32((2 * k - 1) as u32, p),
+                                        &ExactNum::from_u32_body((2 * k - 1) as u32, p),
                                         p,
                                         RoundingMode::None,
                                     );

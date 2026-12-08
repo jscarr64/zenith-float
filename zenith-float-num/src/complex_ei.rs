@@ -25,7 +25,7 @@ const EI_SERIES_THRESHOLD: u32 = 16;
 
 fn abs_below(z: &ExactComplex, bound: u32, p: usize) -> bool {
     let a = z.abs_body(p, RoundingMode::None);
-    let b = ExactNum::from_u32(bound, p);
+    let b = ExactNum::from_u32_body(bound, p);
     matches!(a.compare(&b), Some(c) if c < 0)
 }
 
@@ -46,7 +46,7 @@ fn ei_series_loss_bits(z: &ExactComplex) -> usize {
     let p = 64;
     let az = z.abs_body(p, RoundingMode::None);
     let d = az.sub_body(z.re(), p, RoundingMode::None).add_body(
-        &ExactNum::from_u32(1, p),
+        &ExactNum::from_u32_body(1, p),
         p,
         RoundingMode::None,
     );
@@ -386,7 +386,7 @@ impl ExactComplex {
         // Terms peak near n = |z| and then decay; run until the tail is below 2^{-p}.
         let mut n: u32 = 2;
         loop {
-            let nw = ExactComplex::from_real_body(ExactNum::from_u32(n, p), p);
+            let nw = ExactComplex::from_real_body(ExactNum::from_u32_body(n, p), p);
             term = term
                 .mul_body(self, p, RoundingMode::None)
                 .div_body(&nw, p, RoundingMode::None);
@@ -414,7 +414,7 @@ impl ExactComplex {
         let mut prev_e = Exponent::MIN;
         let mut k: u32 = 1;
         loop {
-            let kk = ExactComplex::from_real_body(ExactNum::from_u32(k, p), p);
+            let kk = ExactComplex::from_real_body(ExactNum::from_u32_body(k, p), p);
             term = term
                 .mul_body(&kk, p, RoundingMode::None)
                 .div_body(self, p, RoundingMode::None);
@@ -613,7 +613,7 @@ impl ExactComplex {
     fn fresnel_pair_ball(&self, q: usize, cc: &mut Consts) -> Option<(CB, CB)> {
         let sqrt_pi = RB::rounded(cc.pi_body(q, RoundingMode::None), q)?.sqrt(q)?;
         let scale = CB::exact(self).mul_real(&sqrt_pi, q)?.scale2(-1)?;
-        let one = || RB::exact(ExactNum::from_u8(1, WORD_BIT_SIZE));
+        let one = || RB::exact(ExactNum::from_u8_body(1, WORD_BIT_SIZE));
         let one_p_i = CB::from_parts(one(), one());
         let one_m_i = CB::from_parts(one(), one().neg());
         let erf_m = ExactComplex::erf_of_ball(&one_m_i.mul(&scale, q)?, q, cc)?;
@@ -638,10 +638,13 @@ fn pi_half_sq_signs(x: &ExactNum) -> Option<(i32, i32)> {
         x.mantissa_max_bit_len()?.saturating_mul(2) + WORD_BIT_SIZE,
         RoundingMode::None,
     );
-    let r = t.rem(&ExactNum::from_u8(2, WORD_BIT_SIZE));
+    let r = t.rem(&ExactNum::from_u8_body(2, WORD_BIT_SIZE));
     let at = |k: u8, d: i64| {
-        let v =
-            ExactNum::from_u8(k, WORD_BIT_SIZE).ldexp_body(d, WORD_BIT_SIZE, RoundingMode::None);
+        let v = ExactNum::from_u8_body(k, WORD_BIT_SIZE).ldexp_body(
+            d,
+            WORD_BIT_SIZE,
+            RoundingMode::None,
+        );
         r.compare(&v)
     };
     let c0 = r.compare(&ExactNum::new_body(WORD_BIT_SIZE))?; // r ≥ 0

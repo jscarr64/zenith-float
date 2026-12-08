@@ -1501,11 +1501,11 @@ impl ExactNum {
         if self.is_nan() {
             NAN
         } else if self.is_negative() {
-            let mut ret = Self::from_u8(1, DEFAULT_P);
+            let mut ret = Self::from_u8_body(1, DEFAULT_P);
             ret.inv_sign();
             ret
         } else {
-            Self::from_u8(1, DEFAULT_P)
+            Self::from_u8_body(1, DEFAULT_P)
         }
     }
 
@@ -1933,7 +1933,7 @@ impl ExactNum {
                 if s.is_positive() {
                     INF_POS
                 } else {
-                    ExactNum::from_i8(-1, p)
+                    ExactNum::from_i8_body(-1, p)
                 }
             }
             Flavor::NaN(err) => Self::nan(*err),
@@ -1963,7 +1963,7 @@ impl ExactNum {
                 }),
                 Err(e) => Self::result_to_ext(Err(e), false, true),
             },
-            Flavor::Inf(s) => Self::from_i8(s.to_int(), p),
+            Flavor::Inf(s) => Self::from_i8_body(s.to_int(), p),
             Flavor::NaN(err) => Self::nan(*err),
         }
     }
@@ -2472,7 +2472,7 @@ impl ExactNum {
     /// the per-operation flag to false (nothing was rounded); nothing is cloned.
     pub(crate) fn neg_via_mul(&self) -> Self {
         let p = self.mantissa_max_bit_len().unwrap_or(crate::WORD_BIT_SIZE);
-        Self::from_i8(-1, p).mul_body(self, p, RoundingMode::None)
+        Self::from_i8_body(-1, p).mul_body(self, p, RoundingMode::None)
     }
 
     /// Mantissa words, significant bits, sign, exponent and inexact flag of a finite value.
@@ -2587,6 +2587,9 @@ impl ExactNum {
     /// is wider than `MAX_PRECISION` bits.
     pub fn from_words(m: &[Word], s: Sign, e: Exponent) -> Self {
         let width = m.len().saturating_mul(WORD_BIT_SIZE);
+        if !crate::defs::precision_in_range(width) {
+            return Self::nan(Some(Error::InvalidArgument));
+        }
         Self::result_to_ext(
             with_prec(width, || ExactNumNumber::from_words(m, s, e)),
             false,
@@ -2899,6 +2902,16 @@ impl ExactNum {
     /// In case of an error, `self` will be set to NaN with an associated error.
     /// If the precision `p` is incorrect `self` will be set to NaN.
     pub fn try_set_precision(&mut self, p: usize, rm: RoundingMode, s: usize) -> bool {
+        if !crate::defs::precision_in_range(p) {
+            self.inner = Flavor::NaN(Some(Error::InvalidArgument));
+            return true;
+        }
+        self.try_set_precision_body(p, rm, s)
+    }
+
+    /// Body of [`Self::try_set_precision`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn try_set_precision_body(&mut self, p: usize, rm: RoundingMode, s: usize) -> bool {
         if let Flavor::Value(v) = &mut self.inner {
             with_prec(p, || v.try_set_precision(p, rm, s)).unwrap_or_else(|e| {
                 self.inner = Flavor::NaN(Some(e));
@@ -3589,7 +3602,11 @@ Accuracy: correctly-rounded",
             .checked_mul(WORD_BIT_SIZE)
             .and_then(|w| w.checked_add(WORD_BIT_SIZE))
             .ok_or(Error::InvalidArgument)?;
-        let one = if negative { Self::from_i8(-1, p_big) } else { Self::from_i8(1, p_big) };
+        let one = if negative {
+            Self::from_i8_body(-1, p_big)
+        } else {
+            Self::from_i8_body(1, p_big)
+        };
         let rounded = trunc.add_body(&one, p_big, RoundingMode::ToZero);
         if rounded.is_nan() {
             return Err(match rounded.err() {
@@ -3616,7 +3633,12 @@ Accuracy: correctly-rounded",
         }
         let negative = self.is_negative();
         let mut work = if negative {
-            ExactNum::mul_ref_body(self, &Self::from_i8(-1, 128), 128, RoundingMode::ToEven)
+            ExactNum::mul_ref_body(
+                self,
+                &Self::from_i8_body(-1, 128),
+                128,
+                RoundingMode::ToEven,
+            )
         } else {
             match self.value_parts() {
                 Some((words, _, sign, e, _)) => Self::from_words(words, sign, e),
@@ -3629,7 +3651,7 @@ Accuracy: correctly-rounded",
                 None => Error::InvalidArgument,
             });
         }
-        let two = Self::from_i8(2, 128);
+        let two = Self::from_i8_body(2, 128);
         let mut acc: u128 = 0;
         for i in 0..128usize {
             if work.is_zero() {
@@ -3695,8 +3717,8 @@ Accuracy: correctly-rounded",
     ///  - `MemoryAllocation`: a rounding or halving step could not allocate.
     pub fn to_i64(&self, rm: RoundingMode) -> Result<i64, Error> {
         let r = self.rounded_int(rm)?;
-        if r.compare(&Self::from_i64(i64::MIN, 128)) == Some(-1)
-            || r.compare(&Self::from_i64(i64::MAX, 128)) == Some(1)
+        if r.compare(&Self::from_i64_body(i64::MIN, 128)) == Some(-1)
+            || r.compare(&Self::from_i64_body(i64::MAX, 128)) == Some(1)
         {
             return Err(Error::InvalidArgument);
         }
@@ -3708,8 +3730,8 @@ Accuracy: correctly-rounded",
     /// than `-0`, which is `0`) is refused, never saturated.
     pub fn to_u64(&self, rm: RoundingMode) -> Result<u64, Error> {
         let r = self.rounded_int(rm)?;
-        if r.compare(&Self::from_u64(0, 128)) == Some(-1)
-            || r.compare(&Self::from_u64(u64::MAX, 128)) == Some(1)
+        if r.compare(&Self::from_u64_body(0, 128)) == Some(-1)
+            || r.compare(&Self::from_u64_body(u64::MAX, 128)) == Some(1)
         {
             return Err(Error::InvalidArgument);
         }
@@ -3720,8 +3742,8 @@ Accuracy: correctly-rounded",
     /// Same refusal rules as [`Self::to_i64`].
     pub fn to_i32(&self, rm: RoundingMode) -> Result<i32, Error> {
         let r = self.rounded_int(rm)?;
-        if r.compare(&Self::from_i32(i32::MIN, 128)) == Some(-1)
-            || r.compare(&Self::from_i32(i32::MAX, 128)) == Some(1)
+        if r.compare(&Self::from_i32_body(i32::MIN, 128)) == Some(-1)
+            || r.compare(&Self::from_i32_body(i32::MAX, 128)) == Some(1)
         {
             return Err(Error::InvalidArgument);
         }
@@ -3732,8 +3754,8 @@ Accuracy: correctly-rounded",
     /// Same refusal rules as [`Self::to_i64`].
     pub fn to_u32(&self, rm: RoundingMode) -> Result<u32, Error> {
         let r = self.rounded_int(rm)?;
-        if r.compare(&Self::from_u32(0, 128)) == Some(-1)
-            || r.compare(&Self::from_u32(u32::MAX, 128)) == Some(1)
+        if r.compare(&Self::from_u32_body(0, 128)) == Some(-1)
+            || r.compare(&Self::from_u32_body(u32::MAX, 128)) == Some(1)
         {
             return Err(Error::InvalidArgument);
         }
@@ -3745,28 +3767,36 @@ Accuracy: correctly-rounded",
     pub fn fits_i64(&self, rm: RoundingMode) -> bool {
         self.fits_range(
             rm,
-            &Self::from_i64(i64::MIN, 128),
-            &Self::from_i64(i64::MAX, 128),
+            &Self::from_i64_body(i64::MIN, 128),
+            &Self::from_i64_body(i64::MAX, 128),
         )
     }
 
     /// True when `self` rounded to an integer with `rm` fits in a `u64`.
     pub fn fits_u64(&self, rm: RoundingMode) -> bool {
-        self.fits_range(rm, &Self::from_u64(0, 128), &Self::from_u64(u64::MAX, 128))
+        self.fits_range(
+            rm,
+            &Self::from_u64_body(0, 128),
+            &Self::from_u64_body(u64::MAX, 128),
+        )
     }
 
     /// True when `self` rounded to an integer with `rm` fits in an `i32`.
     pub fn fits_i32(&self, rm: RoundingMode) -> bool {
         self.fits_range(
             rm,
-            &Self::from_i32(i32::MIN, 128),
-            &Self::from_i32(i32::MAX, 128),
+            &Self::from_i32_body(i32::MIN, 128),
+            &Self::from_i32_body(i32::MAX, 128),
         )
     }
 
     /// True when `self` rounded to an integer with `rm` fits in a `u32`.
     pub fn fits_u32(&self, rm: RoundingMode) -> bool {
-        self.fits_range(rm, &Self::from_u32(0, 128), &Self::from_u32(u32::MAX, 128))
+        self.fits_range(
+            rm,
+            &Self::from_u32_body(0, 128),
+            &Self::from_u32_body(u32::MAX, 128),
+        )
     }
 
     gen_wrapper_own!(
@@ -4126,8 +4156,8 @@ Accuracy: correctly-rounded",
         erf,
         erf_body,
         Self,
-        { ExactNum::from_u8(1, p) },
-        { ExactNum::from_i8(-1, p) },
+        { ExactNum::from_u8_body(1, p) },
+        { ExactNum::from_i8_body(-1, p) },
         p,
         usize
     );
@@ -4144,7 +4174,7 @@ Accuracy: correctly-rounded",
         erfc_body,
         Self,
         { Self::new_body(p) },
-        { ExactNum::from_u8(2, p) },
+        { ExactNum::from_u8_body(2, p) },
         p,
         usize
     );
@@ -4474,7 +4504,7 @@ Accuracy: correctly-rounded",
                 Self::result_to_ext(inner, v.is_zero(), true)
             }
             Flavor::Inf(s) => {
-                let mut half = ExactNum::from_u8(1, p);
+                let mut half = ExactNum::from_u8_body(1, p);
                 half.set_exponent(0);
                 half.set_sign(*s);
                 half
@@ -6195,29 +6225,38 @@ Accuracy: correctly-rounded",
 }
 
 macro_rules! impl_int_conv {
-    ($s:ty, $from_s:ident) => {
+    ($s:ty, $from_s:ident, $body:ident) => {
         impl ExactNum {
             /// Constructs ExactNum with precision `p` from an integer value `i`.
             /// Precision is rounded upwards to the word size.
             /// The function returns NaN if the precision `p` is incorrect.
             pub fn $from_s(i: $s, p: usize) -> Self {
+                if !crate::defs::precision_in_range(p) {
+                    return crate::defs::Refuse::refused();
+                }
+                Self::$body(i, p)
+            }
+
+            /// Body of the public conversion of the same name: the same computation without the
+            /// ceiling check, for the kernels at working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+            pub(crate) fn $body(i: $s, p: usize) -> Self {
                 Self::result_to_ext(with_prec(p, || ExactNumNumber::$from_s(i, p)), false, true)
             }
         }
     };
 }
 
-impl_int_conv!(i8, from_i8);
-impl_int_conv!(i16, from_i16);
-impl_int_conv!(i32, from_i32);
-impl_int_conv!(i64, from_i64);
-impl_int_conv!(i128, from_i128);
+impl_int_conv!(i8, from_i8, from_i8_body);
+impl_int_conv!(i16, from_i16, from_i16_body);
+impl_int_conv!(i32, from_i32, from_i32_body);
+impl_int_conv!(i64, from_i64, from_i64_body);
+impl_int_conv!(i128, from_i128, from_i128_body);
 
-impl_int_conv!(u8, from_u8);
-impl_int_conv!(u16, from_u16);
-impl_int_conv!(u32, from_u32);
-impl_int_conv!(u64, from_u64);
-impl_int_conv!(u128, from_u128);
+impl_int_conv!(u8, from_u8, from_u8_body);
+impl_int_conv!(u16, from_u16, from_u16_body);
+impl_int_conv!(u32, from_u32, from_u32_body);
+impl_int_conv!(u64, from_u64, from_u64_body);
+impl_int_conv!(u128, from_u128, from_u128_body);
 
 impl From<ExactNumNumber> for ExactNum {
     fn from(x: ExactNumNumber) -> Self {
@@ -6345,16 +6384,16 @@ macro_rules! impl_from {
     };
 }
 
-impl_from!(i8, from_i8);
-impl_from!(i16, from_i16);
-impl_from!(i32, from_i32);
-impl_from!(i64, from_i64);
-impl_from!(i128, from_i128);
-impl_from!(u8, from_u8);
-impl_from!(u16, from_u16);
-impl_from!(u32, from_u32);
-impl_from!(u64, from_u64);
-impl_from!(u128, from_u128);
+impl_from!(i8, from_i8_body);
+impl_from!(i16, from_i16_body);
+impl_from!(i32, from_i32_body);
+impl_from!(i64, from_i64_body);
+impl_from!(i128, from_i128_body);
+impl_from!(u8, from_u8_body);
+impl_from!(u16, from_u16_body);
+impl_from!(u32, from_u32_body);
+impl_from!(u64, from_u64_body);
+impl_from!(u128, from_u128_body);
 
 #[cfg(feature = "std")]
 macro_rules! impl_format_rdx {

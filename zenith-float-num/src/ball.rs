@@ -132,7 +132,7 @@ impl Ball {
             .mid
             .exp_body(p, up, cc)
             .mul_body(&self.rad.exp_body(p, up, cc), p, up);
-        let neg_r = ExactNum::from_i8(-1, p).mul_body(&self.rad, p, RoundingMode::None);
+        let neg_r = ExactNum::from_i8_body(-1, p).mul_body(&self.rad, p, RoundingMode::None);
         let lo = self
             .mid
             .exp_body(p, down, cc)
@@ -197,7 +197,7 @@ impl Ball {
         if den.is_negative() || den.is_zero() {
             return Self::nan_ball(p);
         }
-        let lip = ExactNum::from_u8(1, p).div_body(&den, p, RoundingMode::Up);
+        let lip = ExactNum::from_u8_body(1, p).div_body(&den, p, RoundingMode::Up);
         let rad = lip.mul_body(&r, p, RoundingMode::Up).add_body(
             &Self::transcendental_slack(&mid, p),
             p,
@@ -228,9 +228,9 @@ impl Ball {
             return Self::nan_ball(p);
         }
         let lo = lo.sqrt_body(p, RoundingMode::Down);
-        let two = ExactNum::from_u8(2, p);
+        let two = ExactNum::from_u8_body(2, p);
         let den = two.mul_body(&lo, p, RoundingMode::Down);
-        let lip = ExactNum::from_u8(1, p).div_body(&den, p, RoundingMode::Up);
+        let lip = ExactNum::from_u8_body(1, p).div_body(&den, p, RoundingMode::Up);
         let rad = lip.mul_body(&r, p, RoundingMode::Up).add_body(
             &Self::transcendental_slack(&mid, p),
             p,
@@ -251,7 +251,7 @@ impl Ball {
     /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
     pub(crate) fn erf_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let mid = self.mid.erf_body(p, rm, cc);
-        let two = ExactNum::from_u8(2, p);
+        let two = ExactNum::from_u8_body(2, p);
         let s = cc
             .pi_body(p, RoundingMode::Down)
             .sqrt_body(p, RoundingMode::Down);
@@ -305,8 +305,8 @@ impl Ball {
         if den.is_zero() {
             return Self::nan_ball(p);
         }
-        let extra = ExactNum::from_u8(1, p).div_body(&den, p, RoundingMode::Up);
-        let lip = ExactNum::from_u8(1, p).add_body(&extra, p, RoundingMode::Up);
+        let extra = ExactNum::from_u8_body(1, p).div_body(&den, p, RoundingMode::Up);
+        let lip = ExactNum::from_u8_body(1, p).add_body(&extra, p, RoundingMode::Up);
         let rad = lip.mul_body(&r, p, RoundingMode::Up).add_body(
             &Self::transcendental_slack(&mid, p),
             p,
@@ -318,7 +318,7 @@ impl Ball {
     fn transcendental_slack(mid: &ExactNum, p: usize) -> ExactNum {
         let u = Self::rounding_ulp(mid, p);
         u.mul_body(
-            &ExactNum::from_u8(BALL_TRANSCENDENTAL_ERROR_TERMS as u8, p),
+            &ExactNum::from_u8_body(BALL_TRANSCENDENTAL_ERROR_TERMS as u8, p),
             p,
             RoundingMode::Up,
         )
@@ -343,6 +343,15 @@ impl Ball {
 
     /// True when `x` lies in `[mid − rad, mid + rad]` (NaN / Inf never contained).
     pub fn contains(&self, x: &ExactNum, p: usize) -> bool {
+        if !crate::defs::precision_in_range(p) {
+            return false;
+        }
+        self.contains_body(x, p)
+    }
+
+    /// Body of [`Self::contains`]: the same test without the ceiling check, for the kernels at working
+    /// widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn contains_body(&self, x: &ExactNum, p: usize) -> bool {
         if x.is_nan() || self.mid.is_nan() || self.rad.is_nan() {
             return false;
         }
@@ -384,7 +393,7 @@ impl ComplexBall {
         let u_im = Ball::rounding_ulp(mid.im(), p);
         let u = if matches!(u_re.compare(&u_im), Some(c) if c >= 0) { u_re } else { u_im };
         u.mul_body(
-            &ExactNum::from_u8(BALL_TRANSCENDENTAL_ERROR_TERMS as u8, p),
+            &ExactNum::from_u8_body(BALL_TRANSCENDENTAL_ERROR_TERMS as u8, p),
             p,
             RoundingMode::Up,
         )
@@ -489,7 +498,7 @@ impl ComplexBall {
         }
         let mid = self.mid.ln_body(p, rm, cc);
         let den = am.sub_body(&self.rad, p, RoundingMode::Down);
-        let lip = ExactNum::from_u8(1, p).div_body(&den, p, RoundingMode::Up);
+        let lip = ExactNum::from_u8_body(1, p).div_body(&den, p, RoundingMode::Up);
         let mut rad = lip.mul_body(&self.rad, p, RoundingMode::Up).add_body(
             &Self::slack(&mid, p),
             p,
@@ -570,6 +579,15 @@ impl ComplexBall {
 
     /// True when \(\lvert z-\mathrm{mid}\rvert\le\mathrm{rad}\).
     pub fn contains(&self, z: &ExactComplex, p: usize) -> bool {
+        if !crate::defs::precision_in_range(p) {
+            return false;
+        }
+        self.contains_body(z, p)
+    }
+
+    /// Body of [`Self::contains`]: the same test without the ceiling check, for the kernels at working
+    /// widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn contains_body(&self, z: &ExactComplex, p: usize) -> bool {
         if z.is_nan() || self.mid.is_nan() || self.rad.is_nan() {
             return false;
         }

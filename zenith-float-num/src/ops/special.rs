@@ -661,7 +661,7 @@ impl ExactNumNumber {
         // FLINT 3.6 path: choose_param / hurwitz_em_jet (value component), with a
         // sieved power sum at a = 1. Replaces the old n_cut = p/4 cut.
         let s = ExactNum::from(self.clone()?);
-        let a = ExactNum::from_u8(1, p);
+        let a = ExactNum::from_u8_body(1, p);
         match crate::hurwitz_jet::hurwitz_em_jet(&s, &a, p, cc) {
             Some((z, _)) => z.try_to_number(),
             None => Err(Error::PrecisionRetryExhausted),

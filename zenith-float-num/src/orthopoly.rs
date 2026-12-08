@@ -62,15 +62,15 @@ impl ExactNum {
         }
         let wrk = work_p(p);
         if n == 0 {
-            return finish(ExactNum::from_u8(1, wrk), p, rm);
+            return finish(ExactNum::from_u8_body(1, wrk), p, rm);
         }
         if n == 1 {
             return finish_ref(self, p, rm);
         }
-        let mut prev = ExactNum::from_u8(1, wrk);
+        let mut prev = ExactNum::from_u8_body(1, wrk);
         let mut cur = self.rounded_to(wrk, RoundingMode::None);
         for k in 1..n {
-            let kf = ExactNum::from_u32(k as u32, wrk);
+            let kf = ExactNum::from_u32_body(k as u32, wrk);
             let next = ExactNum::mul_ref_body(self, &cur, wrk, RoundingMode::None).sub_body(
                 &kf.mul_body(&prev, wrk, RoundingMode::None),
                 wrk,
@@ -110,18 +110,18 @@ impl ExactNum {
             return op_nan();
         }
         let wrk = work_p(p);
-        let two = ExactNum::from_u8(2, wrk);
+        let two = ExactNum::from_u8_body(2, wrk);
         if n == 0 {
-            return finish(ExactNum::from_u8(1, wrk), p, rm);
+            return finish(ExactNum::from_u8_body(1, wrk), p, rm);
         }
         if n == 1 {
             return finish(two.mul_body(self, wrk, RoundingMode::None), p, rm);
         }
-        let mut prev = ExactNum::from_u8(1, wrk);
-        let mut cur = ExactNum::from_u8(2, wrk).mul_body(self, wrk, RoundingMode::None);
+        let mut prev = ExactNum::from_u8_body(1, wrk);
+        let mut cur = ExactNum::from_u8_body(2, wrk).mul_body(self, wrk, RoundingMode::None);
         for k in 1..n {
-            let two_k = ExactNum::from_u32((2 * k) as u32, wrk);
-            let next = ExactNum::from_u8(2, wrk)
+            let two_k = ExactNum::from_u32_body((2 * k) as u32, wrk);
+            let next = ExactNum::from_u8_body(2, wrk)
                 .mul_body(self, wrk, RoundingMode::None)
                 .mul_body(&cur, wrk, RoundingMode::None)
                 .sub_body(
@@ -202,7 +202,7 @@ impl ExactNum {
             return op_nan();
         }
         let wrk = work_p(p);
-        let one = ExactNum::from_u8(1, wrk);
+        let one = ExactNum::from_u8_body(1, wrk);
         if n == 0 {
             return finish(one, p, rm);
         }
@@ -217,13 +217,13 @@ impl ExactNum {
                 rm,
             );
         }
-        let mut prev = ExactNum::from_u8(1, wrk);
+        let mut prev = ExactNum::from_u8_body(1, wrk);
         let mut cur =
             one.add_body(alpha, wrk, RoundingMode::None)
                 .sub_body(self, wrk, RoundingMode::None);
         for k in 1..n {
-            let kf = ExactNum::from_u32(k as u32, wrk);
-            let two_k_1 = ExactNum::from_u32((2 * k + 1) as u32, wrk);
+            let kf = ExactNum::from_u32_body(k as u32, wrk);
+            let two_k_1 = ExactNum::from_u32_body((2 * k + 1) as u32, wrk);
             let coeff = two_k_1.add_body(alpha, wrk, RoundingMode::None).sub_body(
                 self,
                 wrk,
@@ -235,7 +235,7 @@ impl ExactNum {
                 wrk,
                 RoundingMode::None,
             );
-            let den = ExactNum::from_u32((k + 1) as u32, wrk);
+            let den = ExactNum::from_u32_body((k + 1) as u32, wrk);
             let next = num.div_body(&den, wrk, RoundingMode::None);
             prev = cur;
             cur = next;
@@ -272,15 +272,15 @@ impl ExactNum {
         }
         let wrk = work_p(p);
         if n == 0 {
-            return finish(ExactNum::from_u8(1, wrk), p, rm);
+            return finish(ExactNum::from_u8_body(1, wrk), p, rm);
         }
         if n == 1 {
             return finish_ref(self, p, rm);
         }
-        let mut prev = ExactNum::from_u8(1, wrk);
+        let mut prev = ExactNum::from_u8_body(1, wrk);
         let mut cur = self.rounded_to(wrk, RoundingMode::None);
         for _ in 1..n {
-            let next = ExactNum::from_u8(2, wrk)
+            let next = ExactNum::from_u8_body(2, wrk)
                 .mul_body(self, wrk, RoundingMode::None)
                 .mul_body(&cur, wrk, RoundingMode::None)
                 .sub_body(&prev, wrk, RoundingMode::None);
@@ -318,17 +318,17 @@ impl ExactNum {
             return op_nan();
         }
         let wrk = work_p(p);
-        let two = ExactNum::from_u8(2, wrk);
+        let two = ExactNum::from_u8_body(2, wrk);
         if n == 0 {
-            return finish(ExactNum::from_u8(1, wrk), p, rm);
+            return finish(ExactNum::from_u8_body(1, wrk), p, rm);
         }
         if n == 1 {
             return finish(two.mul_body(self, wrk, RoundingMode::None), p, rm);
         }
-        let mut prev = ExactNum::from_u8(1, wrk);
-        let mut cur = ExactNum::from_u8(2, wrk).mul_body(self, wrk, RoundingMode::None);
+        let mut prev = ExactNum::from_u8_body(1, wrk);
+        let mut cur = ExactNum::from_u8_body(2, wrk).mul_body(self, wrk, RoundingMode::None);
         for _ in 1..n {
-            let next = ExactNum::from_u8(2, wrk)
+            let next = ExactNum::from_u8_body(2, wrk)
                 .mul_body(self, wrk, RoundingMode::None)
                 .mul_body(&cur, wrk, RoundingMode::None)
                 .sub_body(&prev, wrk, RoundingMode::None);
@@ -379,11 +379,11 @@ impl ExactNum {
             return op_nan();
         }
         let wrk = work_p(p);
-        let one = ExactNum::from_u8(1, wrk);
+        let one = ExactNum::from_u8_body(1, wrk);
         if n == 0 {
             return finish(one, p, rm);
         }
-        let two = ExactNum::from_u8(2, wrk);
+        let two = ExactNum::from_u8_body(2, wrk);
         if n == 1 {
             return finish(
                 two.mul_body(lambda, wrk, RoundingMode::None).mul_body(
@@ -395,19 +395,19 @@ impl ExactNum {
                 rm,
             );
         }
-        let mut prev = ExactNum::from_u8(1, wrk);
-        let mut cur = ExactNum::from_u8(2, wrk)
+        let mut prev = ExactNum::from_u8_body(1, wrk);
+        let mut cur = ExactNum::from_u8_body(2, wrk)
             .mul_body(lambda, wrk, RoundingMode::None)
             .mul_body(self, wrk, RoundingMode::None);
         for k in 1..n {
-            let two_n_l = ExactNum::from_u8(2, wrk).mul_body(
-                &ExactNum::from_u32(k as u32, wrk).add_body(lambda, wrk, RoundingMode::None),
+            let two_n_l = ExactNum::from_u8_body(2, wrk).mul_body(
+                &ExactNum::from_u32_body(k as u32, wrk).add_body(lambda, wrk, RoundingMode::None),
                 wrk,
                 RoundingMode::None,
             );
-            let n_2l_1 = ExactNum::from_u32(k as u32, wrk)
+            let n_2l_1 = ExactNum::from_u32_body(k as u32, wrk)
                 .add_body(
-                    &ExactNum::from_u8(2, wrk).mul_body(lambda, wrk, RoundingMode::None),
+                    &ExactNum::from_u8_body(2, wrk).mul_body(lambda, wrk, RoundingMode::None),
                     wrk,
                     RoundingMode::None,
                 )
@@ -420,7 +420,7 @@ impl ExactNum {
                     wrk,
                     RoundingMode::None,
                 );
-            let den = ExactNum::from_u32((k + 1) as u32, wrk);
+            let den = ExactNum::from_u32_body((k + 1) as u32, wrk);
             let next = num.div_body(&den, wrk, RoundingMode::None);
             prev = cur;
             cur = next;
@@ -486,8 +486,8 @@ impl ExactNum {
             return op_nan();
         }
         let wrk = work_p(p);
-        let one = ExactNum::from_u8(1, wrk);
-        let two = ExactNum::from_u8(2, wrk);
+        let one = ExactNum::from_u8_body(1, wrk);
+        let two = ExactNum::from_u8_body(2, wrk);
         if n == 0 {
             return finish(one, p, rm);
         }
@@ -496,7 +496,7 @@ impl ExactNum {
         let amb = ExactNum::sub_ref_body(alpha, beta, wrk, RoundingMode::None);
         let p1 = amb
             .add_body(
-                &ExactNum::from_u8(2, wrk)
+                &ExactNum::from_u8_body(2, wrk)
                     .add_body(&apb, wrk, RoundingMode::None)
                     .mul_body(self, wrk, RoundingMode::None),
                 wrk,
@@ -506,22 +506,25 @@ impl ExactNum {
         if n == 1 {
             return finish(p1, p, rm);
         }
-        let mut prev = ExactNum::from_u8(1, wrk);
+        let mut prev = ExactNum::from_u8_body(1, wrk);
         let mut cur = p1;
         for k in 1..n {
-            let k1 = ExactNum::from_u32((k + 1) as u32, wrk);
-            let two_k_apb =
-                ExactNum::from_u32((2 * k) as u32, wrk).add_body(&apb, wrk, RoundingMode::None);
-            let two_k_apb_1 = ExactNum::from_u32((2 * k) as u32, wrk)
+            let k1 = ExactNum::from_u32_body((k + 1) as u32, wrk);
+            let two_k_apb = ExactNum::from_u32_body((2 * k) as u32, wrk).add_body(
+                &apb,
+                wrk,
+                RoundingMode::None,
+            );
+            let two_k_apb_1 = ExactNum::from_u32_body((2 * k) as u32, wrk)
                 .add_body(&apb, wrk, RoundingMode::None)
                 .add_body(&one, wrk, RoundingMode::None);
-            let two_k_apb_2 = ExactNum::from_u32((2 * k) as u32, wrk)
+            let two_k_apb_2 = ExactNum::from_u32_body((2 * k) as u32, wrk)
                 .add_body(&apb, wrk, RoundingMode::None)
                 .add_body(&two, wrk, RoundingMode::None);
-            let a_den = ExactNum::from_u8(2, wrk)
+            let a_den = ExactNum::from_u8_body(2, wrk)
                 .mul_body(&k1, wrk, RoundingMode::None)
                 .mul_body(
-                    &ExactNum::from_u32(k as u32, wrk)
+                    &ExactNum::from_u32_body(k as u32, wrk)
                         .add_body(&apb, wrk, RoundingMode::None)
                         .add_body(&one, wrk, RoundingMode::None),
                     wrk,
@@ -537,14 +540,18 @@ impl ExactNum {
             let c_num = two_k_apb
                 .mul_body(&two_k_apb_1, wrk, RoundingMode::None)
                 .mul_body(&two_k_apb_2, wrk, RoundingMode::None);
-            let d_num = ExactNum::from_u8(2, wrk)
+            let d_num = ExactNum::from_u8_body(2, wrk)
                 .mul_body(
-                    &ExactNum::from_u32(k as u32, wrk).add_body(alpha, wrk, RoundingMode::None),
+                    &ExactNum::from_u32_body(k as u32, wrk).add_body(
+                        alpha,
+                        wrk,
+                        RoundingMode::None,
+                    ),
                     wrk,
                     RoundingMode::None,
                 )
                 .mul_body(
-                    &ExactNum::from_u32(k as u32, wrk).add_body(beta, wrk, RoundingMode::None),
+                    &ExactNum::from_u32_body(k as u32, wrk).add_body(beta, wrk, RoundingMode::None),
                     wrk,
                     RoundingMode::None,
                 )

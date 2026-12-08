@@ -400,9 +400,42 @@ macro_rules! ieee_array_specials {
     ($arr:ident, $scalar:ident, $p:expr) => {
         impl $arr {
             ieee_unary_exact!(
-                $p, exp, exp2, exp10, expm1, ln, log2, log10, log1p, sin, cos, tan, asin, acos,
-                atan, sinh, cosh, tanh, asinh, acosh, atanh, erf, erfc, gamma, ln_gamma, digamma,
-                ei, si, ci, li, fresnel_s, fresnel_c, ai, bi, elliptic_k, rem_pi,
+                $p,
+                exp,
+                exp2,
+                exp10,
+                expm1,
+                ln,
+                log2,
+                log10,
+                log1p,
+                sin,
+                cos,
+                tan,
+                asin,
+                acos,
+                atan,
+                sinh,
+                cosh,
+                tanh,
+                asinh,
+                acosh,
+                atanh,
+                erf,
+                erfc,
+                gamma,
+                ln_gamma,
+                digamma,
+                ei,
+                si,
+                ci,
+                li,
+                fresnel_s,
+                fresnel_c,
+                ai,
+                bi,
+                elliptic_k,
+                rem_pi,
             );
 
             /// Elementwise complete `E(m)` via `ExactNum`.
@@ -965,7 +998,7 @@ impl ExactNumArray {
 
     /// Sequential sum at `p`.
     pub fn sum(&self) -> ExactNum {
-        let mut acc = ExactNum::from_u8(0, self.p);
+        let mut acc = ExactNum::from_u8_body(0, self.p);
         for v in &self.vals {
             acc = acc.add_body(v, self.p, RoundingMode::ToEven);
         }
@@ -977,7 +1010,7 @@ impl ExactNumArray {
         if self.len() != rhs.len() {
             return None;
         }
-        let mut acc = ExactNum::from_u8(0, self.p);
+        let mut acc = ExactNum::from_u8_body(0, self.p);
         for (a, b) in self.vals.iter().zip(rhs.vals.iter()) {
             let t = ExactNum::mul_ref_body(a, b, self.p, RoundingMode::ToEven);
             acc = acc.add_body(&t, self.p, RoundingMode::ToEven);
@@ -996,7 +1029,7 @@ impl ExactNumArray {
         let mut vals = Vec::with_capacity(m.checked_mul(n)?);
         for i in 0..m {
             for j in 0..n {
-                let mut acc = ExactNum::from_u8(0, self.p);
+                let mut acc = ExactNum::from_u8_body(0, self.p);
                 for t in 0..k {
                     let prod = ExactNum::mul_ref_body(
                         &self.vals[i * k + t],
@@ -1944,9 +1977,9 @@ impl ExactNumArray {
         for (i, slot) in perm.iter_mut().enumerate() {
             *slot = i;
         }
-        let mut lvals = try_alloc_vec(n.checked_mul(n)?, ExactNum::from_u8(0, p))?;
+        let mut lvals = try_alloc_vec(n.checked_mul(n)?, ExactNum::from_u8_body(0, p))?;
         for i in 0..n {
-            lvals[i * n + i] = ExactNum::from_u8(1, p);
+            lvals[i * n + i] = ExactNum::from_u8_body(1, p);
         }
         let ix = |r: usize, c: usize| r * m + c;
         for k in 0..kmax {
@@ -1970,7 +2003,7 @@ impl ExactNumArray {
             }
             let akk = a[ix(k, k)].clone();
             for i in (k + 1)..n {
-                let old = core::mem::replace(&mut a[ix(i, k)], ExactNum::from_u8(0, p));
+                let old = core::mem::replace(&mut a[ix(i, k)], ExactNum::from_u8_body(0, p));
                 let lik = old.div_body(&akk, p, rm);
                 lvals[i * n + k] = lik.clone();
                 for j in (k + 1)..m {
@@ -2033,14 +2066,14 @@ impl ExactNumArray {
             return None;
         }
         let k = m.min(n);
-        let mut q = try_alloc_vec(m.checked_mul(k)?, ExactNum::from_u8(0, p))?;
-        let mut r = try_alloc_vec(k.checked_mul(n)?, ExactNum::from_u8(0, p))?;
+        let mut q = try_alloc_vec(m.checked_mul(k)?, ExactNum::from_u8_body(0, p))?;
+        let mut r = try_alloc_vec(k.checked_mul(n)?, ExactNum::from_u8_body(0, p))?;
         let a = |row: usize, col: usize| -> ExactNum { self.vals[row * n + col].rounded_to(p, rm) };
         for j in 0..n {
             let mut v: Vec<ExactNum> = (0..m).map(|i| a(i, j)).collect();
             let jlim = j.min(k);
             for i in 0..jlim {
-                let mut dot = ExactNum::from_u8(0, p);
+                let mut dot = ExactNum::from_u8_body(0, p);
                 for t in 0..m {
                     let qi = q[t * k + i].clone();
                     dot = dot.add_body(&qi.mul_body(&v[t], p, rm), p, rm);
@@ -2054,7 +2087,7 @@ impl ExactNumArray {
                 }
             }
             if j < k {
-                let mut nrm = ExactNum::from_u8(0, p);
+                let mut nrm = ExactNum::from_u8_body(0, p);
                 for vt in v.iter().take(m) {
                     nrm = nrm.add_body(&vt.sqr_body(p, rm), p, rm);
                 }
@@ -2319,11 +2352,11 @@ fn try_clone_vals(src: &[ExactNum]) -> Option<Vec<ExactNum>> {
 }
 
 fn svd_zero(p: usize) -> ExactNum {
-    ExactNum::from_u8(0, p)
+    ExactNum::from_u8_body(0, p)
 }
 
 fn svd_one(p: usize) -> ExactNum {
-    ExactNum::from_u8(1, p)
+    ExactNum::from_u8_body(1, p)
 }
 
 fn svd_copy_prec(x: &ExactNum, p: usize, rm: RoundingMode) -> ExactNum {
@@ -2368,7 +2401,7 @@ fn svd_householder(
     if vtv.is_zero() {
         return None;
     }
-    let beta = ExactNum::from_u8(2, p).div_body(&vtv, p, rm);
+    let beta = ExactNum::from_u8_body(2, p).div_body(&vtv, p, rm);
     Some((v, beta))
 }
 
@@ -2498,7 +2531,7 @@ fn svd_wilkinson_shift(
     p: usize,
     rm: RoundingMode,
 ) -> ExactNum {
-    let two = ExactNum::from_u8(2, p);
+    let two = ExactNum::from_u8_body(2, p);
     let b = ExactNum::add_ref_body(d_prev, d_last, p, rm)
         .mul_body(&ExactNum::sub_ref_body(d_prev, d_last, p, rm), p, rm)
         .add_body(&e_prev.sqr_body(p, rm), p, rm)
@@ -2800,7 +2833,7 @@ fn eigen_wilkinson(
     p: usize,
     rm: RoundingMode,
 ) -> ExactNum {
-    let half = svd_one(p).div_body(&ExactNum::from_u8(2, p), p, rm);
+    let half = svd_one(p).div_body(&ExactNum::from_u8_body(2, p), p, rm);
     let delta = ExactNum::sub_ref_body(a, c, p, rm).mul_body(&half, p, rm);
     if delta.is_zero() && b.is_zero() {
         return c.clone();
@@ -2846,7 +2879,7 @@ fn eigen_qr_sweep(
         let s2 = sn.sqr_body(p, rm);
         let cs2 = ExactNum::mul_ref_body(&cs, &sn, p, rm);
         let two_cse =
-            ExactNum::from_u8(2, p).mul_body(&ExactNum::mul_ref_body(&cs2, &ee, p, rm), p, rm);
+            ExactNum::from_u8_body(2, p).mul_body(&ExactNum::mul_ref_body(&cs2, &ee, p, rm), p, rm);
         d[k] = ExactNum::mul_ref_body(&c2, &d0, p, rm)
             .add_body(&two_cse, p, rm)
             .add_body(&ExactNum::mul_ref_body(&s2, &d1, p, rm), p, rm);
@@ -3102,7 +3135,7 @@ fn fft_core(
             im.swap(i, j);
         }
     }
-    let two_pi = ExactNum::from_u8(2, p).mul_body(&cc.pi_body(p, rm), p, rm);
+    let two_pi = ExactNum::from_u8_body(2, p).mul_body(&cc.pi_body(p, rm), p, rm);
     let mut m = 2usize;
     while m <= n {
         let ang = ExactNum::div_ref_body(&two_pi, &fft_from_len(m, p), p, rm);

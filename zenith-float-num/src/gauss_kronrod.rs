@@ -172,7 +172,7 @@ fn result_ulp(x: &ExactNum, p: usize) -> ExactNum {
     let width = p.max(GK_MIN_PREC);
     let e = x.exponent().unwrap_or(0);
     let shift = e.saturating_sub(p as Exponent);
-    ExactNum::from_u8(1, width).ldexp_body(shift, width, RoundingMode::Up)
+    ExactNum::from_u8_body(1, width).ldexp_body(shift, width, RoundingMode::Up)
 }
 
 /// `|raw|` plus one destination ulp, rounded away from zero.
@@ -204,7 +204,7 @@ fn finite(x: &ExactNum) -> bool {
 
 fn tiny(p: usize, extra: Exponent) -> ExactNum {
     let e = (p as Exponent).saturating_sub(extra).saturating_neg();
-    ExactNum::from_u8(1, p).ldexp_body(e, p, RoundingMode::ToEven)
+    ExactNum::from_u8_body(1, p).ldexp_body(e, p, RoundingMode::ToEven)
 }
 
 fn leq(x: &ExactNum, limit: &ExactNum) -> bool {
@@ -227,12 +227,12 @@ fn ord_num(a: &ExactNum, b: &ExactNum) -> Ordering {
 /// `β_j = j² / (4j² − 1)` for `j = 1..=count` (Laurie’s squared sub-diagonals).
 fn legendre_beta_sq(count: usize, p: usize) -> Option<Vec<ExactNum>> {
     let rm = RoundingMode::None;
-    let one = ExactNum::from_u8(1, p);
+    let one = ExactNum::from_u8_body(1, p);
     let mut b = Vec::with_capacity(count);
     for j in 1..=count {
-        let jf = ExactNum::from_u32(j as u32, p);
-        let js = ExactNum::from_u32(j as u32, p).mul_body(&jf, p, rm);
-        let den = ExactNum::from_u8(4, p)
+        let jf = ExactNum::from_u32_body(j as u32, p);
+        let js = ExactNum::from_u32_body(j as u32, p).mul_body(&jf, p, rm);
+        let den = ExactNum::from_u8_body(4, p)
             .mul_body(&js, p, rm)
             .sub_body(&one, p, rm);
         let beta = js.div_body(&den, p, rm);
@@ -347,10 +347,10 @@ fn s_set(s: &mut [ExactNum], idx: i32, value: ExactNum) -> Option<()> {
 /// `p_0 = 1`, `p_1 = λ`, `p_{k+1} = λ p_k − β_k p_{k−1}`.
 fn char_poly(lam: &ExactNum, beta: &[ExactNum], p: usize) -> Option<(ExactNum, ExactNum)> {
     let rm = RoundingMode::None;
-    let mut p0 = ExactNum::from_u8(1, p);
+    let mut p0 = ExactNum::from_u8_body(1, p);
     let mut d0 = ExactNum::new_body(p);
     let mut p1 = lam.clone();
-    let mut d1 = ExactNum::from_u8(1, p);
+    let mut d1 = ExactNum::from_u8_body(1, p);
     if !finite(&p1) {
         return None;
     }
@@ -377,7 +377,7 @@ fn polish_root(
     p: usize,
 ) -> Option<ExactNum> {
     let rm = RoundingMode::None;
-    let two = ExactNum::from_u8(2, p);
+    let two = ExactNum::from_u8_body(2, p);
     let (mut flo, _) = char_poly(&lo, beta, p)?;
     if flo.is_zero() {
         return Some(lo);
@@ -444,15 +444,15 @@ fn positive_roots(beta: &[ExactNum], want: usize, p: usize) -> Option<Vec<ExactN
 
 fn isolate_roots(beta: &[ExactNum], want: usize, steps: usize, p: usize) -> Option<Vec<ExactNum>> {
     let rm = RoundingMode::None;
-    let denom = ExactNum::from_u32(steps as u32, p);
-    let mut prev_x = ExactNum::from_u32(1, p).div_body(&denom, p, rm);
+    let denom = ExactNum::from_u32_body(steps as u32, p);
+    let mut prev_x = ExactNum::from_u32_body(1, p).div_body(&denom, p, rm);
     let (mut prev_y, _) = char_poly(&prev_x, beta, p)?;
     if !finite(&prev_y) {
         return None;
     }
     let mut brackets = Vec::new();
     for i in 2..=steps {
-        let x = ExactNum::from_u32(i as u32, p).div_body(&denom, p, rm);
+        let x = ExactNum::from_u32_body(i as u32, p).div_body(&denom, p, rm);
         let (y, _) = char_poly(&x, beta, p)?;
         if !finite(&y) {
             return None;
@@ -471,7 +471,7 @@ fn isolate_roots(beta: &[ExactNum], want: usize, steps: usize, p: usize) -> Opti
     if brackets.len() != want {
         return None;
     }
-    let one = ExactNum::from_u8(1, p);
+    let one = ExactNum::from_u8_body(1, p);
     let mut roots = Vec::with_capacity(want);
     for (lo, hi) in brackets {
         let root = polish_root(beta, lo, hi, p)?;
@@ -512,8 +512,8 @@ fn jacobi_weight(
         }
         off.push(s);
     }
-    let mut v_prev2 = ExactNum::from_u8(1, p);
-    let mut sumsq = ExactNum::from_u8(1, p);
+    let mut v_prev2 = ExactNum::from_u8_body(1, p);
+    let mut sumsq = ExactNum::from_u8_body(1, p);
     let mut v_prev = ExactNum::div_ref_body(lam, &off[0], p, rm);
     if !finite(&v_prev) {
         return None;
@@ -571,7 +571,7 @@ fn kronrod_legendre_at(
     // the roots are deterministic, so both vectors are bit-identical and nothing is copied.
     let negative_half = positive_roots(&beta, n, p)?;
     let positive = positive_roots(&beta, n, p)?;
-    let two = ExactNum::from_u8(2, p);
+    let two = ExactNum::from_u8_body(2, p);
     let gbeta = legendre_beta_sq(n - 1, p)?;
     let mut nodes = Vec::with_capacity(2 * n + 1);
     let mut w_kronrod = Vec::with_capacity(2 * n + 1);
@@ -654,7 +654,7 @@ where
     F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
 {
     let rm = RoundingMode::None;
-    let two = ExactNum::from_u8(2, p);
+    let two = ExactNum::from_u8_body(2, p);
     let half = ExactNum::sub_ref_body(b, a, p, rm).div_body(&two, p, rm);
     let mid = ExactNum::add_ref_body(a, b, p, rm).div_body(&two, p, rm);
     if !finite(&half) || !finite(&mid) || !half.is_positive() {
@@ -768,7 +768,7 @@ fn wynn_table(seq: &[ExactNum], p: usize) -> Option<WynnValue> {
                 broke = true;
                 break;
             }
-            let inv = ExactNum::from_u8(1, p).div_body(&diff, p, rm);
+            let inv = ExactNum::from_u8_body(1, p).div_body(&diff, p, rm);
             if !finite(&inv) {
                 broke = true;
                 break;
@@ -837,7 +837,7 @@ pub(crate) fn wynn_epsilon_body(seq: &[ExactNum], p: usize, rm: RoundingMode) ->
 fn abs_tolerance(tol_rel: &ExactNum, estimate: &ExactNum, p: usize) -> ExactNum {
     let rm = RoundingMode::None;
     let floor = tiny(p, 1);
-    let one = ExactNum::from_u8(1, p);
+    let one = ExactNum::from_u8_body(1, p);
     let negated;
     let est: &ExactNum = if estimate.is_negative() {
         negated = estimate.neg_via_mul();
@@ -1042,7 +1042,7 @@ where
         }
         let left_a = panels[worst].a.clone();
         let right_b = panels[worst].b.clone();
-        let two = ExactNum::from_u8(2, wrk);
+        let two = ExactNum::from_u8_body(2, wrk);
         let mid = ExactNum::add_ref_body(&left_a, &right_b, wrk, RoundingMode::None).div_body(
             &two,
             wrk,
@@ -1189,7 +1189,7 @@ fn semi_infinite_sample<F>(
 where
     F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
 {
-    let one = ExactNum::from_u8(1, p);
+    let one = ExactNum::from_u8_body(1, p);
     let den = ExactNum::sub_ref_body(&one, t, p, rm);
     if !finite(&den) || !den.is_positive() {
         return ExactNum::new_body(p);
@@ -1215,7 +1215,7 @@ fn whole_line_sample<F>(
 where
     F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
 {
-    let one = ExactNum::from_u8(1, p);
+    let one = ExactNum::from_u8_body(1, p);
     let t2 = t.sqr_body(p, rm);
     let den = ExactNum::sub_ref_body(&one, &t2, p, rm);
     if !finite(&den) || den.is_zero() || den.is_negative() {
@@ -1342,11 +1342,11 @@ where
         return Err(QuadratureError::InvalidArgument);
     }
     let zero = ExactNum::new_body(p);
-    let one = ExactNum::from_u8(1, p);
+    let one = ExactNum::from_u8_body(1, p);
     if a_neg && b_pos {
         return integrate_adaptive_gk_estimate_body(
             |t, wp, wrm, cc| whole_line_sample(&mut f, t, wp, wrm, cc),
-            &ExactNum::from_i8(-1, p),
+            &ExactNum::from_i8_body(-1, p),
             &one,
             GkOptions {
                 tol_rel,

@@ -87,17 +87,17 @@ impl ExactNum {
             return dist_nan();
         }
         if self.is_inf() {
-            return ExactNum::from_u8(0, p);
+            return ExactNum::from_u8_body(0, p);
         }
         let pw = work_p(p);
         let none = RoundingMode::None;
         let z = ExactNum::sub_ref_body(self, mu, pw, none);
-        let two = ExactNum::from_u8(2, pw);
+        let two = ExactNum::from_u8_body(2, pw);
         let sig2 = sigma.sqr_body(pw, none);
         let expo = z
             .sqr_body(pw, none)
             .div_body(
-                &ExactNum::from_u8(2, pw).mul_body(&sig2, pw, none),
+                &ExactNum::from_u8_body(2, pw).mul_body(&sig2, pw, none),
                 pw,
                 none,
             )
@@ -169,7 +169,7 @@ impl ExactNum {
         }
         let pw = work_p(p);
         let none = RoundingMode::None;
-        let two = ExactNum::from_u8(2, pw);
+        let two = ExactNum::from_u8_body(2, pw);
         let z = ExactNum::sub_ref_body(self, mu, pw, none).div_body(
             &two.sqrt_body(pw, none).mul_body(sigma, pw, none),
             pw,
@@ -222,7 +222,9 @@ impl ExactNum {
         }
         let pw = work_p(p);
         let none = RoundingMode::None;
-        let am1 = ExactNum::from_u8(1, pw).neg().add_body(alpha, pw, none);
+        let am1 = ExactNum::from_u8_body(1, pw)
+            .neg()
+            .add_body(alpha, pw, none);
         let xb = ExactNum::div_ref_body(self, beta, pw, none);
         let num =
             self.pow_body(&am1, pw, none, cc)
@@ -271,7 +273,7 @@ impl ExactNum {
             return NAN;
         }
         if self.is_negative()
-            || matches!(self.compare(&ExactNum::from_u8(1, p)), Some(c) if c > 0)
+            || matches!(self.compare(&ExactNum::from_u8_body(1, p)), Some(c) if c > 0)
             || !finite_pos(alpha)
             || !finite_pos(beta)
         {
@@ -279,9 +281,11 @@ impl ExactNum {
         }
         let pw = work_p(p);
         let none = RoundingMode::None;
-        let one = ExactNum::from_u8(1, pw);
-        let am1 = ExactNum::from_u8(1, pw).neg().add_body(alpha, pw, none);
-        let bm1 = ExactNum::from_u8(1, pw).neg().add_body(beta, pw, none);
+        let one = ExactNum::from_u8_body(1, pw);
+        let am1 = ExactNum::from_u8_body(1, pw)
+            .neg()
+            .add_body(alpha, pw, none);
+        let bm1 = ExactNum::from_u8_body(1, pw).neg().add_body(beta, pw, none);
         let num = self.pow_body(&am1, pw, none, cc).mul_body(
             &one.sub_body(self, pw, none).pow_body(&bm1, pw, none, cc),
             pw,
@@ -329,7 +333,7 @@ impl ExactNum {
         }
         let pw = work_p(p);
         let none = RoundingMode::None;
-        let kf = ExactNum::from_u8(1, pw)
+        let kf = ExactNum::from_u8_body(1, pw)
             .add_body(self, pw, none)
             .gamma_body(pw, none, cc);
         lambda
@@ -378,14 +382,14 @@ impl ExactNum {
             || !nn_int(n)
             || matches!(self.compare(n), Some(c) if c > 0)
             || prob.is_negative()
-            || matches!(prob.compare(&ExactNum::from_u8(1, p)), Some(c) if c > 0)
+            || matches!(prob.compare(&ExactNum::from_u8_body(1, p)), Some(c) if c > 0)
         {
             return dist_nan();
         }
         let pw = work_p(p);
         let none = RoundingMode::None;
         let c = binom_mul(n, self, pw);
-        let q = ExactNum::from_u8(1, pw).sub_body(prob, pw, none);
+        let q = ExactNum::from_u8_body(1, pw).sub_body(prob, pw, none);
         let nmk = ExactNum::sub_ref_body(n, self, pw, none);
         c.mul_body(&prob.pow_body(self, pw, none, cc), pw, none)
             .mul_body(&q.pow_body(&nmk, pw, none, cc), pw, none)
@@ -425,7 +429,7 @@ impl ExactNum {
         }
         let pw = work_p(p);
         let none = RoundingMode::None;
-        let two = ExactNum::from_u8(2, pw);
+        let two = ExactNum::from_u8_body(2, pw);
         let s = ExactNum::div_ref_body(k, &two, pw, none);
         let xh = ExactNum::div_ref_body(self, &two, pw, none);
         s.gammainc_body(&xh, pw, none, cc)
@@ -466,9 +470,9 @@ impl ExactNum {
         }
         let pw = work_p(p);
         let none = RoundingMode::None;
-        let one = ExactNum::from_u8(1, pw);
-        let two = ExactNum::from_u8(2, pw);
-        let np1 = ExactNum::from_u8(1, pw).add_body(nu, pw, none);
+        let one = ExactNum::from_u8_body(1, pw);
+        let two = ExactNum::from_u8_body(2, pw);
+        let np1 = ExactNum::from_u8_body(1, pw).add_body(nu, pw, none);
         let half_np1 = np1.div_body(&two, pw, none);
         let half_n = ExactNum::div_ref_body(nu, &two, pw, none);
         let pref = half_np1.gamma_body(pw, none, cc).div_body(
@@ -488,12 +492,12 @@ impl ExactNum {
 
 fn binom_mul(n: &ExactNum, k: &ExactNum, pw: usize) -> ExactNum {
     let none = RoundingMode::None;
-    let one = ExactNum::from_u8(1, pw);
+    let one = ExactNum::from_u8_body(1, pw);
     if k.is_zero() {
         return one;
     }
-    let mut i = ExactNum::from_u8(1, pw);
-    let mut c = ExactNum::from_u8(1, pw);
+    let mut i = ExactNum::from_u8_body(1, pw);
+    let mut c = ExactNum::from_u8_body(1, pw);
     // `term` = n - k + i, stepped with `i` (integers, exact)
     let mut term = ExactNum::sub_ref_body(n, k, pw, none).add_body(&one, pw, none);
     loop {

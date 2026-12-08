@@ -30,7 +30,7 @@ fn map_to_unit(
     if a.compare(b) != Some(-1) {
         return None;
     }
-    let two = ExactNum::from_u8(2, p);
+    let two = ExactNum::from_u8_body(2, p);
     let num = two.mul_body(x, p, rm).sub_body(a, p, rm).sub_body(b, p, rm);
     // b - a is -a + b: `-a` is a real negation of the borrowed `a`, and the sum owns its result
     let den = ExactNum::sub_ref_body(b, a, p, rm);
@@ -43,7 +43,7 @@ fn map_to_unit(
 /// `(mid, half)` of the interval `[a, b]`: `(a + b) / 2` and `(b - a) / 2`. `a` is taken by value because the
 /// sum is written into it.
 fn unit_map(a: ExactNum, b: &ExactNum, p: usize, rm: RoundingMode) -> (ExactNum, ExactNum) {
-    let two = ExactNum::from_u8(2, p);
+    let two = ExactNum::from_u8_body(2, p);
     let half = ExactNum::sub_ref_body(b, &a, p, rm).div_body(&two, p, rm);
     let mid = a.add_body(b, p, rm).div_body(&two, p, rm);
     (mid, half)
@@ -63,8 +63,8 @@ fn map_from_unit(
 /// Chebyshev–Gauss node `t_k = cos(π (2k+1) / (2n))` on `[-1, 1]`.
 fn unit_node(k: usize, n: usize, p: usize, rm: RoundingMode, cc: &mut Consts) -> ExactNum {
     let pi = cc.pi_body(p, rm);
-    let num = ExactNum::from_u32((2 * k + 1) as u32, p);
-    let den = ExactNum::from_u32((2 * n) as u32, p);
+    let num = ExactNum::from_u32_body((2 * k + 1) as u32, p);
+    let den = ExactNum::from_u32_body((2 * n) as u32, p);
     let theta = pi.mul_body(&num, p, rm).div_body(&den, p, rm);
     theta.cos_body(p, rm, cc)
 }
@@ -79,11 +79,11 @@ fn node_cos_j(
     cc: &mut Consts,
 ) -> ExactNum {
     if j == 0 {
-        return ExactNum::from_u8(1, p);
+        return ExactNum::from_u8_body(1, p);
     }
     let pi = cc.pi_body(p, rm);
-    let num = ExactNum::from_u32((j * (2 * k + 1)) as u32, p);
-    let den = ExactNum::from_u32((2 * n) as u32, p);
+    let num = ExactNum::from_u32_body((j * (2 * k + 1)) as u32, p);
+    let den = ExactNum::from_u32_body((2 * n) as u32, p);
     let theta = pi.mul_body(&num, p, rm).div_body(&den, p, rm);
     theta.cos_body(p, rm, cc)
 }
@@ -149,7 +149,7 @@ where
         }
         fx.push(y);
     }
-    let n_f = ExactNum::from_u32(n as u32, wrk);
+    let n_f = ExactNum::from_u32_body(n as u32, wrk);
     let mut coeffs = Vec::with_capacity(n);
     for j in 0..n {
         let mut s = ExactNum::new_body(wrk);
@@ -162,9 +162,9 @@ where
             );
         }
         let scale = if j == 0 {
-            ExactNum::from_u8(1, wrk).div_body(&n_f, wrk, RoundingMode::None)
+            ExactNum::from_u8_body(1, wrk).div_body(&n_f, wrk, RoundingMode::None)
         } else {
-            ExactNum::from_u8(2, wrk).div_body(&n_f, wrk, RoundingMode::None)
+            ExactNum::from_u8_body(2, wrk).div_body(&n_f, wrk, RoundingMode::None)
         };
         let mut c = s.mul_body(&scale, wrk, RoundingMode::None);
         let _ = c.set_precision_body(p, rm);
@@ -202,7 +202,7 @@ pub(crate) fn clenshaw_body(
     let mut b1 = ExactNum::new_body(wrk);
     let mut b2 = ExactNum::new_body(wrk);
     for c in coeffs.iter().skip(1).rev() {
-        let t = ExactNum::from_u8(2, wrk)
+        let t = ExactNum::from_u8_body(2, wrk)
             .mul_body(x, wrk, RoundingMode::None)
             .mul_body(&b1, wrk, RoundingMode::None)
             .sub_body(&b2, wrk, RoundingMode::None)

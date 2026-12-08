@@ -336,7 +336,7 @@ impl RB {
         if self.r.is_zero() {
             return RB::rounded(v, q);
         }
-        let w = RB::exact(ExactNum::from_u8(1, WORD_BIT_SIZE)).add(self, q)?;
+        let w = RB::exact(ExactNum::from_u8_body(1, WORD_BIT_SIZE)).add(self, q)?;
         if w.v.is_negative() {
             return None;
         }
@@ -439,13 +439,13 @@ impl CB {
     }
 
     pub(crate) fn int(k: u32) -> CB {
-        CB::from_real(RB::exact(ExactNum::from_u32(k, WORD_BIT_SIZE)))
+        CB::from_real(RB::exact(ExactNum::from_u32_body(k, WORD_BIT_SIZE)))
     }
 
     pub(crate) fn i() -> CB {
         CB {
             re: RB::exact(ExactNum::new_body(WORD_BIT_SIZE)),
-            im: RB::exact(ExactNum::from_u8(1, WORD_BIT_SIZE)),
+            im: RB::exact(ExactNum::from_u8_body(1, WORD_BIT_SIZE)),
         }
     }
 

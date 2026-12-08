@@ -24,7 +24,7 @@ pub struct ExactRational {
 }
 
 fn rat_one() -> ExactNum {
-    ExactNum::from_u8(1, DEFAULT_P)
+    ExactNum::from_u8_body(1, DEFAULT_P)
 }
 
 fn work_p(xs: &[&ExactNum]) -> usize {
@@ -91,8 +91,8 @@ impl ExactRational {
     /// Integer ratio `n/d` at default limb precision.
     pub fn from_i64(n: i64, d: i64) -> Self {
         Self::new(
-            ExactNum::from_i64(n, DEFAULT_P),
-            ExactNum::from_i64(d, DEFAULT_P),
+            ExactNum::from_i64_body(n, DEFAULT_P),
+            ExactNum::from_i64_body(d, DEFAULT_P),
         )
     }
 

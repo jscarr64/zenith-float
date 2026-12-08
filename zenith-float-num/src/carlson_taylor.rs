@@ -155,9 +155,9 @@ pub(super) fn trunc_bound_below_prec(eps: &ExactNum, order: usize, prec: usize) 
     if eps.is_zero() {
         return true;
     }
-    let q = ExactNum::mul_ref_body(eps, &ExactNum::from_u8(9, 64), 64, RoundingMode::Up)
+    let q = ExactNum::mul_ref_body(eps, &ExactNum::from_u8_body(9, 64), 64, RoundingMode::Up)
         .ldexp_body(-3, 64, RoundingMode::Up);
-    let one = ExactNum::from_u8(1, 64);
+    let one = ExactNum::from_u8_body(1, 64);
     if !matches!(q.compare(&one), Some(c) if c < 0) {
         return false;
     }

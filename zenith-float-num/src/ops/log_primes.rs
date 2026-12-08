@@ -1626,7 +1626,7 @@ fn add_prime_factors(
             exp += 1;
         }
         if exp > 0 {
-            let term = ExactNum::mul_ref_body(&lns[i], &ExactNum::from_u32(exp, wp), wp, NR);
+            let term = ExactNum::mul_ref_body(&lns[i], &ExactNum::from_u32_body(exp, wp), wp, NR);
             *acc = ExactNum::add_ref_body(acc, &term, wp, NR);
         }
         if m == 1 {
@@ -1653,7 +1653,7 @@ pub(crate) fn ln_primes_vec_bsplit(n: usize, prec: usize, cc: &mut Consts) -> Ve
     }
 
     let mut res = Vec::with_capacity(n);
-    let den_f = ExactNum::from_u64(den, wp);
+    let den_f = ExactNum::from_u64_body(den, wp);
     for i in 0..n.min(ln) {
         let mut acc = ExactNum::new_body(wp);
         let row = &coeffs[i * ln..(i + 1) * ln];
@@ -1661,8 +1661,12 @@ pub(crate) fn ln_primes_vec_bsplit(n: usize, prec: usize, cc: &mut Consts) -> Ve
             if c == 0 {
                 continue;
             }
-            let term =
-                ExactNum::mul_ref_body(&y[j], &ExactNum::from_u64(c.unsigned_abs(), wp), wp, NR);
+            let term = ExactNum::mul_ref_body(
+                &y[j],
+                &ExactNum::from_u64_body(c.unsigned_abs(), wp),
+                wp,
+                NR,
+            );
             let term = if c >= 0 { term } else { term.neg() };
             acc = ExactNum::add_ref_body(&acc, &term, wp, NR);
         }

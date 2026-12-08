@@ -531,10 +531,10 @@ impl ExactInt {
     /// Slow limb-by-limb walk; fallback if the packed conversion cannot allocate.
     fn to_exact_num_accum(&self, p: usize, rm: RoundingMode) -> ExactNum {
         if self.is_zero() {
-            return ExactNum::from_u8(0, p);
+            return ExactNum::from_u8_body(0, p);
         }
         let work = p.max(self.bit_length()).saturating_add(WORD_BIT_SIZE);
-        let mut acc = ExactNum::from_u8(0, work);
+        let mut acc = ExactNum::from_u8_body(0, work);
         for &limb in self.limbs.iter().rev() {
             acc = acc.ldexp_body(WORD_BIT_SIZE as Exponent, work, RoundingMode::None);
             acc = acc.add_body(
@@ -603,8 +603,11 @@ impl ExactInt {
             return Some(Self::zero());
         }
         let p = x.precision().unwrap_or(DEFAULT_P).max(WORD_BIT_SIZE + 8);
-        let two_w =
-            ExactNum::from_u8(1, p).ldexp_body(WORD_BIT_SIZE as Exponent, p, RoundingMode::None);
+        let two_w = ExactNum::from_u8_body(1, p).ldexp_body(
+            WORD_BIT_SIZE as Exponent,
+            p,
+            RoundingMode::None,
+        );
         let sign = if x.is_negative() { Sign::Neg } else { Sign::Pos };
         // The lowest limb is the integer part of `x mod 2^w` (the remainder keeps the sign of `x`, and the
         // limb is read from its magnitude); the rest comes from the truncated quotient.

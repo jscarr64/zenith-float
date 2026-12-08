@@ -60,7 +60,7 @@ fn finite(x: &ExactNum) -> bool {
 
 fn tiny(p: usize, extra: Exponent) -> ExactNum {
     let e = (p as Exponent).saturating_sub(extra).saturating_neg();
-    ExactNum::from_u8(1, p).ldexp_body(e, p, RoundingMode::ToEven)
+    ExactNum::from_u8_body(1, p).ldexp_body(e, p, RoundingMode::ToEven)
 }
 
 fn below(x: &ExactNum, limit: &ExactNum) -> bool {
@@ -73,9 +73,9 @@ fn below_abs(x: &ExactNum, limit: &ExactNum) -> bool {
 }
 
 fn factorial(n: usize, p: usize, rm: RoundingMode) -> ExactNum {
-    let mut acc = ExactNum::from_u8(1, p);
+    let mut acc = ExactNum::from_u8_body(1, p);
     for k in 2..=n {
-        acc = acc.mul_body(&ExactNum::from_u32(k as u32, p), p, rm);
+        acc = acc.mul_body(&ExactNum::from_u32_body(k as u32, p), p, rm);
     }
     acc
 }
@@ -145,7 +145,7 @@ where
     if fa0.is_positive() == fb0.is_positive() {
         return None;
     }
-    let two = ExactNum::from_u8(2, p);
+    let two = ExactNum::from_u8_body(2, p);
     loop {
         let m = ExactNum::add_ref_body(&a, &b, p, rm).div_body(&two, p, rm);
         if m.compare(&a) == Some(0) || m.compare(&b) == Some(0) {
@@ -192,7 +192,7 @@ where
             return None;
         }
         let step = ExactNum::sub_ref_body(hi, lo, p, rm).div_body(
-            &ExactNum::from_u32(n_grid as u32, p),
+            &ExactNum::from_u32_body(n_grid as u32, p),
             p,
             rm,
         );
@@ -209,8 +209,8 @@ where
             } else if sqrt_grid {
                 // Uniform in sqrt(x - lo): Laguerre zeros sit near j_k^2 / (4n+2)
                 // (Bessel zeros j_k), i.e. evenly spaced in sqrt(x), clustered at 0.
-                let t = ExactNum::from_u32(i as u32, p).div_body(
-                    &ExactNum::from_u32(n_grid as u32, p),
+                let t = ExactNum::from_u32_body(i as u32, p).div_body(
+                    &ExactNum::from_u32_body(n_grid as u32, p),
                     p,
                     rm,
                 );
@@ -218,7 +218,7 @@ where
                     .mul_body(&t.sqr_body(p, rm), p, rm)
                     .add_body(lo, p, rm)
             } else {
-                ExactNum::from_u32(i as u32, p)
+                ExactNum::from_u32_body(i as u32, p)
                     .mul_body(&step, p, rm)
                     .add_body(lo, p, rm)
             };
@@ -252,7 +252,7 @@ where
 }
 
 fn map_ab(xi: &ExactNum, a: &ExactNum, b: &ExactNum, p: usize, rm: RoundingMode) -> ExactNum {
-    let two = ExactNum::from_u8(2, p);
+    let two = ExactNum::from_u8_body(2, p);
     let mid = ExactNum::add_ref_body(a, b, p, rm).div_body(&two, p, rm);
     let half = ExactNum::sub_ref_body(b, a, p, rm).div_body(&two, p, rm);
     mid.add_body(&half.mul_body(xi, p, rm), p, rm)
@@ -270,12 +270,12 @@ fn gauss_legendre_nodes(
     let wrk = work_p(p);
     let nu = n as u32;
     let pi = cc.pi_body(wrk, RoundingMode::None);
-    let den = ExactNum::from_u32((4 * n + 2) as u32, wrk);
-    let n_f = ExactNum::from_u32(nu, wrk);
-    let one = ExactNum::from_u8(1, wrk);
+    let den = ExactNum::from_u32_body((4 * n + 2) as u32, wrk);
+    let n_f = ExactNum::from_u32_body(nu, wrk);
+    let one = ExactNum::from_u8_body(1, wrk);
     let mut nodes = Vec::with_capacity(n);
     for k in 1..=n {
-        let num = ExactNum::from_u32((4 * k - 1) as u32, wrk);
+        let num = ExactNum::from_u32_body((4 * k - 1) as u32, wrk);
         let theta =
             num.mul_body(&pi, wrk, RoundingMode::None)
                 .div_body(&den, wrk, RoundingMode::None);
@@ -306,7 +306,7 @@ fn gauss_legendre_nodes(
             .sqr_body(wrk, RoundingMode::None)
             .neg()
             .add_body(&one, wrk, RoundingMode::None);
-        let dp = ExactNum::from_u32(nu, wrk)
+        let dp = ExactNum::from_u32_body(nu, wrk)
             .mul_body(
                 &pnm.sub_body(
                     &pn.mul_body(&x, wrk, RoundingMode::None),
@@ -317,7 +317,7 @@ fn gauss_legendre_nodes(
                 RoundingMode::None,
             )
             .div_body(&d, wrk, RoundingMode::None);
-        let w = ExactNum::from_u8(2, wrk).div_body(
+        let w = ExactNum::from_u8_body(2, wrk).div_body(
             &d.mul_body(
                 &dp.sqr_body(wrk, RoundingMode::None),
                 wrk,
@@ -377,7 +377,7 @@ where
     }
     let wrk = work_p(p);
     let nodes = gauss_legendre_nodes(n, wrk, RoundingMode::None, cc)?;
-    let two = ExactNum::from_u8(2, wrk);
+    let two = ExactNum::from_u8_body(2, wrk);
     let half = ExactNum::sub_ref_body(b, a, wrk, RoundingMode::None).div_body(
         &two,
         wrk,
@@ -417,7 +417,7 @@ where
     // only), at working precision. No index cap: the loop ends when the weight
     // falls below the working grid or the abscissa reaches the endpoint.
     let wrk = work_p_de(p);
-    let two = ExactNum::from_u8(2, wrk);
+    let two = ExactNum::from_u8_body(2, wrk);
     let half = ExactNum::sub_ref_body(b, a, wrk, RoundingMode::None).div_body(
         &two,
         wrk,
@@ -440,7 +440,7 @@ where
         let k = kk;
         // k·h stays below ~ln(wrk) before the weight underflows the grid, so k fits.
         let k32 = u32::try_from(k).ok()?;
-        let t = ExactNum::from_u32(k32, wrk).mul_body(h, wrk, RoundingMode::None);
+        let t = ExactNum::from_u32_body(k32, wrk).mul_body(h, wrk, RoundingMode::None);
         let (sh, ch) = t.sinh_cosh_body(wrk, RoundingMode::None, cc);
         let u = sh.mul_body(&half_pi, wrk, RoundingMode::None);
         let (su, cu) = u.sinh_cosh_body(wrk, RoundingMode::None, cc);
@@ -534,10 +534,10 @@ where
         return None;
     }
     let wrk = work_p(p);
-    let two = ExactNum::from_u8(2, wrk);
+    let two = ExactNum::from_u8_body(2, wrk);
     let pi = cc.pi_body(wrk, RoundingMode::None);
     let ln2 = cc.ln_2_body(wrk, RoundingMode::None);
-    let p_f = ExactNum::from_u32(p as u32, wrk);
+    let p_f = ExactNum::from_u32_body(p as u32, wrk);
     let h0 = two.mul_body(&pi, wrk, RoundingMode::None).div_body(
         &p_f.mul_body(&ln2, wrk, RoundingMode::None),
         wrk,
@@ -546,11 +546,11 @@ where
     let guard = tiny(p, 8);
     let wde = work_p_de(p);
     let half_len = ExactNum::sub_ref_body(b, a, wde, RoundingMode::None).div_body(
-        &ExactNum::from_u8(2, wde),
+        &ExactNum::from_u8_body(2, wde),
         wde,
         RoundingMode::None,
     );
-    let two_wrk = ExactNum::from_u8(2, wrk);
+    let two_wrk = ExactNum::from_u8_body(2, wrk);
     let mut h = h0;
     let mut acc = tanh_sinh_sum(&mut f, a, b, &h, false, p, cc)?;
     let estimate = |acc: &ExactNum, h: &ExactNum| {
@@ -571,7 +571,7 @@ where
         // Agreement to 2^-(p-8) relative to max(|s|, 1).
         let sa = s.abs_ref();
         let lim_scaled;
-        let lim: &ExactNum = if sa.compare(&ExactNum::from_u8(1, wde)) == Some(1) {
+        let lim: &ExactNum = if sa.compare(&ExactNum::from_u8_body(1, wde)) == Some(1) {
             lim_scaled = ExactNum::mul_ref_body(&guard, &sa, wde, RoundingMode::None);
             &lim_scaled
         } else {
@@ -604,7 +604,7 @@ fn gauss_laguerre_nodes(
     let wrk = work_p(p);
     let nu = n as u32;
     let zero = ExactNum::new_body(wrk);
-    let hi = ExactNum::from_u32((4 * n + 4) as u32, wrk);
+    let hi = ExactNum::from_u32_body((4 * n + 4) as u32, wrk);
     let brackets = isolate_positive(
         |x, p, rm, _cc| x.laguerre_body(n, p, rm),
         [&zero, &hi],
@@ -614,9 +614,10 @@ fn gauss_laguerre_nodes(
         RoundingMode::None,
         cc,
     )?;
-    let n_f = ExactNum::from_u32(nu, wrk);
-    let np1 = ExactNum::from_u32((n + 1) as u32, wrk);
-    let np1sq = ExactNum::from_u32((n + 1) as u32, wrk).mul_body(&np1, wrk, RoundingMode::None);
+    let n_f = ExactNum::from_u32_body(nu, wrk);
+    let np1 = ExactNum::from_u32_body((n + 1) as u32, wrk);
+    let np1sq =
+        ExactNum::from_u32_body((n + 1) as u32, wrk).mul_body(&np1, wrk, RoundingMode::None);
     let mut nodes = Vec::with_capacity(n);
     for (a, b) in brackets {
         let x0 = bisect_zero(
@@ -722,7 +723,7 @@ fn gauss_hermite_nodes(
     }
     let wrk = work_p(p);
     let nu = n as u32;
-    let hi = ExactNum::from_u32((4 * n + 2) as u32, wrk).sqrt_body(wrk, RoundingMode::None);
+    let hi = ExactNum::from_u32_body((4 * n + 2) as u32, wrk).sqrt_body(wrk, RoundingMode::None);
     let zero = ExactNum::new_body(wrk);
     let want_pos = n / 2;
     let brackets = isolate_positive(
@@ -734,13 +735,13 @@ fn gauss_hermite_nodes(
         RoundingMode::None,
         cc,
     )?;
-    let n_f = ExactNum::from_u32(nu, wrk);
-    let nsq = ExactNum::from_u32(nu, wrk).mul_body(&n_f, wrk, RoundingMode::None);
+    let n_f = ExactNum::from_u32_body(nu, wrk);
+    let nsq = ExactNum::from_u32_body(nu, wrk).mul_body(&n_f, wrk, RoundingMode::None);
     let fact = factorial(n, wrk, RoundingMode::None);
     let pi = cc.pi_body(wrk, RoundingMode::None);
     let sqrt_pi = pi.sqrt_body(wrk, RoundingMode::None);
     let two_pow =
-        ExactNum::from_u8(1, wrk).ldexp_body((n as Exponent) - 1, wrk, RoundingMode::None);
+        ExactNum::from_u8_body(1, wrk).ldexp_body((n as Exponent) - 1, wrk, RoundingMode::None);
     let scale = two_pow.mul_body(&fact, wrk, RoundingMode::None).mul_body(
         &sqrt_pi,
         wrk,
@@ -748,7 +749,7 @@ fn gauss_hermite_nodes(
     );
     let weight = |x: &ExactNum| {
         let hm = if n == 0 {
-            ExactNum::from_u8(1, wrk)
+            ExactNum::from_u8_body(1, wrk)
         } else {
             x.hermite_h_body(n - 1, wrk, RoundingMode::None)
         };
@@ -783,7 +784,7 @@ fn gauss_hermite_nodes(
                 if n == 0 {
                     return ExactNum::new_body(p);
                 }
-                ExactNum::from_u8(2, p).mul_body(&n_f, p, rm).mul_body(
+                ExactNum::from_u8_body(2, p).mul_body(&n_f, p, rm).mul_body(
                     &x.hermite_h_body(n - 1, p, rm),
                     p,
                     rm,

@@ -28,8 +28,11 @@ const AIRY_SERIES_THRESHOLD: u32 = 8;
 /// `|ξ| = (2/3)|z|^{3/2}` to 64 bits.
 fn xi_abs(z: &ExactComplex) -> ExactNum {
     let a = z.abs_body(64, RoundingMode::None);
-    let two_thirds =
-        ExactNum::from_u8(2, 64).div_body(&ExactNum::from_u8(3, 64), 64, RoundingMode::None);
+    let two_thirds = ExactNum::from_u8_body(2, 64).div_body(
+        &ExactNum::from_u8_body(3, 64),
+        64,
+        RoundingMode::None,
+    );
     a.sqrt_body(64, RoundingMode::None)
         .mul_body(&a, 64, RoundingMode::None)
         .mul_body(&two_thirds, 64, RoundingMode::None)
@@ -45,7 +48,7 @@ fn use_airy_series(z: &ExactComplex, dest_p: usize) -> bool {
         return true;
     }
     let t = dest_p.saturating_add(112).saturating_mul(35) / 100;
-    let t = ExactNum::from_u32(t.min(u32::MAX as usize) as u32, 64);
+    let t = ExactNum::from_u32_body(t.min(u32::MAX as usize) as u32, 64);
     matches!(xi_abs(z).compare(&t), Some(c) if c < 0)
 }
 
@@ -60,7 +63,7 @@ fn airy_series_guard(z: &ExactComplex) -> usize {
 
 fn abs_below(z: &ExactComplex, bound: u32, p: usize) -> bool {
     let a = z.abs_body(p, RoundingMode::None);
-    let b = ExactNum::from_u32(bound, p);
+    let b = ExactNum::from_u32_body(bound, p);
     matches!(a.compare(&b), Some(c) if c < 0)
 }
 
@@ -70,8 +73,9 @@ fn arg_abs_le(z: &ExactComplex, bound: &ExactNum, p: usize, cc: &mut Consts) -> 
 }
 
 fn omega_pair(p: usize) -> (ExactComplex, ExactComplex) {
-    let half = ExactNum::from_u8(1, p).div_body(&ExactNum::from_u8(2, p), p, RoundingMode::None);
-    let s3h = ExactNum::from_u8(3, p)
+    let half =
+        ExactNum::from_u8_body(1, p).div_body(&ExactNum::from_u8_body(2, p), p, RoundingMode::None);
+    let s3h = ExactNum::from_u8_body(3, p)
         .sqrt_body(p, RoundingMode::None)
         .mul_body(&half, p, RoundingMode::None);
     let re = half.neg();
@@ -82,9 +86,11 @@ fn omega_pair(p: usize) -> (ExactComplex, ExactComplex) {
 }
 
 fn exp_i_pi_6(p: usize, cc: &mut Consts) -> (ExactComplex, ExactComplex) {
-    let a =
-        cc.pi_body(p, RoundingMode::None)
-            .div_body(&ExactNum::from_u8(6, p), p, RoundingMode::None);
+    let a = cc.pi_body(p, RoundingMode::None).div_body(
+        &ExactNum::from_u8_body(6, p),
+        p,
+        RoundingMode::None,
+    );
     let (s, c) = a.sin_cos_body(p, RoundingMode::None, cc);
     (
         ExactComplex::new(c.clone(), s.clone()),
@@ -97,18 +103,18 @@ fn two_pi_over_three(p: usize, cc: &mut Consts) -> ExactNum {
         .into_parts()
         .0
         .mul_body(&cc.pi_body(p, RoundingMode::None), p, RoundingMode::None)
-        .div_body(&ExactNum::from_u8(3, p), p, RoundingMode::None)
+        .div_body(&ExactNum::from_u8_body(3, p), p, RoundingMode::None)
 }
 
 fn pi_over_three(p: usize, cc: &mut Consts) -> ExactNum {
     cc.pi_body(p, RoundingMode::None)
-        .div_body(&ExactNum::from_u8(3, p), p, RoundingMode::None)
+        .div_body(&ExactNum::from_u8_body(3, p), p, RoundingMode::None)
 }
 
 fn airy_cs_real(p: usize, cc: &mut Consts) -> (ExactNum, ExactNum, ExactNum) {
-    let one = ExactNum::from_u8(1, p);
-    let two = ExactNum::from_u8(2, p);
-    let three = ExactNum::from_u8(3, p);
+    let one = ExactNum::from_u8_body(1, p);
+    let two = ExactNum::from_u8_body(2, p);
+    let three = ExactNum::from_u8_body(3, p);
     let third = one.div_body(&three, p, RoundingMode::None);
     let two_third = two.div_body(&three, p, RoundingMode::None);
     let g23 = two_third.gamma_body(p, RoundingMode::None, cc);
@@ -241,7 +247,7 @@ impl ExactComplex {
         if arg_abs_le(self, &sector, work_p, cc) {
             let (xi, _) = self.airy_xi_z(64, cc);
             let t = dest_p.saturating_add(112).saturating_mul(35) / 100;
-            let t = ExactNum::from_u32(t.min(u32::MAX as usize) as u32, 64);
+            let t = ExactNum::from_u32_body(t.min(u32::MAX as usize) as u32, 64);
             if matches!(xi.re().compare(&t), Some(c) if c >= 0) {
                 return self.airy_asymp_bi(work_p, cc);
             }
@@ -293,9 +299,9 @@ impl ExactComplex {
                     nan_pair(Error::PrecisionRetryExhausted),
                 );
             };
-            let k3 = ExactComplex::from_real_body(ExactNum::from_u32(k3n, p), p);
-            let k3m1 = ExactComplex::from_real_body(ExactNum::from_u32(k3m1n, p), p);
-            let k3p1 = ExactComplex::from_real_body(ExactNum::from_u32(k3p1n, p), p);
+            let k3 = ExactComplex::from_real_body(ExactNum::from_u32_body(k3n, p), p);
+            let k3m1 = ExactComplex::from_real_body(ExactNum::from_u32_body(k3m1n, p), p);
+            let k3p1 = ExactComplex::from_real_body(ExactNum::from_u32_body(k3p1n, p), p);
             tf = tf.mul_body(&x3, p, RoundingMode::None).div_body(
                 &k3.mul_body(&k3m1, p, RoundingMode::None),
                 p,
@@ -353,7 +359,7 @@ impl ExactComplex {
 
     fn airy_xi_z(&self, p: usize, cc: &mut Consts) -> (ExactComplex, ExactComplex) {
         let two_thirds = two_c(p).div_body(
-            &ExactComplex::from_real_body(ExactNum::from_u8(3, p), p),
+            &ExactComplex::from_real_body(ExactNum::from_u8_body(3, p), p),
             p,
             RoundingMode::None,
         );
@@ -371,7 +377,7 @@ impl ExactComplex {
         let one = ExactComplex::one_body(p);
         let mut u = ExactComplex::one_body(p);
         let mut sum = one;
-        let mut prev_abs = ExactNum::from_u8(1, p);
+        let mut prev_abs = ExactNum::from_u8_body(1, p);
         let mut xi_pow = xi.clone();
         let mut k: u32 = 1;
         loop {
@@ -381,13 +387,13 @@ impl ExactComplex {
             let Some(n2) = k.checked_mul(6).and_then(|v| v.checked_sub(1)) else {
                 return nan_pair(Error::PrecisionRetryExhausted);
             };
-            let num = ExactNum::from_u32(n1, p).mul_body(
-                &ExactNum::from_u32(n2, p),
+            let num = ExactNum::from_u32_body(n1, p).mul_body(
+                &ExactNum::from_u32_body(n2, p),
                 p,
                 RoundingMode::None,
             );
-            let den = ExactNum::from_u32(72, p).mul_body(
-                &ExactNum::from_u32(k, p),
+            let den = ExactNum::from_u32_body(72, p).mul_body(
+                &ExactNum::from_u32_body(k, p),
                 p,
                 RoundingMode::None,
             );

@@ -77,7 +77,7 @@ fn const_c_step_count_exceeds(remain: &ExactNum, h: &ExactNum, wrk: usize) -> bo
     if !finite(&n) {
         return true;
     }
-    let cap = ExactNum::from_u32(ODE_DP_MAX_CONST_C_STEPS, wrk);
+    let cap = ExactNum::from_u32_body(ODE_DP_MAX_CONST_C_STEPS, wrk);
     matches!(n.compare(&cap), Some(1))
 }
 
@@ -95,7 +95,7 @@ fn finite(x: &ExactNum) -> bool {
 }
 
 fn frac(n: i64, d: i64, p: usize, rm: RoundingMode) -> ExactNum {
-    ExactNum::from_i64(n, p).div_body(&ExactNum::from_i64(d, p), p, rm)
+    ExactNum::from_i64_body(n, p).div_body(&ExactNum::from_i64_body(d, p), p, rm)
 }
 
 /// Minimum representable step `2^{-p}` at precision `p`.
@@ -110,7 +110,7 @@ pub fn ode_min_step(p: usize, rm: RoundingMode) -> ExactNum {
 /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
 pub(crate) fn ode_min_step_body(p: usize, rm: RoundingMode) -> ExactNum {
     let exp = i64::try_from(p).ok().map(|n| -n).unwrap_or(i64::MIN / 4);
-    ExactNum::from_u8(1, p).ldexp_body(exp, p, rm)
+    ExactNum::from_u8_body(1, p).ldexp_body(exp, p, rm)
 }
 
 /// Why an ODE call stopped.
@@ -216,14 +216,14 @@ where
         return None;
     }
     let wrk = work_p(p);
-    let n_f = ExactNum::from_u64(n_steps as u64, wrk);
+    let n_f = ExactNum::from_u64_body(n_steps as u64, wrk);
     let h = ExactNum::sub_ref_body(t1, t0, wrk, RoundingMode::None).div_body(
         &n_f,
         wrk,
         RoundingMode::None,
     );
-    let two = ExactNum::from_u8(2, wrk);
-    let six = ExactNum::from_u8(6, wrk);
+    let two = ExactNum::from_u8_body(2, wrk);
+    let six = ExactNum::from_u8_body(6, wrk);
     let half_h = ExactNum::div_ref_body(&h, &two, wrk, RoundingMode::None);
     let mut t = t0.rounded_to(wrk, RoundingMode::None);
     let mut y = y0.rounded_to(wrk, RoundingMode::None);
@@ -258,12 +258,12 @@ where
         }
         let sum = k1
             .add_body(
-                &ExactNum::from_u8(2, wrk).mul_body(&k2, wrk, RoundingMode::None),
+                &ExactNum::from_u8_body(2, wrk).mul_body(&k2, wrk, RoundingMode::None),
                 wrk,
                 RoundingMode::None,
             )
             .add_body(
-                &ExactNum::from_u8(2, wrk).mul_body(&k3, wrk, RoundingMode::None),
+                &ExactNum::from_u8_body(2, wrk).mul_body(&k3, wrk, RoundingMode::None),
                 wrk,
                 RoundingMode::None,
             )
@@ -277,7 +277,7 @@ where
             wrk,
             RoundingMode::None,
         );
-        t = ExactNum::from_u64((k + 1) as u64, wrk)
+        t = ExactNum::from_u64_body((k + 1) as u64, wrk)
             .mul_body(&h, wrk, RoundingMode::None)
             .add_body(t0, wrk, RoundingMode::None);
         if !finite(&t) || !finite(&y) {
@@ -331,7 +331,7 @@ where
         return None;
     }
     let wrk = work_p(p);
-    let n_f = ExactNum::from_u64(n_steps as u64, wrk);
+    let n_f = ExactNum::from_u64_body(n_steps as u64, wrk);
     let h = ExactNum::sub_ref_body(t1, t0, wrk, RoundingMode::None).div_body(
         &n_f,
         wrk,
@@ -353,7 +353,7 @@ where
             wrk,
             RoundingMode::None,
         );
-        t = ExactNum::from_u64((k + 1) as u64, wrk)
+        t = ExactNum::from_u64_body((k + 1) as u64, wrk)
             .mul_body(&h, wrk, RoundingMode::None)
             .add_body(t0, wrk, RoundingMode::None);
         if !finite(&t) || !finite(&y) {
@@ -711,7 +711,7 @@ where
     let tab = Dp45::new(wrk, RoundingMode::None);
     let hmin = ode_min_step_body(wrk, RoundingMode::None);
     let fac = frac(ODE_FAC_NUM, ODE_FAC_DEN, wrk, RoundingMode::None);
-    let grow = ExactNum::from_i64(ODE_H_GROW, wrk);
+    let grow = ExactNum::from_i64_body(ODE_H_GROW, wrk);
     let shrink = frac(1, ODE_H_SHRINK_DEN, wrk, RoundingMode::None);
     let mut t = t0.rounded_to(wrk, RoundingMode::None);
     let mut y = y0.rounded_to(wrk, RoundingMode::None);
@@ -768,7 +768,7 @@ where
         } else {
             // Error stuck at the rounding floor cannot be driven down at this wrk.
             let floor = ode_min_step_body(wrk, RoundingMode::None).mul_body(
-                &ExactNum::from_u8(1, wrk).add_body(&y.abs_ref(), wrk, RoundingMode::None),
+                &ExactNum::from_u8_body(1, wrk).add_body(&y.abs_ref(), wrk, RoundingMode::None),
                 wrk,
                 RoundingMode::None,
             );
@@ -854,7 +854,7 @@ where
         return Err(OdeError::InvalidArgument);
     }
     let rm = RoundingMode::None;
-    let h = ExactNum::div_ref_body(span, &ExactNum::from_u64(n, wrk), wrk, rm);
+    let h = ExactNum::div_ref_body(span, &ExactNum::from_u64_body(n, wrk), wrk, rm);
     if !finite(&h) || h.is_zero() {
         return Err(OdeError::InvalidArgument);
     }
@@ -872,7 +872,7 @@ where
     for i in 1..n {
         let ti = ExactNum::add_ref_body(
             t,
-            &ExactNum::mul_ref_body(&h, &ExactNum::from_u64(i, wrk), wrk, rm),
+            &ExactNum::mul_ref_body(&h, &ExactNum::from_u64_body(i, wrk), wrk, rm),
             wrk,
             rm,
         );
@@ -936,13 +936,13 @@ where
             let n_kj = 2 * ((k - j) as u64 + 1);
             // den = (n_k / n_{k-j})² - 1
             let ratio = ExactNum::div_ref_body(
-                &ExactNum::from_u64(n_k, wrk),
-                &ExactNum::from_u64(n_kj, wrk),
+                &ExactNum::from_u64_body(n_k, wrk),
+                &ExactNum::from_u64_body(n_kj, wrk),
                 wrk,
                 rm,
             );
             let den = ExactNum::mul_ref_body(&ratio, &ratio, wrk, rm).sub_body(
-                &ExactNum::from_u8(1, wrk),
+                &ExactNum::from_u8_body(1, wrk),
                 wrk,
                 rm,
             );
