@@ -1,4 +1,5 @@
 tests/tier1_regressions.rs	millis	20	5
+tests/tier1_regressions.rs	secs	1	1
 tests/tier1_regressions.rs	secs	20	5
 tests/tier1_regressions.rs	secs	300	5
 zenith-float-num/src/catalog.rs	within_ms	90000	1
@@ -34,6 +35,9 @@ zenith-float-num/tests/audit_g1g5.rs	millis	200	1
 zenith-float-num/tests/audit_g1g5.rs	millis	5	1
 zenith-float-num/tests/audit_g1g5.rs	secs	10	1
 zenith-float-num/tests/c2f1_log_mpmath.rs	secs	60	1
+zenith-float-num/tests/ceiling/precision_ceiling.rs	millis	2	1
+zenith-float-num/tests/ceiling/precision_ceiling.rs	secs	1	1
+zenith-float-num/tests/ceiling/precision_ceiling.rs	secs	5	1
 zenith-float-num/tests/mpfr/trig_large_exponent.rs	secs	300	1
 zenith-float-num/tests/mpfr/trig_large_exponent.rs	secs	60	3
 zenith-float-num/tests/oracle.rs	secs	2	1
