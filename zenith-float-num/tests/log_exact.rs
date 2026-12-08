@@ -294,13 +294,7 @@ fn log2_log10_ln_exact_results_are_unflagged() -> Res {
         for rm in MODES {
             for k in pow2_exponents() {
                 let got = pow2(k).log2(p, rm, &mut cc);
-                check(
-                    &got,
-                    (k, 0),
-                    p,
-                    rm,
-                    &format!("log2(2^{k}) p={p} {rm:?}"),
-                );
+                check(&got, (k, 0), p, rm, &format!("log2(2^{k}) p={p} {rm:?}"));
             }
             if p < POW2_ONLY_FROM {
                 for k in [0usize, 1, 2, 19, 22] {
@@ -365,13 +359,7 @@ fn log_exact_subnormal_operands() -> Res {
     for p in [1usize, 53, 64, 128] {
         for rm in MODES {
             let got = x1.log(&pow2(1), p, rm, &mut cc);
-            check(
-                &got,
-                (k, 0),
-                p,
-                rm,
-                &format!("log(2^{k}, 2) p={p} {rm:?}"),
-            );
+            check(&got, (k, 0), p, rm, &format!("log(2^{k}, 2) p={p} {rm:?}"));
             let got = x2.log(&b2, p, rm, &mut cc);
             check(
                 &got,
