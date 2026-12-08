@@ -596,13 +596,19 @@ fn hq_eval(
 /// The gate and the precision cap of `kelvin_hankel_q` (catalog.rs, `if !matches!(x.exponent(), Some(61 | 62))
 /// || !nu.exponent().is_some_and(|e| e > 29)` and `if p > KELVIN_LARGE_X_MAX_P`). Inside the gate (`x` exponent
 /// 61 or 62, i.e. `2^60 ≤ x < 2^62`; `|nu|` exponent ≥ 30, i.e. `|nu| ≥ 2^29`) a destination precision above
-/// `2^16` is refused at once with `NaN(PrecisionRetryExhausted)`; at `p = 2^16` the Hankel evaluation itself
-/// cannot be carried out and the answer is `NaN(InvalidArgument)` (`cat_nan`, from `kelvin_hankel_q_eval`
-/// returning `None`). Outside the gate (`|nu|` exponent 29, `x` exponent 60) the function returns `None` and the
-/// other methods answer, so the refusal must not appear. Pinned at the cutoffs and one either side:
-/// `x` exponent 60/61/62 (2^60-1, 2^60, 2^61-1, 2^61, 4e18 < 2^62) and `|nu|` exponent 29/30/31 (2^28, 2^29, 2^30).
-/// The refusal rows are exact; the two outside-gate rows must answer with the sign and binary exponent that the
-/// same call returns at `p = 64`.
+/// `2^16` is refused at once with `NaN(PrecisionRetryExhausted)`. At or below `2^16` the Hankel sum needs more
+/// terms as `p` grows (about `p / log2(x/ν²)` past `x/ν²`); past `KELVIN_SIGN_MAX_TERMS = 512` terms
+/// `kelvin_hankel_sum` gives `None` and `kelvin_hankel_q` must hand the input to the other methods, not refuse it
+/// with `NaN(InvalidArgument)` (`2^16` is a valid precision, the argument is not wrong). The term-cap rows sit at the
+/// first `p` (a multiple of 64) where the cap is hit and 64 bits below it, for each function and for `|ν|` = 2^29,
+/// 2^30, 2^32: below, the Hankel value; at, the value of the later methods (Debye first) or their
+/// `NaN(PrecisionRetryExhausted)`. Every finite row is the correctly rounded `p`-bit value of Arb `Re/Im J_ν(x
+/// e^{3πi/4})` or `Re/Im K_ν(x e^{πi/4})` (python-flint 0.9, `p + 400` bits, both ends of the ball round alike),
+/// checked on all `p` bits; the test keeps the sign, the exponent, the top and the bottom word. Outside the gate
+/// (`|nu|` exponent 29, `x` exponent 60) the function returns `None` and the other methods answer, so the refusal
+/// must not appear. Pinned at the cutoffs and one either side: `x` exponent 60/61/62 (2^60-1, 2^60, 2^61-1, 2^61,
+/// 4e18 < 2^62) and `|nu|` exponent 29/30/31 (2^28, 2^29, 2^30). The refusal rows are exact; the two outside-gate rows
+/// must answer with the sign and binary exponent that the same call returns at `p = 64`.
 #[test]
 fn kelvin_hankel_q_gate_and_precision_cap() -> Result<(), String> {
     memory_watchdog();
@@ -636,13 +642,163 @@ fn kelvin_hankel_q_gate_and_precision_cap() -> Result<(), String> {
             ));
         }
     }
-    // At p = 2^16 itself the same rows are NaN(InvalidArgument), not the cap's error.
-    for (f, x, nu, neg) in inside.into_iter().take(6) {
-        let v = hq_eval(f, x, nu, neg, P_CAP, fast)?;
-        if got_of(&v) != Got::NaN(Some(Error::InvalidArgument)) {
+    // The Hankel term cap at and below p = 2^16: (f, x, nu, p, Some((neg, exponent, top word, bottom word))) for a
+    // finite value, None for NaN(PrecisionRetryExhausted). Never NaN(InvalidArgument).
+    type CapRow = (&'static str, u64, u64, usize, Option<(bool, i64, u64, u64)>);
+    const CAP_ROWS: [CapRow; 13] = [
+        (
+            "ber",
+            1 << 61,
+            1 << 29,
+            5440,
+            Some((
+                false,
+                2352281411358333467,
+                0x91eeeb515c351e16,
+                0x2cdc0d2a87d97194,
+            )),
+        ),
+        (
+            "ber",
+            1 << 61,
+            1 << 29,
+            5504,
+            Some((
+                false,
+                2352281411358333467,
+                0x91eeeb515c351e16,
+                0x4aab025a5874ce5c,
+            )),
+        ),
+        (
+            "ker",
+            1 << 61,
+            1 << 29,
+            5696,
+            Some((
+                false,
+                -2352281411358333528,
+                0xbd00cefdbb4b999d,
+                0x386a97c6833cb0b1,
+            )),
+        ),
+        (
+            "ker",
+            1 << 61,
+            1 << 29,
+            5760,
+            Some((
+                false,
+                -2352281411358333528,
+                0xbd00cefdbb4b999d,
+                0x701e8f8f2b889642,
+            )),
+        ),
+        (
+            "bei",
+            1 << 60,
+            1 << 29,
+            4928,
+            Some((
+                true,
+                1176140705679166717,
+                0x9890758fa6ba51dd,
+                0x995187af0f7ae195,
+            )),
+        ),
+        (
+            "bei",
+            1 << 60,
+            1 << 29,
+            4992,
+            Some((
+                true,
+                1176140705679166717,
+                0x9890758fa6ba51dd,
+                0x4791b00322bd3c9a,
+            )),
+        ),
+        (
+            "kei",
+            1 << 61,
+            1 << 30,
+            4672,
+            Some((
+                true,
+                -2352281411358333529,
+                0xb5d0672a07a1b62a,
+                0x9ad80b2d0e29b083,
+            )),
+        ),
+        (
+            "kei",
+            1 << 61,
+            1 << 30,
+            4736,
+            Some((
+                true,
+                -2352281411358333529,
+                0xb5d0672a07a1b62a,
+                0xb649e4182e047ac8,
+            )),
+        ),
+        (
+            "ber",
+            1 << 61,
+            1 << 32,
+            2304,
+            Some((
+                true,
+                2352281411358333462,
+                0xd6eacb9b4c8523c6,
+                0x84d34db00614e293,
+            )),
+        ),
+        ("ber", 1 << 61, 1 << 32, 2368, None),
+        (
+            "ker",
+            1 << 61,
+            1 << 32,
+            2624,
+            Some((
+                true,
+                -2352281411358333524,
+                0xc6a47de958f46578,
+                0x34d4063597c3aeaa,
+            )),
+        ),
+        ("ker", 1 << 61, 1 << 32, 2688, None),
+        (
+            "ber",
+            1 << 61,
+            1 << 29,
+            P_CAP,
+            Some((
+                false,
+                2352281411358333467,
+                0x91eeeb515c351e16,
+                0x351d26f121b292d5,
+            )),
+        ),
+    ];
+    for (f, x, nu, p, want) in CAP_ROWS {
+        let v = hq_eval(f, x, nu, false, p, slow)?;
+        let rp = v.as_raw_parts();
+        let got = match (&rp.kind, rp.words.first(), rp.words.last()) {
+            (RawKind::Finite, Some(&lo), Some(&hi)) if rp.precision == p => {
+                Some(Some((rp.negative, rp.exponent, hi, lo)))
+            }
+            (RawKind::NaN, _, _) if v.err() == Some(pre) => Some(None),
+            _ => None,
+        };
+        if got != Some(want) {
             return Err(format!(
-                "{f} x={x} nu={nu} neg={neg} p={P_CAP}: got {:?}, want NaN(InvalidArgument)",
-                got_of(&v)
+                "{f} x={x} nu={nu} p={p}: got {:?} neg={} exp={} prec={} err={:?}, want {want:x?}",
+                rp.kind,
+                rp.negative,
+                rp.exponent,
+                rp.precision,
+                v.err()
             ));
         }
     }
@@ -671,7 +827,8 @@ fn kelvin_hankel_q_gate_and_precision_cap() -> Result<(), String> {
 /// `t` found by Newton at 900 bits, plus `2^-d`; the last two rows tuned to `2^-126 … 2^-128` of a 64-bit rounding
 /// boundary); the expected values are `Arb` `Re J_ν(x e^{3πi/4})` and `Re K_ν(x e^{πi/4})` (python-flint 0.9, relative
 /// radius below `2^-1100`, the 64-bit ToEven rounding is the same at the ends of the ball) and equal the library's value
-/// bit for bit. `+ -> -` returns `NaN(InvalidArgument)` at the `ber` rows, `- -> /` a wrong value at the `2^-240` row,
+/// bit for bit. `+ -> -` runs the sum past its 512-term cap, so the other methods answer and the `ber` `2^-325` row is
+/// `NaN(PrecisionRetryExhausted)`; `- -> /` a wrong value at the `2^-240` row,
 /// `53 - wi + f` a wrong value at the `2^-270` row, and `- -> +` / `/ 74` a wrong last bits at the `ker` `2^-324` and
 /// `ber` `2^-325` rows (the `ber` and `ker` series cancel differently: `el` is the same, the actual error is not).
 #[test]
@@ -696,10 +853,13 @@ fn kelvin_hankel_q_near_zero_rows() -> Result<(), String> {
             let res = cc().and_then(|mut c| {
                 let mut x = ExactNum::from_word(0, 512);
                 for i in 0..8 {
-                    let w = u64::from_str_radix(&hex[16 * i..16 * i + 16], 16).map_err(|e| e.to_string())?;
-                    x = x
-                        .ldexp(64, 512, RoundingMode::None)
-                        .add(&ExactNum::from_word(w, 512), 512, RoundingMode::None);
+                    let w = u64::from_str_radix(&hex[16 * i..16 * i + 16], 16)
+                        .map_err(|e| e.to_string())?;
+                    x = x.ldexp(64, 512, RoundingMode::None).add(
+                        &ExactNum::from_word(w, 512),
+                        512,
+                        RoundingMode::None,
+                    );
                 }
                 let x = x.ldexp(e, 512, RoundingMode::None);
                 let nu = ExactNum::from_word(nu, 64);
@@ -714,11 +874,17 @@ fn kelvin_hankel_q_near_zero_rows() -> Result<(), String> {
         });
         let got = match test_time::wait_row(&rx, limit) {
             Ok(r) => r?,
-            Err(w) => return Err(format!("{func} nu = {nu}, x = {hex}p{e} did not return within {limit:?} ({w:?})")),
+            Err(w) => {
+                return Err(format!(
+                    "{func} nu = {nu}, x = {hex}p{e} did not return within {limit:?} ({w:?})"
+                ))
+            }
         };
         let want = Got::Finite(neg == 1, m, ex, true);
         if got != want {
-            return Err(format!("{func} nu = {nu}, x = {hex}p{e}: got {got:?}, want {want:?}"));
+            return Err(format!(
+                "{func} nu = {nu}, x = {hex}p{e}: got {got:?}, want {want:?}"
+            ));
         }
     }
     Ok(())

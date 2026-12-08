@@ -32,15 +32,23 @@
 - num (Kelvin) tests: `kelvin_hankel_q_gate_and_precision_cap` pins the gate and the precision cap of `kelvin_hankel_q`
   (cargo-mutants `catalog.rs:1988:8` `delete !`, `1988:83` `> -> ==` and `> -> >=`, `1999:10` `> -> ==` and `> -> >=`; all five
   red, green on HEAD). Inside the gate (`x` exponent 61/62, `|nu| >= 2^29`) `p = 2^16 + 1` is refused with
-  `NaN(PrecisionRetryExhausted)`, at `p = 2^16` the evaluation itself returns `NaN(InvalidArgument)` (`kelvin_hankel_q_eval`
-  gives `None`, so the cap `>` is only visible through the error kind); outside it (`|nu| = 2^28`, exponent 29; `x = 2^60 - 1`,
+  `NaN(PrecisionRetryExhausted)`, and `p = 2^16` answers (see the term-cap fix below); outside it (`|nu| = 2^28`, exponent 29; `x = 2^60 - 1`,
   exponent 60) the other methods answer at `p = 2^16 + 1` with the sign and exponent of the `p = 64` result. Without the `!`
   or with `== 29` the gate rows answer (or do not return) instead of refusing; with `>= 29` the `|nu| = 2^28` row is refused;
-  with `1999 ==` `p = 2^16 + 1` is `InvalidArgument`; with `1999 >=` `p = 2^16` is `PrecisionRetryExhausted`.
+  with `1999 ==` the `p = 2^16 + 1` rows do not return in time; with `1999 >=` `p = 2^16` is `PrecisionRetryExhausted`.
+- num (Kelvin) fix: `kelvin_hankel_q` no longer answers `NaN(InvalidArgument)` for a valid precision. When the Hankel sum
+  does not stop within `KELVIN_SIGN_MAX_TERMS = 512` terms (the remainder bound assumes `K <= 512`), `kelvin_hankel_sum`
+  gives `None`, and `ziv_round` turned that into `cat_nan()` = `NaN(InvalidArgument)`. This happened well below the `2^16`
+  cap: from `p = 1728` (`|nu| = 2^32`, `x = 2^60`) to `p = 5760` (`|nu| = 2^29`, `x = 2^61`, ker/kei). Now that case returns
+  `None` and the later methods decide: at `|nu| = 2^29, 2^30` they answer (Debye first), correctly rounded on all `p` bits
+  against Arb (`p + 400` bits); at `|nu| = 2^32` they refuse with `NaN(PrecisionRetryExhausted)`. New rows in
+  `kelvin_hankel_q_gate_and_precision_cap` sit at the first capped `p` and 64 bits below it for ber/bei/ker/kei and at
+  `p = 2^16` (red on the old source: `p = 5504` gave `NaN(InvalidArgument)`; green with the fix). `2031:7` (`+ -> -`) is still
+  killed by `kelvin_hankel_q_near_zero_rows`, now with `NaN(PrecisionRetryExhausted)` at the `2^-325` row.
 - num (Kelvin) tests: `kelvin_hankel_q_near_zero_rows` pins `ber_ν(x)` at three 512-bit `x` next to a zero of the Hankel sum
   (`ν = 2^32, 2^33`, `x ≈ 2^61`, relative distance `2^-150 … 2^-270`, expected values from Arb `Re J_ν(x e^{3πi/4})`,
-  relative radius `< 2^-1100`; the library agrees bit for bit). It kills cargo-mutants `catalog.rs:2031:7` (`+ -> -`, returns
-  `NaN(InvalidArgument)`), `2031:12` (`- -> /`, wrong digits at the `2^-240` row) and `2063:67` (`53 - wi - f -> 53 - wi + f`,
+  relative radius `< 2^-1100`; the library agrees bit for bit). It kills cargo-mutants `catalog.rs:2031:7` (`+ -> -`; the
+  sum runs past its term cap), `2031:12` (`- -> /`, wrong digits at the `2^-240` row) and `2063:67` (`53 - wi - f -> 53 - wi + f`,
   wrong digits at the `2^-270` row). `2031:12` (`- -> +`) and `2031:24` (`- 74 -> / 74`) need `ker` rows: at `ν = 2^33`, `x` next to a zero (`2^-324` for ker, `2^-325`
   for ber, tuned to within `2^-126 … 2^-128` of a 64-bit rounding boundary) they return the last bits wrong (`ker`: `0x8b0d40372a3c32a1`,
   Arb) because the real error of the first working width is far above the claimed `el`-bit margin; the `ber` scan at `d = 170 … 440` never showed it.

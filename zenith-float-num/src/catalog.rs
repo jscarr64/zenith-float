@@ -1976,7 +1976,7 @@ fn kelvin_positive(
 /// ([`kelvin_hankel_guard`], [`kelvin_term_small`]); the remainder (10.17.14 + 10.17.15, or 10.40.11 + 10.40.12) is
 /// then below `2 · 2χ(K) · 2^f · 2^(53−w−f) < 2^(60−w)` (`χ(K) < 2^5`, `K ≤ 512`). The value is `M · 2^{±n}`, `n = ⌊ξ/ln 2⌋`, with `M` rounded by Ziv
 /// from [`kelvin_hankel_q_eval`] and scaled once. `p > 2^16`: `NaN(PrecisionRetryExhausted)`. `None` outside the
-/// range (the other paths decide).
+/// range or when the sum needs more than 512 terms (the other paths decide).
 fn kelvin_hankel_q(
     x: &ExactNum,
     nu: &ExactNum,
@@ -2007,9 +2007,20 @@ fn kelvin_hankel_q(
         .to_i64(RoundingMode::Down)
         .ok()?;
     let n_num = ExactNum::from_word(u64::try_from(n).ok()?, WORD_BIT_SIZE);
+    // `kelvin_hankel_q_eval` is `None` here only when `kelvin_hankel_sum` does not stop within `KELVIN_SIGN_MAX_TERMS`
+    // terms (its other `?` are width conversions that cannot fail for `p ≤ 2^16` and exponents of a nonzero `t` and
+    // `l1`; the bound above assumes `K ≤ 512`); that happens below `2^16` (from `p ≈ 1700` at `|ν| = 2^32`,
+    // `p ≈ 5000` at `|ν| = 2^29`) and is not this method's input: the other paths decide, never `ziv_round`'s
+    // `NaN(InvalidArgument)`.
+    let mut no_sum = false;
     let m = ziv_round(p, rm, |wp| {
-        kelvin_hankel_q_eval(x, nu, which, &n_num, f, wp, cc)
+        let r = kelvin_hankel_q_eval(x, nu, which, &n_num, f, wp, cc);
+        no_sum |= r.is_none();
+        r
     });
+    if no_sum {
+        return None;
+    }
     if !finite(&m) {
         return Some(m);
     }
