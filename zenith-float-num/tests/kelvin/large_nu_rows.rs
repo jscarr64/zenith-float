@@ -9,7 +9,8 @@
 //! * `pin`: one source (Arb) that the library already matched; kept bit for bit.
 //! * `refuse`: no validated oracle; `NaN(PrecisionRetryExhausted)` within the refusal limit.
 //! * `value_pending_unit_b`: two sources agree, so the value is the required result, but the library has no
-//!   bounded method there yet (`nu >= 2^32` at `x = 2^60`; the large-order path is pending). Such a row must not hang
+//!   bounded method there yet (`nu >= 2^32` at `x = 2^60`, `nu = 2^19..2^21` near `x = 2^18`, `nu >= 2^31` at
+//!   `x = 2^20`; the large-order path is pending). Such a row must not hang
 //!   (a value bit for bit, or `NaN(PrecisionRetryExhausted)` within the refusal limit), a refusal is reported as
 //!   `PENDING`, and the set of pending rows is pinned to [`PENDING_ROWS`] so no row joins it silently.
 //!
@@ -25,7 +26,23 @@ use zenith_float_num::{Error, ExactNum, RawKind, RoundingMode, Sign};
 use zenith_float_testkit::test_time;
 
 /// The rows whose sourced value is still pending (`value_pending_unit_b`), as `id func`.
-const PENDING_ROWS: [&str; 10] = [
+const PENDING_ROWS: [&str; 26] = [
+    "nu=2^31,x=2^20 ber",
+    "nu=2^31,x=2^20 bei",
+    "nu=2^32,x=2^20 ber",
+    "nu=2^32,x=2^20 bei",
+    "nu=2^40,x=2^20 ber",
+    "nu=2^40,x=2^20 bei",
+    "nu=2^19,x=2^18 ber",
+    "nu=2^19,x=2^18 bei",
+    "nu=2^20,x=2^18 ber",
+    "nu=2^20,x=2^18 bei",
+    "nu=2^20,x=257*2^10 ber",
+    "nu=2^20,x=257*2^10 bei",
+    "nu=2^21,x=2^18 ber",
+    "nu=2^21,x=2^18 bei",
+    "nu=2^21,x=2^19 ber",
+    "nu=2^21,x=2^19 bei",
     "nu=2^32-1,x=2^60 ber",
     "nu=2^32-1,x=2^60 bei",
     "nu=2^32,x=2^60 ber",
@@ -232,7 +249,9 @@ fn kelvin_large_nu_no_answer_rows() -> Result<(), String> {
     check(&["refuse"])
 }
 
-/// Two sources agree at `nu >= 2^32`, `x = 2^60`, beyond the bounded methods: the sourced value is required and
+/// Two sources agree beyond the bounded methods (`nu >= 2^32` at `x = 2^60`, `nu = 2^19..2^21` near `x = 2^18`,
+/// `nu >= 2^31` at `x = 2^20`):
+/// the sourced value is required and
 /// still pending. These rows must not hang, and exactly the [`PENDING_ROWS`] carry the pending kind.
 #[test]
 fn kelvin_large_nu_value_pending_rows() -> Result<(), String> {

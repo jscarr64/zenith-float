@@ -137,6 +137,24 @@ k_nu=1,20_x=1,20	ker	1,20	1,20	64	pin	1	439b42c3a3fc4889	-505942	Arb exp(-nu pi 
 k_nu=1,20_x=1,20	kei	1,20	1,20	64	pin	1	a79003ede77499e5	-505945	Arb exp(-nu pi i/2) K_nu
 k_nu=1,32_x=1,60	ker	1,32	1,60	64	refuse	-	-	-	no validated oracle
 k_nu=1,32_x=1,60	kei	1,32	1,60	64	refuse	-	-	-	no validated oracle
+nu=2^20,x=2^17	ber	1,20	1,17	64	value	0	97ab1fadbf3223ab	-2681592	Arb J_nu(z): +0x97ab1fadbf3223ab*2^-2681592; Debye DLMF 10.19.3: +0x97ab1fadbf3223ab*2^-2681592
+nu=2^20,x=2^17	bei	1,20	1,17	64	value	1	7b3fc92baed380e1	-2681592	Arb J_nu(z): -0x7b3fc92baed380e1*2^-2681592; Debye DLMF 10.19.3: -0x7b3fc92baed380e1*2^-2681592
+nu=2^20,x=2^18	ber	1,20	1,18	64	value_pending_unit_b	0	c1be6105c11c2f87	-1632844	Arb J_nu(z): +0xc1be6105c11c2f87*2^-1632844; Debye DLMF 10.19.3: +0xc1be6105c11c2f87*2^-1632844
+nu=2^20,x=2^18	bei	1,20	1,18	64	value_pending_unit_b	0	ab654d6a4d311265	-1632843	Arb J_nu(z): +0xab654d6a4d311265*2^-1632843; Debye DLMF 10.19.3: +0xab654d6a4d311265*2^-1632843
+nu=2^20,x=257*2^10	ber	1,20	257,10	64	value_pending_unit_b	1	8d74a21664fc3255	-1626942	Arb J_nu(z): -0x8d74a21664fc3255*2^-1626942; Debye DLMF 10.19.3: -0x8d74a21664fc3255*2^-1626942
+nu=2^20,x=257*2^10	bei	1,20	257,10	64	value_pending_unit_b	1	847a0dde48335541	-1626943	Arb J_nu(z): -0x847a0dde48335541*2^-1626943; Debye DLMF 10.19.3: -0x847a0dde48335541*2^-1626943
+nu=2^19,x=2^18	ber	1,19	1,18	64	value_pending_unit_b	0	d510d743563d8d1	-290797	Arb J_nu(z): +0xd510d743563d8d1*2^-290797; Debye DLMF 10.19.3: +0xd510d743563d8d1*2^-290797
+nu=2^19,x=2^18	bei	1,19	1,18	64	value_pending_unit_b	1	1e96f098be8d10d1	-290797	Arb J_nu(z): -0x1e96f098be8d10d1*2^-290797; Debye DLMF 10.19.3: -0x1e96f098be8d10d1*2^-290797
+nu=2^21,x=2^18	ber	1,21	1,18	64	value_pending_unit_b	0	6e368983b3c6378b	-5363111	Arb J_nu(z): +0x6e368983b3c6378b*2^-5363111; Debye DLMF 10.19.3: +0x6e368983b3c6378b*2^-5363111
+nu=2^21,x=2^18	bei	1,21	1,18	64	value_pending_unit_b	1	20548dafdad49c85	-5363107	Arb J_nu(z): -0x20548dafdad49c85*2^-5363107; Debye DLMF 10.19.3: -0x20548dafdad49c85*2^-5363107
+nu=2^21,x=2^19	ber	1,21	1,19	64	value_pending_unit_b	1	2383d4948ce8f153	-3265610	Arb J_nu(z): -0x2383d4948ce8f153*2^-3265610; Debye DLMF 10.19.3: -0x2383d4948ce8f153*2^-3265610
+nu=2^21,x=2^19	bei	1,21	1,19	64	value_pending_unit_b	0	71eaf367ba2d0e8b	-3265611	Arb J_nu(z): +0x71eaf367ba2d0e8b*2^-3265611; Debye DLMF 10.19.3: +0x71eaf367ba2d0e8b*2^-3265611
+nu=2^31,x=2^20	ber	1,31	1,20	64	value_pending_unit_b	1	40358dd20b27f763	-22671639846	Debye DLMF 10.19.3: -0x40358dd20b27f763*2^-22671639846; power series (measured cancellation, two passes): -0x40358dd20b27f763*2^-22671639846
+nu=2^31,x=2^20	bei	1,31	1,20	64	value_pending_unit_b	0	85a254bc1877f84f	-22671639847	Debye DLMF 10.19.3: +0x85a254bc1877f84f*2^-22671639847; power series (measured cancellation, two passes): +0x85a254bc1877f84f*2^-22671639847
+nu=2^32,x=2^20	ber	1,32	1,20	64	value_pending_unit_b	0	83cb162e125d4945	-49638246911	Debye DLMF 10.19.3: +0x83cb162e125d4945*2^-49638246911; power series (measured cancellation, two passes): +0x83cb162e125d4945*2^-49638246911
+nu=2^32,x=2^20	bei	1,32	1,20	64	value_pending_unit_b	0	4d5baa2efb891add	-49638246909	Debye DLMF 10.19.3: +0x4d5baa2efb891add*2^-49638246909; power series (measured cancellation, two passes): +0x4d5baa2efb891add*2^-49638246909
+nu=2^40,x=2^20	ber	1,40	1,20	64	value_pending_unit_b	0	e14da0b6450151a1	-21503484210589	Debye DLMF 10.19.3: +0xe14da0b6450151a1*2^-21503484210589; power series (measured cancellation, two passes): +0xe14da0b6450151a1*2^-21503484210589
+nu=2^40,x=2^20	bei	1,40	1,20	64	value_pending_unit_b	0	730f08570bec7cbd	-21503484210590	Debye DLMF 10.19.3: +0x730f08570bec7cbd*2^-21503484210590; power series (measured cancellation, two passes): +0x730f08570bec7cbd*2^-21503484210590
 k_nu=1,40_x=1,60	ker	1,40	1,60	64	refuse	-	-	-	no validated oracle
 k_nu=1,40_x=1,60	kei	1,40	1,60	64	refuse	-	-	-	no validated oracle
 k_nu=1,62_x=1,60	ker	1,62	1,60	64	refuse	-	-	-	no validated oracle
