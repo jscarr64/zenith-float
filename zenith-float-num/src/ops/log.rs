@@ -485,36 +485,33 @@ impl ExactNumNumber {
 
             let mut ret = p1.div(&p2, p_x, RoundingMode::None)?;
 
+            // An exact result is detected before any rounding, in every mode: rounding the approximate quotient
+            // cannot be trusted at an exact value (`None` keeps the approximation, a directed mode sits on the
+            // boundary, and a nearest mode reports the approximation's rounding). The candidate is the nearest
+            // p-bit value (e.g. exactly 2 for log(100, 10)); the raw working value is only close to it, so its
+            // power never compares equal. An exact result fits `p` (at least a word): it is `a / 2^j` with `a`
+            // and `j` far below a word (see `log_is_exact_dyadic`).
+            let mut cand = ret.clone()?;
+            cand.set_precision(p, RoundingMode::ToEven)?;
+            if log_is_exact_dyadic(self, n, &cand)? {
+                // `cand` is the exact result: the approximate quotient it came from does not make it inexact. Its
+                // per-operation flag is only what the final rounding at `p` does; the operands' history goes to
+                // the accumulated flag.
+                cand.set_inexact(false);
+                cand.set_precision(p, rm)?;
+                let rounded = cand.inexact();
+                cand.set_inexact(rounded | self.inexact() | n.inexact());
+                cand.set_op_inexact(rounded);
+                return Ok(cand);
+            }
+
             if ret.try_set_precision(p, rm, p_wrk)? {
-                // The per-operation flag is the quotient's own (an exact 0 for log(1) stays exact); the operands'
-                // history goes to the accumulated flag only.
+                // The per-operation flag is the quotient's own; the operands' history goes to the accumulated
+                // flag only.
                 let rounded = ret.inexact();
                 ret.set_inexact(rounded | self.inexact() | n.inexact());
                 ret.set_op_inexact(rounded);
                 return Ok(ret);
-            } else {
-                // Check whether the result is exact. The candidate must be the nearest p-bit
-                // value (e.g. exactly 2 for log(100, 10)); the raw working value is only close
-                // to it, so its power never compares equal. A representable exact result is a
-                // dyadic rational a / 2^j, and n^(a / 2^j) = self iff n^|a| = self^(±2^j), which
-                // is checked with exact integer powers.
-                // `try_set_precision` modified `ret`: the candidate is the same quotient formed again from the
-                // still-live logarithms.
-                let mut ret2 = p1.div(&p2, p_x, RoundingMode::None)?;
-                ret2.set_precision(p, RoundingMode::ToEven)?;
-                let exact = log_is_exact_dyadic(self, &y, &ret2)?;
-
-                if exact {
-                    // `ret2` is the exact result: the approximate quotient it came from does not make it inexact.
-                    // Its per-operation flag is only what the final rounding at `p` does (an exact result with more
-                    // than `p` bits rounds); the operands' history goes to the accumulated flag.
-                    ret2.set_inexact(false);
-                    ret2.set_precision(p, rm)?;
-                    let rounded = ret2.inexact();
-                    ret2.set_inexact(rounded | self.inexact() | n.inexact());
-                    ret2.set_op_inexact(rounded);
-                    return Ok(ret2);
-                }
             }
 
             bump_prec_retry(&mut p_wrk, &mut p_inc, p)?;
@@ -522,54 +519,72 @@ impl ExactNumNumber {
     }
 }
 
-/// Returns true when `base^r == x` exactly, for a candidate `r = a / 2^j` with small `a`, `j`.
+/// `v = odd * 2^shift` for a positive `v`: its odd integer part (exact, at `v`'s precision), the bit length of
+/// that odd part, and `shift`.
+fn odd_part(v: &ExactNumNumber) -> Result<(ExactNumNumber, usize, i128), Error> {
+    let len = v.mantissa_max_bit_len();
+    let mut tz = 0;
+    for w in v.mantissa().digits() {
+        if *w != 0 {
+            tz += w.trailing_zeros() as usize;
+            break;
+        }
+        tz += WORD_BIT_SIZE;
+    }
+    // v = M * 2^(e - len) for the mantissa integer M (leading zeros included for a subnormal), M = odd * 2^tz
+    let bits = len - v.normalizing_shift() - tz;
+    let shift = i128::from(v.exponent()) - len as i128 + tz as i128;
+    let mut odd = v.clone()?;
+    odd.normalize2();
+    odd.set_exponent(bits as Exponent);
+    Ok((odd, bits, shift))
+}
+
+/// Returns true when `base^r == x` exactly, for a candidate `r = ±a / 2^j` (in lowest terms) that is the
+/// nearest p-bit value to `log_base(x)`.
+///
+/// With `x = ox * 2^sx` and `base = ob * 2^sb` (`ox`, `ob` odd), `base^(a / 2^j) == x` iff
+/// `2^j * sx == ±a * sb` and `ox^(2^j) == ob^a` (`r > 0`) or `ox^(2^j) * ob^a == 1` (`r < 0`, so both odd parts
+/// are 1). For `ob > 1`, `a` coprime to `2^j` makes `ob` a `2^j`-th power of an odd integer above 1, so
+/// `2^j <= log_3(ob)`, below `ob`'s bit length. For `ob = 1` (a power-of-two base) the result is exact iff `ox = 1`
+/// and the exponent equation holds, and an exponent below 2^63 bounds `j` by 63. With the exponents equal, `ob^a` is within a few bits of `ox^(2^j)` (the
+/// candidate is the nearest p-bit logarithm), and `ox^(2^j)` fits `2^j` times `ox`'s bit length: both powers are
+/// exact at that width when they are equal, and a wider `ob^a` truncated there cannot compare equal.
 fn log_is_exact_dyadic(
     x: &ExactNumNumber,
     base: &ExactNumNumber,
     r: &ExactNumNumber,
 ) -> Result<bool, Error> {
-    if r.is_zero() {
-        return Ok(false);
-    }
+    let (ox, ox_bits, sx) = odd_part(x)?;
+    let (ob, ob_bits, sb) = odd_part(base)?;
+    let j_max = if ob_bits == 1 { 63 } else { ob_bits.ilog2() };
     let mut t = r.abs()?;
-    let mut den = 1usize;
+    let mut j = 0;
     while !t.is_int() {
-        den *= 2;
-        if den > 64 {
+        if j == j_max {
             return Ok(false);
         }
+        j += 1;
         t.set_exponent(t.exponent() + 1);
     }
-    let a = match t.int_as_usize() {
-        Ok(a) => a,
-        Err(_) => return Ok(false),
+    let Ok(a) = t.int_as_usize() else {
+        return Ok(false);
     };
-    if a == 0 {
+    let a_signed = if r.is_negative() { -(a as i128) } else { a as i128 };
+    if (1i128 << j) * sx != a_signed * sb {
         return Ok(false);
     }
-    let lhs_bits = base
-        .mantissa_max_bit_len()
-        .saturating_mul(a)
-        .saturating_add(WORD_BIT_SIZE);
-    let rhs_bits = x
-        .mantissa_max_bit_len()
-        .saturating_mul(den)
-        .saturating_add(WORD_BIT_SIZE);
-    if lhs_bits > crate::defs::MAX_PRECISION || rhs_bits > crate::defs::MAX_PRECISION {
-        return Ok(false);
+    if ob_bits == 1 {
+        return Ok(ox_bits == 1);
     }
-    let Ok(lhs) = base.powi(a, lhs_bits, RoundingMode::None) else {
-        return Ok(false);
-    };
-    let Ok(rhs) = x.powi(den, rhs_bits, RoundingMode::None) else {
-        return Ok(false);
-    };
     if r.is_negative() {
-        let prod = lhs.mul(&rhs, lhs_bits + rhs_bits, RoundingMode::None)?;
-        Ok(prod.cmp(&ExactNumNumber::from_word(1, WORD_BIT_SIZE)?) == 0)
-    } else {
-        Ok(lhs.cmp(&rhs) == 0)
+        return Ok(false);
     }
+    let den = 1usize << j;
+    let bits = ox_bits.saturating_mul(den);
+    let lhs = ob.powi(a, bits, RoundingMode::None)?;
+    let rhs = ox.powi(den, bits, RoundingMode::None)?;
+    Ok(lhs.cmp(&rhs) == 0)
 }
 
 #[cfg(test)]
