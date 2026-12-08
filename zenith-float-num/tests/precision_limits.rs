@@ -79,3 +79,6 @@ mod precision_ceiling;
 
 #[path = "ceiling/contracts.rs"]
 mod ceiling_contracts;
+
+#[path = "ceiling/refused_values.rs"]
+mod refused_values;

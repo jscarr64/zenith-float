@@ -42,6 +42,9 @@ impl ExactNumPoly {
     }
 
     /// Constant `1` at `(p, rm)`.
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused polynomial: one coefficient, `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
+    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
     pub fn one(p: usize, rm: RoundingMode) -> Self {
         if !crate::defs::precision_in_range(p) {
             return crate::defs::Refuse::refused();
@@ -57,6 +60,9 @@ impl ExactNumPoly {
 
     /// Build from coefficients, lowest degree first. Each coefficient is
     /// rounded to `(p, rm)`. Leading zeros are stripped.
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused polynomial: one coefficient, `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
+    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
     pub fn from_coeffs(p: usize, rm: RoundingMode, coeffs: &[ExactNum]) -> Self {
         if !crate::defs::precision_in_range(p) {
             return crate::defs::Refuse::refused();
@@ -78,6 +84,9 @@ impl ExactNumPoly {
     }
 
     /// Coefficients from `i64` values, lowest degree first.
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused polynomial: one coefficient, `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
+    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
     pub fn from_i64_coeffs(p: usize, rm: RoundingMode, coeffs: &[i64]) -> Self {
         if !crate::defs::precision_in_range(p) {
             return crate::defs::Refuse::refused();
@@ -487,9 +496,10 @@ impl ExactNumPoly {
         acc
     }
 
-    /// Formal derivative. The derivative of a constant is zero.
+    /// Formal derivative. The derivative of a constant is zero, except for a refused polynomial (stored precision 0,
+    /// see [`Self::from_coeffs`]), whose derivative is refused too, so the refusal is never turned into a zero.
     pub fn derivative(&self, p: usize, rm: RoundingMode) -> Self {
-        if !crate::defs::precision_in_range(p) {
+        if !crate::defs::precision_in_range(p) || self.p == 0 {
             return crate::defs::Refuse::refused();
         }
         self.derivative_body(p, rm)

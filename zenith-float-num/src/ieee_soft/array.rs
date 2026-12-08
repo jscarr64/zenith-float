@@ -400,42 +400,9 @@ macro_rules! ieee_array_specials {
     ($arr:ident, $scalar:ident, $p:expr) => {
         impl $arr {
             ieee_unary_exact!(
-                $p,
-                exp,
-                exp2,
-                exp10,
-                expm1,
-                ln,
-                log2,
-                log10,
-                log1p,
-                sin,
-                cos,
-                tan,
-                asin,
-                acos,
-                atan,
-                sinh,
-                cosh,
-                tanh,
-                asinh,
-                acosh,
-                atanh,
-                erf,
-                erfc,
-                gamma,
-                ln_gamma,
-                digamma,
-                ei,
-                si,
-                ci,
-                li,
-                fresnel_s,
-                fresnel_c,
-                ai,
-                bi,
-                elliptic_k,
-                rem_pi,
+                $p, exp, exp2, exp10, expm1, ln, log2, log10, log1p, sin, cos, tan, asin, acos,
+                atan, sinh, cosh, tanh, asinh, acosh, atanh, erf, erfc, gamma, ln_gamma, digamma,
+                ei, si, ci, li, fresnel_s, fresnel_c, ai, bi, elliptic_k, rem_pi,
             );
 
             /// Elementwise complete `E(m)` via `ExactNum`.
@@ -744,6 +711,9 @@ impl ExactNumArray {
     }
 
     /// Row vector: `n` copies of `fill` (rounded to `p`).
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused array: 1×1, holding `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
+    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
     pub fn filled(p: usize, n: usize, fill: &ExactNum) -> Self {
         if !crate::defs::precision_in_range(p) {
             return crate::defs::Refuse::refused();
@@ -767,6 +737,9 @@ impl ExactNumArray {
     }
 
     /// `rows×cols` filled with `fill` (rounded to `p`).
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused array: 1×1, holding `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
+    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
     pub fn filled_2d(p: usize, rows: usize, cols: usize, fill: &ExactNum) -> Option<Self> {
         if !crate::defs::precision_in_range(p) {
             return crate::defs::Refuse::refused();
@@ -796,6 +769,9 @@ impl ExactNumArray {
     }
 
     /// From values as a row vector; each is rounded to `p`.
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused array: 1×1, holding `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
+    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
     pub fn from_values(p: usize, vals: &[ExactNum]) -> Self {
         if !crate::defs::precision_in_range(p) {
             return crate::defs::Refuse::refused();
@@ -824,6 +800,9 @@ impl ExactNumArray {
     }
 
     /// Row-major `rows×cols`. Length must be `rows*cols`.
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused array: 1×1, holding `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
+    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
     pub fn from_shape(p: usize, rows: usize, cols: usize, vals: &[ExactNum]) -> Option<Self> {
         if !crate::defs::precision_in_range(p) {
             return crate::defs::Refuse::refused();

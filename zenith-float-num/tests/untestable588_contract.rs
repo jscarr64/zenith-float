@@ -690,3 +690,37 @@ fn full_prec_allocatable_large_span_is_exact() -> Result<(), String> {
         Err(format!("{} failures:\n{}", bad.len(), bad.join("\n")))
     }
 }
+
+/// Each of the 13 huge-p functions computes at exactly `MAX_PRECISION` (round to nearest even), on the argument
+/// of its first huge64 row: the ceiling refuses above `MAX_PRECISION`, never at it. One function per run, picked by
+/// `ZF_HUGE_FN` (all 13 when unset). It is heavy (minutes to hours per function, several GiB), so it is ignored by
+/// default and runs under popslot with a large `--mem`; the measured costs are in the branch NOTES.
+#[test]
+#[ignore = "heavy: one function at 2^24 bits, run under popslot with a large --mem"]
+fn huge_functions_compute_at_max_precision() -> Result<(), String> {
+    let mut cc = Consts::new().map_err(|e| format!("{e:?}"))?;
+    let only = std::env::var("ZF_HUGE_FN").ok();
+    let mut bad = Vec::new();
+    let mut n = 0usize;
+    for (f, args) in huge_representatives()? {
+        if only.as_deref().is_some_and(|o| o != f) {
+            continue;
+        }
+        n += 1;
+        let raw: Vec<&str> = args.iter().map(String::as_str).collect();
+        let t = std::time::Instant::now();
+        let got = eval(&f, &raw, MAX_PRECISION, RoundingMode::ToEven, &mut cc)?;
+        println!("ZFHUGE\t{f}\t{}\t{}", describe(&got), t.elapsed().as_secs());
+        if got.is_nan() {
+            bad.push(format!("{f} at MAX_PRECISION: got {}", describe(&got)));
+        }
+    }
+    if n == 0 {
+        bad.push(format!("no huge-p function matched {only:?}"));
+    }
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(bad.join("\n"))
+    }
+}

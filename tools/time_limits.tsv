@@ -38,6 +38,8 @@ zenith-float-num/tests/c2f1_log_mpmath.rs	secs	60	1
 zenith-float-num/tests/ceiling/precision_ceiling.rs	millis	2	1
 zenith-float-num/tests/ceiling/precision_ceiling.rs	secs	1	1
 zenith-float-num/tests/ceiling/precision_ceiling.rs	secs	5	1
+zenith-float-num/tests/ceiling/refused_values.rs	secs	1	1
+zenith-float-num/tests/mp12_dim.rs	secs	1	1
 zenith-float-num/tests/mpfr/trig_large_exponent.rs	secs	300	1
 zenith-float-num/tests/mpfr/trig_large_exponent.rs	secs	60	3
 zenith-float-num/tests/oracle.rs	secs	2	1
