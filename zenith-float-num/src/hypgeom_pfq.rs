@@ -195,14 +195,33 @@ fn sum_forward(
 
 /// `{}_0F_1(;a;z)` at working precision `p`.
 pub(crate) fn hypgeom_0f1(a: &ExactComplex, z: &ExactComplex, p: usize) -> ExactComplex {
+    hypgeom_0f1_n(a, z, p).0
+}
+
+/// [`hypgeom_0f1`] and the number of terms `n` it summed (`t_0 .. t_{n-1}`; `None` for `z = 0` or a refusal),
+/// for a caller that bounds the rounding error (`n`) and the tail past `t_{n-1}` itself.
+pub(crate) fn hypgeom_0f1_n(
+    a: &ExactComplex,
+    z: &ExactComplex,
+    p: usize,
+) -> (ExactComplex, Option<usize>) {
     if z.re().is_zero() && z.im().is_zero() {
-        return one(p);
+        return (one(p), None);
     }
     let Some(n) = choose_n_0f1(a, z, p) else {
-        return crate::complex_special::nan_pair(crate::Error::PrecisionRetryExhausted);
+        return (
+            crate::complex_special::nan_pair(crate::Error::PrecisionRetryExhausted),
+            None,
+        );
     };
+    let n = n.max(1);
+    (hypgeom_0f1_sum(a, z, n, p), Some(n))
+}
+
+/// The sum of `t_0 .. t_{n-1}`: forward below 128 bits or 4 terms, else binary splitting.
+fn hypgeom_0f1_sum(a: &ExactComplex, z: &ExactComplex, n: usize, p: usize) -> ExactComplex {
     if n < 4 || p < 128 {
-        return sum_forward(a, z, n.max(1), p).0;
+        return sum_forward(a, z, n, p).0;
     }
     // bsplit to n-1, then split off the last factor (Arb pfq_sum_bs.c).
     // Arb computes the last term after the n-1 bsplit only to attach a tail

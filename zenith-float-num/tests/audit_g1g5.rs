@@ -988,6 +988,93 @@ fn refused(v: &ExactNum) -> bool {
 }
 
 /// `ber_nu` / `bei_nu` at `p = 64` for the refused `|nu| >= 2^29` cases, each quick.
+/// Cells of [`nu_refusals`] that the Debye path (Dunster 2020 bound) now answers, with the library's answer: held
+/// pending the two-source ruling, like `RULING_ROWS` in `kelvin/large_nu_rows.rs` (`x = 2^61` is two of those rows).
+/// A quick refusal or exactly this answer passes; the steepest-descent quadrature (oracle/kelvin_saddle_quad.py,
+/// log 0315-zfuf-saddle-g3window.log) gives the same 64-bit value in both modes for all 20. No PR while listed.
+const NU_REFUSAL_RULING: [(&str, &str); 20] = [
+    (
+        "ber_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=T_old+4ulp ToEven",
+        "Finite neg=true e=4611686018427251467 words=[f02230709206f7e1] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=T_old+4ulp ToEven",
+        "Finite neg=true e=4611686018427251467 words=[b36c8db5b211be27] inexact=true",
+    ),
+    (
+        "ber_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=2^61 ToEven",
+        "Finite neg=true e=2352281411358066043 words=[feec59a754bd1de4] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=2^61 ToEven",
+        "Finite neg=false e=2352281411358066041 words=[8cb6d795f69575e2] inexact=true",
+    ),
+    (
+        "ber_nu(Finite neg=true e=34 words=[c000000000000000] inexact=false) x=T_old-ulp ToEven",
+        "Finite neg=true e=4611686018427387851 words=[d24904ea31009746] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=true e=34 words=[c000000000000000] inexact=false) x=T_old-ulp ToEven",
+        "Finite neg=true e=4611686018427387852 words=[c79df80e6181717b] inexact=true",
+    ),
+    (
+        "ber_nu(Finite neg=false e=34 words=[c000000000000000] inexact=false) x=T_old-ulp ToEven",
+        "Finite neg=true e=4611686018427387851 words=[d24904ea31009746] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=false e=34 words=[c000000000000000] inexact=false) x=T_old-ulp ToEven",
+        "Finite neg=true e=4611686018427387852 words=[c79df80e6181717b] inexact=true",
+    ),
+    (
+        "ber_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=T_old-ulp ToEven",
+        "Finite neg=true e=4611686018427251466 words=[f07aa6d2e5c977e2] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=T_old-ulp ToEven",
+        "Finite neg=false e=4611686018427251464 words=[eda0b1ad4e2fd36f] inexact=true",
+    ),
+    (
+        "ber_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=T_old+4ulp Down",
+        "Finite neg=true e=4611686018427251467 words=[f02230709206f7e1] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=T_old+4ulp Down",
+        "Finite neg=true e=4611686018427251467 words=[b36c8db5b211be28] inexact=true",
+    ),
+    (
+        "ber_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=2^61 Down",
+        "Finite neg=true e=2352281411358066043 words=[feec59a754bd1de5] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=2^61 Down",
+        "Finite neg=false e=2352281411358066041 words=[8cb6d795f69575e2] inexact=true",
+    ),
+    (
+        "ber_nu(Finite neg=true e=34 words=[c000000000000000] inexact=false) x=T_old-ulp Down",
+        "Finite neg=true e=4611686018427387851 words=[d24904ea31009746] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=true e=34 words=[c000000000000000] inexact=false) x=T_old-ulp Down",
+        "Finite neg=true e=4611686018427387852 words=[c79df80e6181717c] inexact=true",
+    ),
+    (
+        "ber_nu(Finite neg=false e=34 words=[c000000000000000] inexact=false) x=T_old-ulp Down",
+        "Finite neg=true e=4611686018427387851 words=[d24904ea31009746] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=false e=34 words=[c000000000000000] inexact=false) x=T_old-ulp Down",
+        "Finite neg=true e=4611686018427387852 words=[c79df80e6181717c] inexact=true",
+    ),
+    (
+        "ber_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=T_old-ulp Down",
+        "Finite neg=true e=4611686018427251466 words=[f07aa6d2e5c977e2] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=T_old-ulp Down",
+        "Finite neg=false e=4611686018427251464 words=[eda0b1ad4e2fd36e] inexact=true",
+    ),
+];
+
 fn nu_refusals() -> Result<(), String> {
     let mut cc = cc()?;
     let cases = [
@@ -1005,6 +1092,7 @@ fn nu_refusals() -> Result<(), String> {
             vec![num(3, 32).neg(), num(3, 32), num(1, 40)],
         ),
     ];
+    let mut answered: Vec<String> = Vec::new();
     // MODE-SUBSET mode-specific: refusal is independent of rm; nearest and a directed mode suffice
     for rm in [RoundingMode::ToEven, RoundingMode::Down] {
         for (xn, xv, nus) in &cases {
@@ -1023,7 +1111,13 @@ fn nu_refusals() -> Result<(), String> {
                         show(nu)
                     );
                     if !refused(&v) {
-                        return Err(format!("{what}: {}", show(&v)));
+                        let got = show(&v);
+                        if NU_REFUSAL_RULING.contains(&(what.as_str(), got.as_str())) {
+                            eprintln!("PENDING-RULING {what}: {got}");
+                            answered.push(what);
+                            continue;
+                        }
+                        return Err(format!("{what}: {got}"));
                     }
                     if !test_time::within(dt, Duration::from_millis(200)) {
                         return Err(format!("{what}: refusal took {dt:?}"));
@@ -1032,6 +1126,11 @@ fn nu_refusals() -> Result<(), String> {
             }
         }
     }
+    eprintln!(
+        "{} of {} pending-ruling cells answered",
+        answered.len(),
+        NU_REFUSAL_RULING.len()
+    );
     Ok(())
 }
 
