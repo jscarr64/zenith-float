@@ -1,5 +1,6 @@
 //! Prints ber/bei/ker/kei at (nu, x) and (nu + 1, x) from the library, p bits ToEven, as `func nu_tag neg M E`
 //! (finite, value (-1)^neg M 2^E) or `func nu_tag KIND neg`. usage: kelvin-wronskian p nu_m nu_e x_m x_e
+#![forbid(unsafe_code)]
 use zenith_float_num::{Consts, ExactNum, RawKind, RoundingMode, Sign};
 
 fn spec(m: i128, e: i64) -> ExactNum {

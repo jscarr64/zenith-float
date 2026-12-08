@@ -22,7 +22,7 @@
 
 use std::ops::Neg;
 use std::sync::Once;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use zenith_float_num::{
     Consts, ExactComplex, ExactNum, RawKind, RawParts, RoundingMode, Sign, INF_NEG, INF_POS,
 };
