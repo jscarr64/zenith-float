@@ -1373,12 +1373,12 @@ fn kelvin_overflow(neg: bool, p: usize, rm: RoundingMode) -> ExactNum {
 }
 
 /// Largest `ν²/x` for which [`kelvin_asymp_trig_neg`] sums the Hankel series for the sign: the remainder factor
-/// `e^{χ(1) ν²/x}` (`χ(1) = π/2`) stays below `2^37`, and for ker/kei the whole sum stays below `16 e^{16} < 2^28`, so
+/// ([`kelvin_hankel_guard`]) stays below `2^103`, and for ker/kei the whole sum stays below `16 e^{16} < 2^28`, so
 /// the underflow of `e^{-ξ}√(π/(2x)) |S|` (`√(π/(2x)) < 2^-30` at `x ≥ 2^61`) is still certain.
 const KELVIN_SIGN_MAX_Q: u8 = 16;
 
-/// Largest `ν²/x` for which [`kelvin_hankel_q`] sums the Hankel series for a value: the factor `e^{χ(1) ν²/x}` costs
-/// at most 73 guard bits. (No underflow certainty is needed there, unlike [`KELVIN_SIGN_MAX_Q`].)
+/// Largest `ν²/x` for which [`kelvin_hankel_q`] sums the Hankel series for a value: the remainder factor
+/// ([`kelvin_hankel_guard`]) costs at most 206 guard bits. (No underflow certainty is needed there, unlike [`KELVIN_SIGN_MAX_Q`].)
 const KELVIN_HANKEL_MAX_Q: u8 = 32;
 
 /// Most Hankel terms [`kelvin_asymp_trig_neg`] sums; `χ(K) = √π Γ(K/2+1)/Γ(K/2+1/2) < 2^5` below it.
@@ -1442,7 +1442,7 @@ fn kelvin_hankel_sum(
         if bessel {
             u = u.neg();
         }
-        if kelvin_term_small(&u, stop) {
+        if kelvin_term_small(&u, stop, if bessel { n } else { 0 }) {
             ended = true;
             break;
         }
@@ -1466,16 +1466,19 @@ fn kelvin_hankel_sum(
     Some((t, l1))
 }
 
-/// Exponent below which [`kelvin_asymp_trig_neg`] stops the Hankel sum, for `q ≥ ν²/x`: `−26 − f` with
-/// `f = ⌈2.27 q⌉ ≥ log2(e) (π/2) q` (`2.27 > π/(2 ln 2)`), so `2^f ≥ e^{χ(1) ν²/x}`. `None` past
-/// [`KELVIN_SIGN_MAX_Q`].
-fn kelvin_sign_stop(q: &ExactNum) -> Option<i64> {
-    Some(-26 - kelvin_hankel_guard(q, KELVIN_SIGN_MAX_Q)?)
+/// Exponent below which [`kelvin_asymp_trig_neg`] stops the Hankel sum, for `q ≥ ν²/x`: `−27 − f` with `f` from
+/// [`kelvin_hankel_guard`]. `None` past [`KELVIN_SIGN_MAX_Q`].
+fn kelvin_sign_stop(q: &ExactNum, bessel: bool) -> Option<i64> {
+    Some(-27 - kelvin_hankel_guard(q, KELVIN_SIGN_MAX_Q, bessel)?)
 }
 
-/// `f = ⌈2.27 q⌉ ≥ log2(e) (π/2) q` (`2.27 > π/(2 ln 2)`), the bits the DLMF 10.17.14 factor `e^{χ(1) q}` costs, for
-/// `q ≤ cap`; `None` past `cap`.
-fn kelvin_hankel_guard(q: &ExactNum, cap: u8) -> Option<i64> {
+/// The bits `f` the exponential factor of the Hankel remainder bound costs, for `q ≥ ν²/x ≤ cap` and `x ≥ 2^60`
+/// (`None` past `cap`). ber/bei expand `H^(2)_ν` at `ph z = 3π/4`: DLMF 10.17.14 with the 10.17.15 bound for
+/// `V_{z,−i∞}` in the conjugate sector `π/2 ≤ ph z < π`, `V(t^{-ℓ}) ≤ 2χ(ℓ)|Im z|^{-ℓ}`, `|Im z| = x/√2`, so the
+/// factor is `e^{|ν² − 1/4| π√2/x}` and `f = ⌈6.42 q + 2^-40⌉` (`6.42 > π√2/ln 2`). ker/kei expand `K_ν` at
+/// `ph z = π/4`: DLMF 10.40.11 with 10.40.12, `V(t^{-ℓ}) ≤ |z|^{-ℓ}`, factor `e^{|ν² − 1/4|/x}`,
+/// `f = ⌈1.45 q + 2^-40⌉` (`1.45 > 1/ln 2`). The `2^-40` covers `|ν² − 1/4| ≤ ν² + 1/4` (`1/(4x) ≤ 2^-62`).
+fn kelvin_hankel_guard(q: &ExactNum, cap: u8, bessel: bool) -> Option<i64> {
     let up = RoundingMode::Up;
     if !q
         .compare(&ExactNum::from_u8(cap, 64))
@@ -1483,8 +1486,14 @@ fn kelvin_hankel_guard(q: &ExactNum, cap: u8) -> Option<i64> {
     {
         return None;
     }
-    ExactNum::mul_ref(q, &ExactNum::from_u8(227, 64), 64, up)
+    let c = if bessel { 642 } else { 145 };
+    ExactNum::mul_ref(q, &ExactNum::from_word(c, WORD_BIT_SIZE), 64, up)
         .div(&ExactNum::from_u8(100, 64), 64, up)
+        .add(
+            &ExactNum::from_u8(1, 64).ldexp(-40, 64, RoundingMode::None),
+            64,
+            up,
+        )
         .to_i64(up)
         .ok()
 }
@@ -1494,8 +1503,9 @@ fn kelvin_hankel_guard(q: &ExactNum, cap: u8) -> Option<i64> {
 /// `e^{-2ξ}` relative (`ξ = x/√2 ≥ 2^60`):
 /// `ber + i bei ∝ Σ_k (−1)^k a_k x^{-k} e^{i(θ − kπ/4)}`, `θ = ξ + (ν/2 − 1/8)π`;
 /// `ker − i kei ∝ Σ_k a_k x^{-k} e^{i(θ + kπ/4)}`, `θ = ξ + (ν/2 + 1/8)π`.
-/// The sum stops at the first term below `2^(−26−f)`, where `2^f ≥ e^{χ(1) ν²/x}`; the remainder (10.17.14 with the
-/// 10.17.15 bound `χ(K)`) is then below `2 χ(K) 2^f 2^(−26−f) < 2^-20`, the reduction and rounding error below
+/// The sum stops at the first term `K` with `2^⌈K/2⌉ |u_K|` (ber/bei) or `|u_K|` (ker/kei) below `2^(−27−f)`
+/// ([`kelvin_sign_stop`], [`kelvin_term_small`]); the remainder (10.17.14 with 10.17.15, or 10.40.11 with 10.40.12;
+/// see [`kelvin_hankel_guard`]) is then below `2 · 2χ(K) · 2^f · 2^(−27−f) < 2^-20` (`χ(K) < 2^5`), the reduction and rounding error below
 /// `2^-200`, so a computed factor above `2^-16` is the sign, and the magnitude is at least `2^-16 (1 − 2^-4)` of the
 /// leading size (what `kelvin_ber_bei_overflow_certain` allows for).
 ///
@@ -1525,7 +1535,7 @@ fn kelvin_asymp_trig_neg(
     // q ≥ ν²/x.
     let anu = nu.abs_ref();
     let q = ExactNum::mul_ref(&anu, &anu, 64, up).div(x, 64, up);
-    let stop = kelvin_sign_stop(&q)?;
+    let stop = kelvin_sign_stop(&q, matches!(which, KelvinWhich::Ber | KelvinWhich::Bei))?;
     let sqrt2 = ExactNum::from_u8(2, wrk).sqrt(wrk, none);
     let xi = ExactNum::div_ref(x, &sqrt2, wrk, none);
     let pi = cc.pi(wrk, none);
@@ -1650,8 +1660,9 @@ const KELVIN_LARGE_X_MAX_P: usize = 1 << 16;
 /// `ber_ν x + i bei_ν x = e^{ξ}/√(2πx) Σ_k (−1)^k a_k(ν) x^{-k} e^{i(θ₀ − kπ/4)} + R`, `ξ = x/√2`,
 /// `θ₀ = ξ + (ν/2 − 1/8)π`, `a_k = a_{k−1} (4ν² − (2k−1)²)/(8k)`. The other Hankel part is `e^{-2ξ}` relative,
 /// below `2^-(2^61)`. For `|ν| < 2^29` (`4ν² < 2^60 ≤ 2^-4 · 8x`) each term is at most `2^-4` of the one before,
-/// and the remainder after `K` terms is at most `2χ(K) e^{|ν²−1/4|/x}` (`e^{1/8}` at most) times the first omitted
-/// term (DLMF 10.17(iii), `ph z = 3π/4`), below `2^11` times it for `K < 2^15`. The value is `M · 2^n` with
+/// and the remainder after `K` terms is at most `2 · 2χ(K) e^{|ν²−1/4| π√2/x}` (below `4χ(K) · 2`) times
+/// `|a_K| |Im z|^{-K} = 2^{K/2} |u_K|` (DLMF 10.17.14, with the 10.17.15 bound for `V_{z,−i∞}` at `ph z = 3π/4`,
+/// `|Im z| = x/√2`), below `2^11 · 2^⌈K/2⌉ |u_K|` for `K < 2^15` ([`kelvin_term_small`] with `k = K`). The value is `M · 2^n` with
 /// `n = ⌊ξ/ln 2⌋` and `M = e^{ξ − n ln 2}/√(2πx) · S`; `M` is rounded by Ziv, then scaled, which overflows by `rm`
 /// (C99 7.12.1) when the true value does.
 ///
@@ -1714,9 +1725,15 @@ fn kelvin_large_x_stop(w: i64) -> i64 {
     54 - w
 }
 
-/// `u` is zero (a half-integer `ν` ends the series) or its exponent is below `stop`.
-fn kelvin_term_small(u: &ExactNum, stop: i64) -> bool {
-    u.is_zero() || u.exponent().is_some_and(|e| e < stop)
+/// `u` is zero (a half-integer `ν` ends the series) or `2^⌈k/2⌉ |u|` has its exponent below `stop`. ber/bei pass the
+/// term index `k`, as their remainder bound (DLMF 10.17.15 at `ph z = 3π/4`) is in powers of `|Im z| = x/√2`, so
+/// `|a_k| |Im z|^{-k} = 2^{k/2} |u_k|`; ker/kei pass `k = 0` (10.40.12 is in powers of `|z| = x`).
+fn kelvin_term_small(u: &ExactNum, stop: i64, k: u64) -> bool {
+    let half = i64::try_from(k.div_ceil(2)).ok();
+    u.is_zero()
+        || u.exponent()
+            .zip(half)
+            .is_some_and(|(e, h)| e.saturating_add(h) < stop)
 }
 
 /// Correct bits of `M` at working width `w` when `S` has exponent `es`. The absolute error of `S` is below
@@ -1796,7 +1813,7 @@ fn kelvin_large_x_eval(
         u = ExactNum::mul_ref(&u, &num, w, none)
             .div(&den, w, none)
             .neg();
-        if kelvin_term_small(&u, stop) {
+        if kelvin_term_small(&u, stop, n) {
             converged = true;
             break;
         }
@@ -1953,8 +1970,9 @@ fn kelvin_positive(
 /// the 10.61 path's complex Hankel expansion gives up and [`kelvin_ber_bei_large_x`] (`|ν| < 2^29`) does not apply:
 /// `ber + i bei = e^{ξ}/√(2πx) · (Σ (−1)^k a_k x^{-k} e^{i(θ − kπ/4)} + R)`, `ker + i kei = e^{-ξ} √(π/(2x)) ·
 /// conj-phase sum` ([`kelvin_hankel_sum`], DLMF 10.17.5 / 10.40.2, the other part `e^{-2ξ}` relative). The sum stops
-/// at the first term below `2^(54 − w − f)`, `2^f ≥ e^{(π/2) q}` ([`kelvin_hankel_guard`]); the 10.17.14 remainder is
-/// then below `2 χ(K) 2^f 2^(54−w−f) < 2^(60−w)`. The value is `M · 2^{±n}`, `n = ⌊ξ/ln 2⌋`, with `M` rounded by Ziv
+/// at the first term `K` with `2^⌈K/2⌉ |u_K|` (ber/bei) or `|u_K|` (ker/kei) below `2^(53 − w − f)`
+/// ([`kelvin_hankel_guard`], [`kelvin_term_small`]); the remainder (10.17.14 + 10.17.15, or 10.40.11 + 10.40.12) is
+/// then below `2 · 2χ(K) · 2^f · 2^(53−w−f) < 2^(60−w)` (`χ(K) < 2^5`, `K ≤ 512`). The value is `M · 2^{±n}`, `n = ⌊ξ/ln 2⌋`, with `M` rounded by Ziv
 /// from [`kelvin_hankel_q_eval`] and scaled once. `p > 2^16`: `NaN(PrecisionRetryExhausted)`. `None` outside the
 /// range (the other paths decide).
 fn kelvin_hankel_q(
@@ -1971,7 +1989,11 @@ fn kelvin_hankel_q(
     let up = RoundingMode::Up;
     let anu = nu.abs_ref();
     let q = ExactNum::mul_ref(&anu, &anu, 64, up).div(x, 64, up);
-    let f = kelvin_hankel_guard(&q, KELVIN_HANKEL_MAX_Q)?;
+    let f = kelvin_hankel_guard(
+        &q,
+        KELVIN_HANKEL_MAX_Q,
+        matches!(which, KelvinWhich::Ber | KelvinWhich::Bei),
+    )?;
     if p > KELVIN_LARGE_X_MAX_P {
         return Some(ExactNum::nan(Some(Error::PrecisionRetryExhausted)));
     }
@@ -2036,7 +2058,7 @@ fn kelvin_hankel_q_eval(
     };
     let c = theta.cos(w, none, cc);
     let s = theta.sin(w, none, cc);
-    let (t, l1) = kelvin_hankel_sum(x, nu, which, &c, &s, 54 - wi - f, w)?;
+    let (t, l1) = kelvin_hankel_sum(x, nu, which, &c, &s, 53 - wi - f, w)?;
     if t.is_zero() {
         return Some((t, 0));
     }
@@ -3286,26 +3308,53 @@ fn barnes_ln_g_plus1(z: &ExactNum, p: usize, cc: &mut Consts) -> ExactNum {
 
 #[cfg(test)]
 mod tests {
-    /// The Hankel-sum stop for the Kelvin sign: `−26 − ⌈2.27 q⌉`, refused past `q = 16`.
+    /// The Hankel remainder guard `f` per family, and the sign stop `−27 − f`, refused past `q = 16`.
     #[test]
     fn kelvin_sign_stop_cap_and_exponent() {
         let n = |v: u8| ExactNum::from_u8(v, 64);
-        assert_eq!(super::kelvin_sign_stop(&ExactNum::new(64)), Some(-26));
+        // ber/bei (H2 at ph z = 3pi/4, DLMF 10.17.15 third case, conjugate sector): f = ceil(6.42 q + 2^-40) with
+        // 6.42 > pi sqrt2 / ln 2; ker/kei (DLMF 10.40.12 first case): f = ceil(1.45 q + 2^-40), 1.45 > 1 / ln 2.
+        // The 2^-40 covers |nu^2 - 1/4| <= nu^2 + 1/4 against q = nu^2/x (x >= 2^60). Sign stop -27 - f.
         assert_eq!(
-            super::kelvin_sign_stop(&n(1).ldexp(-10, 64, RoundingMode::None)),
-            Some(-27)
+            super::kelvin_hankel_guard(&ExactNum::new(64), 32, true),
+            Some(1)
         );
-        assert_eq!(super::kelvin_sign_stop(&n(1)), Some(-29));
-        // 2.27 * 4 = 9.08 -> 10; 2.27 * 16 = 36.32 -> 37.
-        assert_eq!(super::kelvin_sign_stop(&n(4)), Some(-36));
-        assert_eq!(super::kelvin_sign_stop(&n(16)), Some(-63));
+        assert_eq!(
+            super::kelvin_hankel_guard(&ExactNum::new(64), 32, false),
+            Some(1)
+        );
+        assert_eq!(super::kelvin_hankel_guard(&n(1), 32, true), Some(7));
+        assert_eq!(super::kelvin_hankel_guard(&n(1), 32, false), Some(2));
+        assert_eq!(super::kelvin_hankel_guard(&n(16), 32, true), Some(103));
+        assert_eq!(super::kelvin_hankel_guard(&n(16), 32, false), Some(24));
+        assert_eq!(super::kelvin_hankel_guard(&n(32), 32, true), Some(206));
+        assert_eq!(super::kelvin_hankel_guard(&n(32), 32, false), Some(47));
+        assert_eq!(super::kelvin_hankel_guard(&n(33), 32, true), None);
+        assert_eq!(super::kelvin_sign_stop(&ExactNum::new(64), true), Some(-28));
+        assert_eq!(super::kelvin_sign_stop(&n(16), true), Some(-130));
+        assert_eq!(super::kelvin_sign_stop(&n(16), false), Some(-51));
         let above = n(16).add(
             &n(1).ldexp(-59, 64, RoundingMode::None),
             64,
             RoundingMode::None,
         );
-        assert_eq!(super::kelvin_sign_stop(&above), None);
-        assert_eq!(super::kelvin_sign_stop(&n(17)), None);
+        assert_eq!(super::kelvin_sign_stop(&above, true), None);
+        assert_eq!(super::kelvin_sign_stop(&n(17), false), None);
+    }
+
+    /// A ber/bei Hankel term `u_k` is measured against `|Im z| = x/sqrt2` (DLMF 10.17.15): it counts as
+    /// `2^ceil(k/2) |u_k|`; ker/kei terms (k = 0 here) count as they are.
+    #[test]
+    fn kelvin_term_small_scaled() {
+        let u = ExactNum::from_u8(1, 64).ldexp(-100, 64, RoundingMode::None);
+        let e = u.exponent();
+        assert_eq!(e, Some(-99));
+        assert!(super::kelvin_term_small(&u, -98, 0));
+        assert!(super::kelvin_term_small(&u, -97, 2));
+        assert!(!super::kelvin_term_small(&u, -98, 2));
+        assert!(!super::kelvin_term_small(&u, -97, 3));
+        assert!(super::kelvin_term_small(&u, -96, 3));
+        assert!(super::kelvin_term_small(&ExactNum::new(64), -1000, 400));
     }
 
     use super::*;
@@ -3329,10 +3378,10 @@ mod tests {
         assert_eq!(kelvin_large_x_good(1000, -60), 868);
         // kelvin_term_small: zero, exponent below stop, exponent at stop.
         let z = ExactNum::new(64);
-        assert!(kelvin_term_small(&z, -100));
+        assert!(kelvin_term_small(&z, -100, 0));
         let t = ExactNum::from_u8(1, 64).ldexp(-101, 64, RoundingMode::None); // exponent -100
-        assert!(!kelvin_term_small(&t, -100));
-        assert!(kelvin_term_small(&t, -99));
+        assert!(!kelvin_term_small(&t, -100, 0));
+        assert!(kelvin_term_small(&t, -99, 0));
     }
 
     fn near(a: &ExactNum, b: &ExactNum, p: usize) -> bool {
