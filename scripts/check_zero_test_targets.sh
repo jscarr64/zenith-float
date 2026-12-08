@@ -57,7 +57,9 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
 EXPECTED_TARGETS=80
-EXPECTED_MPFR_TARGETS=62
+# 79 -> 80 (bf6bf4a4) and 62 -> 63 for mpfr-tests with zenith-float-num/tests/log_exact.rs (PR #61): bf6bf4a4 bumped
+# only the workspace count, and the 146310e4 gate's zero-test failed "expected 62 targets, got 63" in the mpfr-tests pass.
+EXPECTED_MPFR_TARGETS=63
 
 tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
