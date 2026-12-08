@@ -2270,8 +2270,8 @@ mod tests {
     /// immediately: J_(-2)(0)=I_(-2)(0)=0, J_0(0)=I_0(0)=1, Y_n(0)=−∞,
     /// K_n(0)=+∞ (DLMF 10.4.1 / 10.27.3).
     #[test]
-    fn zf_bessel_integer_order_at_zero_dest_2_59_returns_immediately() -> Result<(), String> {
-        let p = 1usize << 59;
+    fn zf_bessel_integer_order_at_zero_dest_at_the_ceiling_returns_immediately() -> Result<(), String> {
+        let p = crate::defs::MAX_PRECISION;
         let rm = RoundingMode::ToEven;
         let mut cc = Consts::new().must("Consts")?;
         let z0 = ExactComplex::new(compact_signed_zero(false), compact_signed_zero(false));
@@ -2391,22 +2391,22 @@ mod tests {
         Ok(())
     }
 
-    fn assert_dest_oom_fast(name: &str, z: ExactComplex, start: std::time::Instant) {
+    fn assert_refused_fast(name: &str, z: ExactComplex, start: std::time::Instant) {
         assert!(
             crate::test_time::within(start.elapsed(), std::time::Duration::from_secs(2)),
-            "{name} at dest 2^59 took {:?}",
+            "{name} above the ceiling took {:?}",
             start.elapsed()
         );
         assert!(z.is_nan(), "{name} not NaN: {z:?}");
         assert_eq!(
             z.re().err(),
-            Some(Error::MemoryAllocation),
+            Some(Error::InvalidArgument),
             "{name} re err {:?}",
             z.re().err()
         );
         assert_eq!(
             z.im().err(),
-            Some(Error::MemoryAllocation),
+            Some(Error::InvalidArgument),
             "{name} im err {:?}",
             z.im().err()
         );
@@ -2418,9 +2418,9 @@ mod tests {
     /// follow Im z, as for the existing integer-order and I(+∞) compact paths, except
     /// J/I_ν(+0±0i) for real non-integer ν < 0: −sgnΓ(ν+1)·sgn(Im z)·0 (FLINT direction, Jeff 2026-11-22).
     #[test]
-    fn zf_bessel_dlmf_limits_at_zero_and_pos_inf_dest_2_59_returns_immediately(
+    fn zf_bessel_dlmf_limits_at_zero_and_pos_inf_dest_at_the_ceiling_returns_immediately(
     ) -> Result<(), String> {
-        let p = 1usize << 59;
+        let p = crate::defs::MAX_PRECISION;
         let rm = RoundingMode::ToEven;
         let mut cc = Consts::new().must("Consts")?;
         let z0 = ExactComplex::new(compact_signed_zero(false), compact_signed_zero(false));
@@ -2576,26 +2576,27 @@ mod tests {
     }
 
     #[test]
-    fn zf_bessel_dest_bit_at_dest_2_59_fail_fast_memory_allocation() -> Result<(), String> {
-        let p = 1usize << 59;
+    fn zf_bessel_dest_above_the_ceiling_refused_fast() -> Result<(), String> {
+        for p in [crate::defs::MAX_PRECISION + 1, (1usize << 32) - 1, 1usize << 32, usize::MAX] {
         let rm = RoundingMode::ToEven;
         let mut cc = Consts::new().must("Consts")?;
         let z = ExactComplex::new(ExactNum::from_u8(2, 64).neg(), compact_signed_zero(false));
         let nu0 = compact_real(0);
         let t0 = std::time::Instant::now();
-        assert_dest_oom_fast("J_0(-2)", z.bessel_j_nu(&nu0, p, rm, &mut cc), t0);
+        assert_refused_fast("J_0(-2)", z.bessel_j_nu(&nu0, p, rm, &mut cc), t0);
         let t1 = std::time::Instant::now();
-        assert_dest_oom_fast("Y_0(-2)", z.bessel_y(&nu0, p, rm, &mut cc), t1);
+        assert_refused_fast("Y_0(-2)", z.bessel_y(&nu0, p, rm, &mut cc), t1);
         let t2 = std::time::Instant::now();
-        assert_dest_oom_fast("I_0(-2)", z.bessel_i(&nu0, p, rm, &mut cc), t2);
+        assert_refused_fast("I_0(-2)", z.bessel_i(&nu0, p, rm, &mut cc), t2);
         let t3 = std::time::Instant::now();
-        assert_dest_oom_fast("K_0(-2)", z.bessel_k(&nu0, p, rm, &mut cc), t3);
+        assert_refused_fast("K_0(-2)", z.bessel_k(&nu0, p, rm, &mut cc), t3);
 
         // Negative-integer J reflection (ldexp at dest+64) must also fail fast.
         let z1 = ExactComplex::from_real(ExactNum::from_u8(1, 64), 64);
         let nm2 = compact_real(-2);
         let t4 = std::time::Instant::now();
-        assert_dest_oom_fast("J_(-2)(1)", z1.bessel_j_nu(&nm2, p, rm, &mut cc), t4);
+        assert_refused_fast("J_(-2)(1)", z1.bessel_j_nu(&nm2, p, rm, &mut cc), t4);
+        }
         Ok(())
     }
 }

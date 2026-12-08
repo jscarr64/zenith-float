@@ -3327,30 +3327,30 @@ mod tests {
         Ok(())
     }
 
-    fn assert_dest_oom_fast(name: &str, z: ExactComplex, start: std::time::Instant) {
+    fn assert_refused_fast(name: &str, z: ExactComplex, start: std::time::Instant) {
         assert!(
             crate::test_time::within(start.elapsed(), std::time::Duration::from_secs(2)),
-            "{name} at dest 2^59 took {:?}",
+            "{name} above the ceiling took {:?}",
             start.elapsed()
         );
         assert!(z.is_nan(), "{name} not NaN: {z:?}");
         assert_eq!(
             z.re().err(),
-            Some(Error::MemoryAllocation),
+            Some(Error::InvalidArgument),
             "{name} re err {:?}",
             z.re().err()
         );
         assert_eq!(
             z.im().err(),
-            Some(Error::MemoryAllocation),
+            Some(Error::InvalidArgument),
             "{name} im err {:?}",
             z.im().err()
         );
     }
 
     #[test]
-    fn zf_elliptic_k_e_dest_2_59_fail_fast_memory_allocation() -> Result<(), String> {
-        let p = 1usize << 59;
+    fn zf_elliptic_k_e_dest_above_the_ceiling_refused_fast() -> Result<(), String> {
+        for p in [crate::defs::MAX_PRECISION + 1, (1usize << 32) - 1, 1usize << 32, usize::MAX] {
         let rm = RoundingMode::ToEven;
         let mut cc = Consts::new().must("Consts")?;
         let z0 = ExactComplex::new(
@@ -3359,10 +3359,10 @@ mod tests {
         );
         let t0 = std::time::Instant::now();
         let k = z0.elliptic_k(p, rm, &mut cc);
-        assert_dest_oom_fast("K(0-0i)", k, t0);
+        assert_refused_fast("K(0-0i)", k, t0);
         let t1 = std::time::Instant::now();
         let e = z0.elliptic_e_complete(p, rm, &mut cc);
-        assert_dest_oom_fast("E(0-0i)", e, t1);
+        assert_refused_fast("E(0-0i)", e, t1);
 
         // Exact specials still return first (no dest allocation).
         let one = crate::complex::compact_one();
@@ -3383,6 +3383,7 @@ mod tests {
         );
         assert_eq!(e1.re().compare(&ExactNum::from_u8(1, 64)), Some(0));
         assert!(e1.im().is_zero(), "E(1) im {:?}", e1.im());
+        }
         Ok(())
     }
 

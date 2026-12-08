@@ -3936,17 +3936,17 @@ mod aws_bounds {
     /// 2^59 and at MAX_PRECISION alike (the probe runs before pi's own
     /// ceiling check, which used to give InvalidArgument at MAX).
     #[test]
-    fn aws_anger_weber_p_2_59_hits_precision_limit() -> Result<(), Error> {
+    fn aws_anger_weber_above_the_ceiling_is_refused_fast() -> Result<(), Error> {
         use std::time::Instant;
         let mut cc = Consts::new()?;
         let z = ExactNum::new(64);
         let nu = half(64).neg();
         let t0 = Instant::now();
-        for p in [1usize << 59, crate::defs::MAX_PRECISION] {
+        for p in [crate::defs::MAX_PRECISION + 1, (1usize << 32) - 1, 1usize << 32, usize::MAX] {
             let h = z.struve_h(&nu, p, RoundingMode::ToEven, &mut cc);
             let j = z.anger_j(&nu, p, RoundingMode::ToEven, &mut cc);
             let e = z.weber_e(&nu, p, RoundingMode::ToEven, &mut cc);
-            let want = Error::MemoryAllocation;
+            let want = Error::InvalidArgument;
             assert_eq!(h.err(), Some(want), "struve_h p={p}");
             assert_eq!(j.err(), Some(want), "anger_j p={p}");
             assert_eq!(e.err(), Some(want), "weber_e p={p}");

@@ -466,12 +466,17 @@ fn dim_precision_boundaries_and_word_edges() -> Result<(), Error> {
 
 #[test]
 fn dim_former_32bit_precision_limit() -> Result<(), Error> {
-    // 2^32 - 1, 2^32, 2^32 + 1 bits: a 32-bit usize could not hold the last two. Results are stored at
-    // the word-rounded precision (2^32 or 2^32 + 64 bits, about 512 MiB each, one at a time).
+    // The former 32-bit limit 2^32 - 1, 2^32, 2^32 + 1 is above the ceiling MAX_PRECISION (2^24) and refused at
+    // once; the top of the accepted range computes, stored at the word-rounded precision.
     let five = ExactNum::from_i8(5, 128);
     let three = ExactNum::from_i8(3, 128);
     let two = ExactNum::from_i8(2, 128);
     for p in [(1usize << 32) - 1, 1usize << 32, (1usize << 32) + 1] {
+        let t0 = std::time::Instant::now();
+        want_err(five.dim(&three, p, RoundingMode::ToEven), Error::InvalidArgument, &format!("dim at p={p}"));
+        assert!(zenith_float_testkit::test_time::within(t0.elapsed(), std::time::Duration::from_secs(1)), "dim refusal at p={p} took {:?}", t0.elapsed());
+    }
+    for p in [MAX_PRECISION - 1, MAX_PRECISION] {
         let d = five.dim(&three, p, RoundingMode::ToEven)?;
         assert_eq_num(&d, &two, &format!("dim(5,3) at p={p}"));
         assert_eq!(
@@ -492,52 +497,43 @@ fn dim_former_32bit_precision_limit() -> Result<(), Error> {
 }
 
 #[test]
-fn dim_unallocatable_precision_refuses_on_every_branch() -> Result<(), Error> {
-    // MAX_PRECISION and 2^40 bits are valid precisions whose p-bit result cannot be allocated. Every
-    // branch that builds a p-bit value refuses with Err(MemoryAllocation): the difference and the +0
-    // (P2: never Ok(NaN)). An infinite operand needs no p-bit storage and is still Ok(+Inf).
-    // MAX_PRECISION (2^60 - 1 bits) is past any address space, so that row is deterministic. The 2^40-bit
-    // row (128 GiB) refuses because of the host: Pop has 62 GiB RAM + 20 GiB swap with overcommit 0. On a
-    // host that can allocate 128 GiB (or with vm.overcommit_memory=1) it would allocate and this test
-    // would fail red, never pass falsely (Cassie N2).
+fn dim_precision_above_the_ceiling_refuses_on_every_branch() -> Result<(), Error> {
+    // A precision above the ceiling MAX_PRECISION (2^24, Jeff's ruling 2026-12-07) is refused with
+    // Err(InvalidArgument) on every branch, the infinite operand included (P2: never Ok(NaN)).
     let five = ExactNum::from_i8(5, 128);
     let three = ExactNum::from_i8(3, 128);
     let mut nzero = ExactNum::new(128);
     nzero.set_sign(Sign::Neg);
     let (pinf, ninf) = infs(128);
-    for p in [MAX_PRECISION, 1usize << 40] {
+    for p in [MAX_PRECISION + 1, (1usize << 32) - 1, 1usize << 32, usize::MAX] {
         for rm in MODES {
             let what = |s: &str| format!("{s} at p={p} {rm:?}");
             want_err(
                 five.dim(&three, p, rm),
-                Error::MemoryAllocation,
+                Error::InvalidArgument,
                 &what("dim(5,3)"),
             );
             want_err(
                 three.dim(&five, p, rm),
-                Error::MemoryAllocation,
+                Error::InvalidArgument,
                 &what("dim(3,5)"),
             );
             want_err(
                 three.dim(&three, p, rm),
-                Error::MemoryAllocation,
+                Error::InvalidArgument,
                 &what("dim(3,3)"),
             );
             want_err(
                 nzero.dim(&ExactNum::new(128), p, rm),
-                Error::MemoryAllocation,
+                Error::InvalidArgument,
                 &what("dim(-0,+0)"),
             );
             want_err(
                 ninf.dim(&three, p, rm),
-                Error::MemoryAllocation,
+                Error::InvalidArgument,
                 &what("dim(-Inf,3)"),
             );
-            assert!(
-                pinf.dim(&three, p, rm)?.is_inf_pos(),
-                "{}",
-                what("dim(+Inf,3) = +Inf")
-            );
+            want_err(pinf.dim(&three, p, rm), Error::InvalidArgument, &what("dim(+Inf,3)"));
         }
     }
     Ok(())

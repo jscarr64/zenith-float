@@ -109,7 +109,7 @@ pub fn chebyshev_coeffs<F>(
 where
     F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
 {
-    if n == 0 || n > u32::MAX as usize {
+    if n == 0 || n > u32::MAX as usize || !crate::defs::precision_in_range(p) {
         return Err(Error::InvalidArgument);
     }
     if !finite(&a) || !finite(b) || a.compare(b) != Some(-1) {
@@ -386,12 +386,12 @@ mod tests {
     /// Dest widths that cannot reserve a mantissa must be Err(MemoryAllocation),
     /// not typeless None (P20). n=0 / a bad interval are InvalidArgument.
     #[test]
-    fn zf_chebyshev_coeffs_dest_unallocatable() -> Result<(), crate::Error> {
+    fn zf_chebyshev_coeffs_dest_above_the_ceiling() -> Result<(), crate::Error> {
         let mut cc = Consts::new()?;
         let a = ExactNum::from_i64(-1, 64);
         let b = ExactNum::from_u8(1, 64);
         let f = |x: &ExactNum, p: usize, rm: RoundingMode, c: &mut Consts| x.exp(p, rm, c);
-        for &p in &[1usize << 59, (1usize << 60) - 65, (1usize << 60) - 128, (1usize << 60) - 129] {
+        for p in [crate::defs::MAX_PRECISION + 1, (1usize << 32) - 1, 1usize << 32, usize::MAX] {
             let t0 = std::time::Instant::now();
             let r = chebyshev_coeffs(f, 30, a.clone(), &b, p, RoundingMode::ToEven, &mut cc);
             assert!(
@@ -401,7 +401,7 @@ mod tests {
             );
             assert_eq!(
                 r.as_ref().err(),
-                Some(&crate::Error::MemoryAllocation),
+                Some(&crate::Error::InvalidArgument),
                 "chebyshev_coeffs dest {p} got {r:?}"
             );
         }

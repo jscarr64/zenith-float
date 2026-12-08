@@ -10166,7 +10166,7 @@ mod unary_kernel_tests {
                     256,
                     320,
                     1000,
-                    crate::MAX_PRECISION + 1,
+                    4096,
                 ];
                 for p in ps {
                     for rm in MODES {

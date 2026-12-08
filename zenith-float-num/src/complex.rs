@@ -3172,30 +3172,31 @@ mod tests {
         Ok(())
     }
 
-    fn assert_dest_oom_fast(name: &str, z: ExactComplex, start: std::time::Instant) {
+    /// A dest above the ceiling (`MAX_PRECISION` = 2^24) is refused with `InvalidArgument` on both parts, at once.
+    pub(crate) fn assert_refused_fast(name: &str, z: ExactComplex, start: std::time::Instant) {
         assert!(
             crate::test_time::within(start.elapsed(), std::time::Duration::from_secs(2)),
-            "{name} at dest 2^59 took {:?}",
+            "{name} above the ceiling took {:?}",
             start.elapsed()
         );
         assert!(z.is_nan(), "{name} not NaN: {z:?}");
         assert_eq!(
             z.re().err(),
-            Some(Error::MemoryAllocation),
+            Some(Error::InvalidArgument),
             "{name} re err {:?}",
             z.re().err()
         );
         assert_eq!(
             z.im().err(),
-            Some(Error::MemoryAllocation),
+            Some(Error::InvalidArgument),
             "{name} im err {:?}",
             z.im().err()
         );
     }
 
     #[test]
-    fn zf_acos_and_log_dest_2_59_fail_fast_memory_allocation() -> Result<(), String> {
-        let p = 1usize << 59;
+    fn zf_acos_and_log_dest_above_the_ceiling_refused_fast() -> Result<(), String> {
+        for p in [crate::defs::MAX_PRECISION + 1, (1usize << 32) - 1, 1usize << 32, usize::MAX] {
         let rm = RoundingMode::ToEven;
         let mut cc = Consts::new().must("Consts")?;
         let z0m = ExactComplex::new(
@@ -3204,7 +3205,7 @@ mod tests {
         );
         let t0 = std::time::Instant::now();
         let a = z0m.acos(p, rm, &mut cc);
-        assert_dest_oom_fast("acos(0-0i)", a, t0);
+        assert_refused_fast("acos(0-0i)", a, t0);
 
         let base = ExactComplex::new(ExactNum::from_u8(1, 64), ExactNum::from_u8(1, 64));
         let z = ExactComplex::new(
@@ -3213,7 +3214,8 @@ mod tests {
         );
         let t1 = std::time::Instant::now();
         let lg = z.log(&base, p, rm, &mut cc);
-        assert_dest_oom_fast("log_{1+i}(-2-0i)", lg, t1);
+        assert_refused_fast("log_{1+i}(-2-0i)", lg, t1);
+        }
         Ok(())
     }
 

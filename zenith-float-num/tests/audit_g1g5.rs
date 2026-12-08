@@ -79,7 +79,8 @@ const TIERS: [usize; 19] = [
     1, 2, 8, 31, 32, 33, 53, 63, 64, 65, 113, 127, 128, 129, 256, 1024, 2048, 4096, 8192,
 ];
 
-const LIMIT_TIERS: [usize; 3] = [(1 << 32) - 1, 1 << 32, (1 << 32) + 1];
+// The top of the accepted range (the ceiling MAX_PRECISION = 2^24); above it every call is refused (tests/ceiling).
+const LIMIT_TIERS: [usize; 3] = [zenith_float_num::MAX_PRECISION - 64, zenith_float_num::MAX_PRECISION - 1, zenith_float_num::MAX_PRECISION];
 
 fn cc() -> Result<Consts, String> {
     memory_watchdog();
