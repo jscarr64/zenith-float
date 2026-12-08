@@ -58,3 +58,7 @@
 - num (I-series) tests: `i_series_cancel_bits_ties_keep_the_exponent_estimate` (`complex_bessel.rs:188:22`, `< -> <=`): at `z = i 2^20`,
   `ν = 2^17 - 1` the exponent estimate and the `ν`-sum bound are both `3,025,551`, and the tie must keep the estimate (flag `false`); red under the mutant, green on HEAD.
 
+- num (I-series) mutants: `complex_bessel.rs:1175:37` (`ExactComplex::bessel_i_series`, `guard >= guard_limit || next <= guard`,
+  `|| -> &&`) is an equivalent mutant. The line runs only after `if need <= guard { return sum; }`, so `need > guard`, and
+  `next = need.min(guard_limit)`. If `guard >= guard_limit`, then `next <= guard_limit <= guard`. If `next <= guard`, then
+  `next != need` (as `need > guard`), so `next = guard_limit <= guard`. The two operands are always equal, so `||` and `&&` agree.
