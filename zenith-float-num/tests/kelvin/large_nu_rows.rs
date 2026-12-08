@@ -268,3 +268,178 @@ fn kelvin_large_nu_value_pending_rows() -> Result<(), String> {
     }
     check(&["value_pending_unit_b"])
 }
+
+// ---- Past and near the exponent range: the sign of an overflow or underflow, every mode ------------------------
+
+/// `contract/kelvin_overflow_sign_rows.tsv`: ber/bei/ker/kei at `nu = +-2^16 .. +-2^32`, `x = 2^60 .. 2^62`, p = 64,
+/// the required result in each of the 7 modes (finite values just below the overflow, certain overflow by mode,
+/// underflow by the contract). The sign of a value past the exponent range used to come from the leading phase of
+/// DLMF 10.67 alone, which is wrong once `nu^2/x` is not small (`bei_{2^32}(2^62)` gave `-Inf`, the value is
+/// `+Inf`). `HELD-FB`: a `None` overflow is ruled signed `MAX` (NONE-GAP F-B, queued); the library's signed `Inf`
+/// is held by count, and its sign is still checked.
+const OVF_ROWS: &str = include_str!("../contract/kelvin_overflow_sign_rows.tsv");
+
+const OVF_MODES: [RoundingMode; 7] = [
+    RoundingMode::ToEven,
+    RoundingMode::ToOdd,
+    RoundingMode::Up,
+    RoundingMode::Down,
+    RoundingMode::ToZero,
+    RoundingMode::FromZero,
+    RoundingMode::None,
+];
+
+/// `None` overflow cells held under NONE-GAP F-B (36 overflow rows).
+const OVF_HELD_FB: usize = 36;
+
+/// The rows whose sourced value is still pending, as `id func`: finite `nu = +-2^32` at `x = 2^60`, `2^61`, and
+/// `nu = 2^40` at `x = 2^62` (`nu^2/x = 2^18`: no certified sign yet; the leading-phase sign it used to take was
+/// wrong for ber and kei there, Arb 400000 bits and Debye agreeing). Ruling 2026-12-08 01:01 CT: pinned as value
+/// required; the branch goes to no PR while any row is pending.
+const OVF_PENDING_ROWS: [&str; 20] = [
+    "nu=2^32,x=2^60 ber",
+    "nu=2^32,x=2^60 bei",
+    "nu=2^32,x=2^60 ker",
+    "nu=2^32,x=2^60 kei",
+    "nu=2^32,x=2^61 ber",
+    "nu=2^32,x=2^61 bei",
+    "nu=2^32,x=2^61 ker",
+    "nu=2^32,x=2^61 kei",
+    "nu=-2^32,x=2^60 ber",
+    "nu=-2^32,x=2^60 bei",
+    "nu=-2^32,x=2^60 ker",
+    "nu=-2^32,x=2^60 kei",
+    "nu=-2^32,x=2^61 ber",
+    "nu=-2^32,x=2^61 bei",
+    "nu=-2^32,x=2^61 ker",
+    "nu=-2^32,x=2^61 kei",
+    "nu=2^40,x=2^62 ber",
+    "nu=2^40,x=2^62 bei",
+    "nu=2^40,x=2^62 ker",
+    "nu=2^40,x=2^62 kei",
+];
+
+/// A result as the table writes it: `F neg m e` (odd `m`, value `m 2^e`), `Inf neg`, `Zero neg`, or the NaN; and
+/// whether it is flagged inexact (an infinity carries no flag).
+fn ovf_canon(v: &ExactNum) -> (String, bool) {
+    let rp = v.as_raw_parts();
+    let neg = u8::from(rp.negative);
+    let s = match got_of(v) {
+        Got::Finite(_, m, e, _) => format!("F {neg} {m:x} {e}"),
+        Got::NaN(err) => format!("NaN {err:?}"),
+        Got::Other(_) => match &rp.kind {
+            RawKind::Inf => format!("Inf {neg}"),
+            RawKind::Zero => format!("Zero {neg}"),
+            other => format!("{other:?} {neg}"),
+        },
+    };
+    (s, v.inexact() || matches!(rp.kind, RawKind::Inf))
+}
+
+fn ovf_eval(func: &str, nu: &ExactNum, x: &ExactNum, rm: RoundingMode) -> Result<ExactNum, String> {
+    let mut c = cc()?;
+    Ok(match func {
+        "ber" => x.kelvin_ber_nu(nu, 64, rm, &mut c),
+        "bei" => x.kelvin_bei_nu(nu, 64, rm, &mut c),
+        "ker" => x.kelvin_ker_nu(nu, 64, rm, &mut c),
+        _ => x.kelvin_kei_nu(nu, 64, rm, &mut c),
+    })
+}
+
+/// One row, all modes, on its own thread; `Ok` carries the per-mode results.
+fn ovf_run(func: &str, nu: &str, x: &str, limit: Duration) -> Result<Vec<(String, bool)>, String> {
+    let (nu, x) = (spec(nu)?, spec(x)?);
+    let func = func.to_owned();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let res: Result<Vec<(String, bool)>, String> = OVF_MODES
+            .iter()
+            .map(|&rm| ovf_eval(&func, &nu, &x, rm).map(|v| ovf_canon(&v)))
+            .collect();
+        let _ = tx.send(res);
+    });
+    match test_time::wait_row(&rx, limit) {
+        Ok(r) => r,
+        Err(test_time::RowWait::Hang) => Err(format!(
+            "hang watchdog (debug): no result within {:?}",
+            test_time::wait_row_budget(limit)
+        )),
+        Err(w) => Err(format!("no result within {limit:?} ({w:?})")),
+    }
+}
+
+/// Every row in every mode: the required result (inexact), a pending row's quick refusal, or a held `None`
+/// overflow as the signed infinity of the right sign.
+#[test]
+fn kelvin_overflow_sign_rows() -> Result<(), String> {
+    memory_watchdog();
+    let limit = test_time::budget(VALUE_LIMIT)?;
+    let (mut bad, mut held, mut n) = (Vec::new(), 0usize, 0usize);
+    let mut pending = Vec::new();
+    for line in OVF_ROWS
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+    {
+        let f: Vec<&str> = line.split('\t').collect();
+        if f.len() != 14 {
+            return Err(format!("bad row {line}"));
+        }
+        let (id, func, kind) = (f[0], f[1], f[5]);
+        let label = format!("{id} {func} [{} {kind}]", f[4]);
+        let got = match ovf_run(func, f[2], f[3], limit) {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("FAIL {label}: {e}");
+                bad.push(format!("{label}: {e}"));
+                continue;
+            }
+        };
+        if kind == "value_pending_unit_b" {
+            pending.push(format!("{id} {func}"));
+        }
+        for ((rm, want), (g, inexact)) in OVF_MODES.iter().zip(&f[6..13]).zip(&got) {
+            n += 1;
+            let ok = if kind == "value_pending_unit_b" && g == "NaN Some(PrecisionRetryExhausted)" {
+                true
+            } else if let Some(ruled) = want.strip_prefix("HELD-FB ") {
+                // The ruled signed MAX, or today's signed Inf of the same sign (NONE-GAP F-B, held by count).
+                let inf = format!("Inf {}", &ruled[2..3]);
+                if *g == inf {
+                    held += 1;
+                }
+                (g == ruled && *inexact) || *g == inf
+            } else {
+                want.split('|').any(|w| w == g) && *inexact
+            };
+            if !ok {
+                eprintln!("FAIL {label} {rm:?}: got {g} (inexact {inexact}), want {want}");
+                bad.push(format!("{label} {rm:?}: got {g}, want {want}"));
+            }
+        }
+    }
+    let mut want_pending: Vec<String> = OVF_PENDING_ROWS.iter().map(|s| (*s).to_owned()).collect();
+    pending.sort();
+    want_pending.sort();
+    if pending != want_pending {
+        bad.push(format!(
+            "pending rows changed: {pending:?}, pinned {want_pending:?}"
+        ));
+    }
+    if held != OVF_HELD_FB {
+        bad.push(format!(
+            "held NONE-GAP F-B cells: {held}, pinned {OVF_HELD_FB}"
+        ));
+    }
+    if n != 256 * 7 {
+        bad.push(format!("{n} cells, want {}", 256 * 7));
+    }
+    eprintln!(
+        "kelvin overflow sign rows: {n} cells, {held} held (F-B), {} failed",
+        bad.len()
+    );
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} failures:\n{}", bad.len(), bad.join("\n")))
+    }
+}
