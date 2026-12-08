@@ -94,3 +94,9 @@
   at that width (`add_ref`/`mul_ref`/`div_ref(.., p | w, ..)` at `pmul`, `padd_scaled`, `pdiv_w`, `debye_e_at` 295-305, `debye_k_s`
   308-319; `abs_ref().round(64, ..)` at `debye_majorant`, `debye_e_size` 322-336). `add_ref` is "bit-identical to `add`" at the width
   asked (`ext.rs:137-145`), so a narrower exact zero operand cannot change a sum.
+- num (Kelvin Debye) test: `padd_scaled_keeps_the_longer_operand` (`kelvin_debye.rs:71:16`, `a.len() < b.len()`). `==` (skips the
+  resize for a shorter `a`, so `zip` drops the high terms of `b`: `got 2 terms, want [4, 5, 3, 3]`) and `>` (no resize for a
+  shorter `a`, truncation for a longer one) are both red; green on HEAD. A shorter `a` is reached in the library: `q_ns`
+  (`kelvin_debye.rs:174-182`) starts `g` at one term and adds products of many. `<=` is an equivalent mutant: it differs from `<`
+  only at `a.len() == b.len()`, where `a.resize_with(b.len(), ..)` has `new_len == len`, and `Vec::resize_with` extends only for
+  `new_len > len` and truncates only for `new_len < len` (std docs), so it leaves `a` as is.

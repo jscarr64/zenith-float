@@ -582,6 +582,28 @@ mod tests {
         d.is_zero() || d.exponent().is_some_and(|e| e < -120)
     }
 
+    /// `a + c·b` is as long as the longer operand (cargo-mutants `kelvin_debye.rs:71:16`, `<` -> `==` and `>`): a `b` longer
+    /// than `a` extends it with `c·b` (the `==` mutant drops the high terms, as `q_ns` starts from a one-term `g`); an `a`
+    /// longer than `b` keeps its high terms (the `>` mutant truncates it); equal lengths add term by term. The `<=` mutant
+    /// resizes to the length it already has when they are equal, so it cannot show.
+    #[test]
+    fn padd_scaled_keeps_the_longer_operand() -> Result<(), String> {
+        let v = |xs: &[u64]| xs.iter().map(|&x| n(x)).collect::<Vec<_>>();
+        let check = |got: Poly, want: &[u64]| -> Result<(), String> {
+            let ok = got.len() == want.len() && got.iter().zip(want).all(|(g, &w)| same(g, &n(w)));
+            if ok {
+                Ok(())
+            } else {
+                Err(format!("got {} terms, want {want:?}", got.len()))
+            }
+        };
+        let three = n(3);
+        check(padd_scaled(v(&[1, 2]), &v(&[1, 1, 1, 1]), &three), &[4, 5, 3, 3])?;
+        check(padd_scaled(v(&[1, 2, 3, 4]), &v(&[1, 1]), &three), &[4, 5, 3, 4])?;
+        check(padd_scaled(v(&[1, 2]), &v(&[1, 1]), &three), &[4, 5])?;
+        check(padd_scaled(v(&[0]), &v(&[0, 0, 7]), &three), &[0, 0, 21])
+    }
+
     /// `P_1 = (5q² − 1)/8`; `k_1 = −1/12`, `k_2 = 0`, `k_3 = 1/360`, `k_5 = −1/1260` (Dunster (5.11)); exact division.
     #[test]
     fn debye_coefficients() -> Result<(), String> {
