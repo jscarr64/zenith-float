@@ -1,10 +1,11 @@
 //! Pins for "None underflow at multiword p" (not a bug: `RoundingMode::None` keeps the storage precision, so it is
 //! checked toward zero at `rp(p, 64)`). `min_positive(64) * 2^-10` and `min_positive(64) / 2^10` are the exact value
 //! `2^(EXPONENT_MIN - 74)`, which is below the p-bit minimum positive for p < 74 but on the 128-bit storage grid.
-//! Neighbours: the exact value a quarter, a half and three quarters of the storage-width minimum positive, the
-//! minimum itself and twice it. Operands are `m * min_positive(storage of p) * 2^-2` and `2^2` (mul), or
-//! `m * min_positive(storage of p) * 2^-4` and `2^-2` (div, since the divisor must be representable), both signs,
-//! all 7 modes, checked against MPFR on the shifted frame (`shifted::ref_binop`).
+//! Neighbours, for m in {1, 2, 3, 4, 8}: the mul rows give `m * min_positive(storage of p)` (operands
+//! `m * min_positive(storage) * 2^-2` and `2^2`); the div rows give `m/4` of it, i.e. a quarter, a half and three
+//! quarters of the storage-width minimum positive, the minimum itself and twice it (operands
+//! `m * min_positive(storage) * 2^-4` and `2^-2`, since the divisor must be representable). Both signs, all 7 modes,
+//! checked against MPFR on the shifted frame (`shifted::ref_binop`).
 
 use crate::mpfr::common::BinOp;
 use crate::mpfr::retry_budget::use_full_exponent_range;
@@ -45,7 +46,7 @@ fn none_underflow_at_multiword_p_pins_against_mpfr() -> Result<(), Box<dyn std::
     let mut checked = 0usize;
     for p in [1usize, 32, 63, 64, 65, 66, 127, 128, 129, 192] {
         let w = p.div_ceil(64) * 64;
-        // min_positive(w) = 2^(EXPONENT_MIN - w); quarter of it: m = 1 with 2^-2.
+        // min_positive(w) = 2^(EXPONENT_MIN - w); mul gives m * min_positive(w), div gives m/4 of it.
         let minpos_exp = EXPONENT_MIN - w as i64;
         for m in [1u64, 2, 3, 4, 8] {
             for neg in [false, true] {

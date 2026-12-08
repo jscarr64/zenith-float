@@ -1836,3 +1836,8 @@ fn constant_results_at_the_former_32bit_limit() -> Result<(), String> {
     }
     Ok(())
 }
+
+// ---- Kelvin functions at large |nu| below the x >= 2^61 band (EDGE-kelvin-large-nu.md) -------------------------
+
+#[path = "kelvin/large_nu_rows.rs"]
+mod kelvin_large_nu_rows;

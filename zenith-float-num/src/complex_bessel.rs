@@ -126,6 +126,57 @@ fn i_series_guard_bits(z: &ExactComplex, nu: &ExactComplex) -> usize {
     }
 }
 
+/// Pad on the \(I_\nu\) series prefix \((z/2)^\nu/\Gamma(\nu+1)\) over the working precision.
+const I_PREFIX_PAD: usize = 64;
+
+/// Precision for the \(I_\nu\) series prefix: `work_p` plus [`I_PREFIX_PAD`] plus the bit length
+/// of \(|\nu|\)'s exponent. The prefix is a single factor of the sum, so it takes no cancellation
+/// guard; computing \(\Gamma(\nu+1)\) at the guarded width cost 757,120 bits and gigabytes at
+/// \(\nu=x=2^{20}\).
+fn i_series_prefix_bits(nu: &ExactComplex, work_p: usize) -> usize {
+    let enu = term_mag_exp(nu).unwrap_or(0).max(0) as u64;
+    work_p
+        .saturating_add(I_PREFIX_PAD)
+        .saturating_add((u64::BITS - enu.leading_zeros()) as usize)
+}
+
+/// Largest \(\log_2\) of the term count the \(I_\nu\) fallback of \(J_\nu\) may sum.
+const I_SERIES_LOG2_TERMS_CAP: u64 = 24;
+
+/// Largest \(\log_2(\text{terms})+\log_2(\text{cancellation guard bits})\) for that fallback.
+const I_SERIES_LOG2_COST_CAP: u64 = 32;
+
+/// \(\log_2\) bound on the terms of \({}_0F_1(;\nu+1;z^2/4)\) up to its peak. For real
+/// \(\nu\ge0\) the term ratio is \(\lvert z\rvert^2/(4k(k+\nu))\), so the peak is at
+/// \(k\le\min(\lvert z\rvert/2,\lvert z\rvert^2/(4\nu))\); otherwise the series also has to
+/// run past \(k\approx\lvert\nu\rvert\).
+fn i_series_log2_terms(z: &ExactComplex, nu: &ExactComplex) -> u64 {
+    // |z| rounded up: a working-precision `z` just below a power of two (the rotated Kelvin
+    // argument at x = 2^18) must not lower the bound by a whole binade.
+    let az = z.abs(64, RoundingMode::Up);
+    let Some(ez) = az.exponent().filter(|_| !az.is_zero()) else {
+        return 0;
+    };
+    let enu = term_mag_exp(nu).unwrap_or(0).max(0);
+    let k = if nu.im().is_zero() && !nu.re().is_negative() {
+        (ez - 1).min(2 * ez - 2 - (enu - 1).max(0))
+    } else {
+        (ez - 1).max(enu) + 1
+    };
+    k.max(0) as u64
+}
+
+/// The \(I_\nu\) fallback of \(J_\nu\) (where the Hankel expansion diverges) would sum more than
+/// \(2^{24}\) terms, or terms times cancellation guard past \(2^{30}\): \(\nu\ge2^{32}\) at
+/// \(x<2^{61}\) walked up to `u32::MAX` terms, \(\nu=x=2^{20}\) needed a 443,000-bit guard.
+/// Refused as `PrecisionRetryExhausted`, like the other unbounded large-order cases.
+fn i_series_over_cost_cap(w: &ExactComplex, nu: &ExactComplex) -> bool {
+    let k = i_series_log2_terms(w, nu);
+    let guard = i_series_guard_bits(w, nu) as u64;
+    let g = u64::from(u64::BITS - guard.leading_zeros());
+    k > I_SERIES_LOG2_TERMS_CAP || k + g > I_SERIES_LOG2_COST_CAP
+}
+
 /// Enough terms to pass the peak near \(k\approx\lvert z\rvert/2\) and the Gaussian tail.
 /// The cap must not track the guard: a `1.5·|z|` guard made this accidentally large, and a
 /// small guard must still be allowed to run \(O(|z|)\) terms.
@@ -922,6 +973,9 @@ impl ExactComplex {
         let upper = from_above(self);
         let rot = if upper { neg_c(ExactComplex::i(work_p)) } else { ExactComplex::i(work_p) };
         let w = rot.mul(self, work_p, RoundingMode::None);
+        if i_series_over_cost_cap(&w, nu) {
+            return nan_pair(Error::PrecisionRetryExhausted);
+        }
         let iv = w.bessel_i_series(nu, work_p, dest_p, cc);
         if iv.is_nan() {
             return iv;
@@ -1004,11 +1058,13 @@ impl ExactComplex {
     /// \((|z|-\mathrm{Re}\,z)/\ln 2\) is only a lower bound — the sum is repeated with the
     /// measured peak-versus-result gap.
     fn bessel_i_series(&self, nu: &Self, work_p: usize, dest_p: usize, cc: &mut Consts) -> Self {
+        let _ = dest_p;
         let positive = i_terms_all_positive(self, nu);
         let mut guard = i_series_guard_bits(self, nu);
+        let prefix_p = i_series_prefix_bits(nu, work_p);
         if positive {
             return self
-                .sum_bessel_i_series(nu, work_p.saturating_add(guard), dest_p, cc)
+                .sum_bessel_i_series(nu, work_p.saturating_add(guard), prefix_p, cc)
                 .0;
         }
         let guard_limit = guard
@@ -1017,7 +1073,7 @@ impl ExactComplex {
             .saturating_add(64);
         loop {
             let (sum, peak_exp, sum_exp) =
-                self.sum_bessel_i_series(nu, work_p.saturating_add(guard), dest_p, cc);
+                self.sum_bessel_i_series(nu, work_p.saturating_add(guard), prefix_p, cc);
             if sum.is_nan() || guard >= guard_limit {
                 return sum;
             }
@@ -1038,22 +1094,23 @@ impl ExactComplex {
         }
     }
 
-    /// One pass of the \({}_0F_1\) series at working precision `wp`.
+    /// One pass of the \({}_0F_1\) series at working precision `wp`, the prefix
+    /// \((z/2)^\nu/\Gamma(\nu+1)\) at `prefix_p` (see [`i_series_prefix_bits`]).
     /// Returns the sum, the binary exponent of the largest term, and the exponent of the sum.
     fn sum_bessel_i_series(
         &self,
         nu: &Self,
         wp: usize,
-        dest_p: usize,
+        prefix_p: usize,
         cc: &mut Consts,
     ) -> (Self, Option<Exponent>, Option<Exponent>) {
         // I_ν(z) = (z/2)^ν / Γ(ν+1) · ₀F₁(;ν+1;z²/4), 0F1 via Arb pfq_sum_bs.
-        let _ = dest_p;
+        // Only the 0F1 terms cancel; the prefix is one factor and needs no cancellation guard.
         let half = self.mul(&half_c(wp), wp, RoundingMode::None);
-        let pow = half.pow(nu, wp, RoundingMode::None, cc);
+        let pow = half.pow(nu, prefix_p, RoundingMode::None, cc);
         let a = ExactComplex::one(wp).add(nu, wp, RoundingMode::None);
-        let g = a.gamma(wp, RoundingMode::None, cc);
-        let prefix = pow.div(&g, wp, RoundingMode::None);
+        let g = a.gamma(prefix_p, RoundingMode::None, cc);
+        let prefix = pow.div(&g, prefix_p, RoundingMode::None);
         let w = half.mul(&half, wp, RoundingMode::None);
         let f = hypgeom_pfq::hypgeom_0f1(&a, &w, wp);
         let sum = prefix.mul(&f, wp, RoundingMode::None);
@@ -1810,6 +1867,67 @@ mod tests {
     use crate::complex_special::two_c;
     use crate::test_must::Must;
     use crate::Sign;
+
+    /// `m * 2^k`, exact.
+    fn pow2(m: u64, k: i64) -> ExactNum {
+        ExactNum::from_word(m, 64).ldexp(k, 64, RoundingMode::None)
+    }
+
+    fn real(v: ExactNum) -> ExactComplex {
+        ExactComplex::new(v, ExactNum::new(64))
+    }
+
+    fn negated(mut v: ExactNum) -> ExactNum {
+        v.set_sign(Sign::Neg);
+        v
+    }
+
+    /// The prefix width is `work_p + 64 +` the bit length of `|nu|`'s binary exponent.
+    #[test]
+    fn i_series_prefix_bits_adds_pad_and_order_bits() {
+        assert_eq!(i_series_prefix_bits(&real(ExactNum::new(64)), 100), 164);
+        assert_eq!(i_series_prefix_bits(&real(pow2(3, 0)), 100), 166);
+        assert_eq!(i_series_prefix_bits(&real(pow2(1, 20)), 128), 197);
+    }
+
+    /// The term-count bound: `min(|z|/2, |z|^2/(4 nu))` in binades for real `nu >= 0`, otherwise past
+    /// `k ~ |nu|`; `|z|` rounded up, so a working-precision value just below `2^18` counts as `2^18`.
+    #[test]
+    fn i_series_log2_terms_bounds() {
+        let z18 = real(pow2(1, 18));
+        assert_eq!(i_series_log2_terms(&z18, &real(pow2(1, 20))), 16);
+        assert_eq!(i_series_log2_terms(&z18, &real(pow2(1, 0))), 18);
+        assert_eq!(i_series_log2_terms(&z18, &real(ExactNum::new(64))), 18);
+        assert_eq!(i_series_log2_terms(&z18, &real(negated(pow2(1, 20)))), 22);
+        assert_eq!(i_series_log2_terms(&z18, &real(negated(pow2(1, 10)))), 19);
+        let nu_i = ExactComplex::new(ExactNum::new(64), pow2(1, 0));
+        assert_eq!(i_series_log2_terms(&z18, &nu_i), 19);
+        let nu_c = ExactComplex::new(pow2(1, 30), pow2(1, 0));
+        assert_eq!(i_series_log2_terms(&z18, &nu_c), 32);
+        // 2^18 - 2^-80 at 192 bits: |z| rounds up to 2^18.
+        let below = pow2(1, 18).sub(&pow2(1, -80), 192, RoundingMode::None);
+        assert_eq!(i_series_log2_terms(&real(below), &real(pow2(1, 20))), 16);
+        assert_eq!(
+            i_series_log2_terms(&real(pow2(1, -4)), &real(pow2(1, 0))),
+            0
+        );
+        let zero = real(ExactNum::new(64));
+        assert_eq!(i_series_log2_terms(&zero, &real(negated(pow2(3, 0)))), 0);
+    }
+
+    /// Refused past `2^24` terms, or past `2^32` for terms times the bit length of the cancellation guard.
+    #[test]
+    fn i_series_cost_cap_boundaries() {
+        let nu0 = real(ExactNum::new(64));
+        // Real z > 0, nu = 0: all terms positive, guard 32 (6 bits); only the term cap applies.
+        assert!(!i_series_over_cost_cap(&real(pow2(1, 24)), &nu0));
+        assert!(i_series_over_cost_cap(&real(pow2(1, 25)), &nu0));
+        // z = 2^17 (1 + i): 17-bit cancellation guard; nu = 2^19 gives 15 binades of terms (32), 2^18 gives 16.
+        let z = ExactComplex::new(pow2(1, 17), pow2(1, 17));
+        assert_eq!(i_series_guard_bits(&z, &real(pow2(1, 19))), 94581);
+        assert!(!i_series_over_cost_cap(&z, &real(pow2(1, 19))));
+        assert!(i_series_over_cost_cap(&z, &real(pow2(1, 18))));
+    }
 
     fn near(a: &ExactNum, b: &ExactNum, p: usize) -> bool {
         let d = ExactNum::sub_ref(a, b, p, RoundingMode::None).abs();
