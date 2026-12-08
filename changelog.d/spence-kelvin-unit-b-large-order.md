@@ -17,3 +17,5 @@
   non-Debye steepest-descent quadrature (`gen_kelvin_held_oracle.py`, driver `gen_kelvin_held_rows.sh`); the 6 past
   the exponent range require the signed ToEven Inf/Zero with the quadrature's sign. The pending-ruling test path is
   removed. The oracle's `spec` now reads its argument exactly (it rounded `2^61 - 1` to 53 bits).
+- num (Kelvin): removed an unreachable band test in `kelvin_past_exp_range` (ber/bei, `x < 2^62`, `|nu| < 2^29` after
+  `nu^2/x > 16`, impossible once `x > 0.98 2^62`); the arm refuses as before. No row changes.

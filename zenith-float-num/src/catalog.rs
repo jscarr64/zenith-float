@@ -1583,16 +1583,10 @@ fn kelvin_past_exp_range(
         if let Some(v) = kelvin_debye::kelvin_debye(x, nu, which, p, rm, cc) {
             return Some(v);
         }
-        // ν²/x > 16: no sign from here. In the 2^61..2^62 band with |ν| < 2^29 the full expansion
-        // ([`kelvin_ber_bei_large_x`]) decides ber/bei; elsewhere the answer is the refusal, not a guessed sign.
-        let band = matches!(which, KelvinWhich::Ber | KelvinWhich::Bei)
-            && x.exponent() == Some(62)
-            && !nu.exponent().is_some_and(|e| e > 29);
-        return if band {
-            None
-        } else {
-            Some(ExactNum::nan(Some(Error::PrecisionRetryExhausted)))
-        };
+        // ν²/x > 16 and the Debye bound does not certify `p`: the refusal, not a guessed sign. (A band test for
+        // ber/bei at `x < 2^62` with `|ν| < 2^29` used to sit here; it was unreachable: `past` needs
+        // `x > 0.98·2^62`, so `ν²/x > 16` forces `|ν| > 2^32.9`.)
+        return Some(ExactNum::nan(Some(Error::PrecisionRetryExhausted)));
     };
     match sign {
         Some(neg) => Some(match which {
