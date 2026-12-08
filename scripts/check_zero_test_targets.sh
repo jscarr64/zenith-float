@@ -56,7 +56,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
-EXPECTED_TARGETS=79
+EXPECTED_TARGETS=80
 EXPECTED_MPFR_TARGETS=62
 
 tmpdir=$(mktemp -d)

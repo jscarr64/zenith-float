@@ -55,7 +55,7 @@ fn exact_log(x: &Rational, b: &Rational, approx: &Float) -> Option<Rational> {
     for j in 0..=J_MAX {
         let den = 1u32 << j;
         let scaled = Float::with_val(approx.prec(), approx * den);
-        let a = scaled.clone().round().to_integer()?;
+        let a = Float::with_val(approx.prec(), scaled.round_ref()).to_integer()?;
         // an exact r makes `scaled` an integer to within the 2048-bit error; skip the exact powers otherwise
         let off = Float::with_val(approx.prec(), &scaled - &a).abs();
         if off > Float::with_val(64, Float::i_exp(1, -1500)) {

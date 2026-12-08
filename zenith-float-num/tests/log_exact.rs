@@ -48,11 +48,12 @@ struct Case {
     name: String,
     x: ExactNum,
     base: ExactNum,
-    r: ExactNum,
+    /// The exact logarithm `n / 2^j` as `(n, j)`, built fresh wherever it is needed.
+    r: (i64, Exponent),
     pow2: bool,
 }
 
-fn case(name: String, x: ExactNum, base: ExactNum, r: ExactNum, pow2: bool) -> Case {
+fn case(name: String, x: ExactNum, base: ExactNum, r: (i64, Exponent), pow2: bool) -> Case {
     Case {
         name,
         x,
@@ -89,28 +90,28 @@ fn cases() -> Vec<Case> {
             format!("log(2^{k}, 2)"),
             pow2(k),
             pow2(1),
-            dyadic(k, 0),
+            (k, 0),
             true,
         ));
         v.push(case(
             format!("log(2^{k}, 1/2)"),
             pow2(k),
             pow2(-1),
-            dyadic(-k, 0),
+            (-k, 0),
             true,
         ));
         v.push(case(
             format!("log(2^{k}, 4)"),
             pow2(k),
             pow2(2),
-            dyadic(k, 1),
+            (k, 1),
             true,
         ));
         v.push(case(
             format!("log(2^{k}, 2^64)"),
             pow2(k),
             pow2(64),
-            dyadic(k, 6),
+            (k, 6),
             true,
         ));
     }
@@ -120,7 +121,7 @@ fn cases() -> Vec<Case> {
             format!("log(1, {b})"),
             pow2(0),
             ExactNum::from_i64(b, 64),
-            dyadic(0, 0),
+            (0, 0),
             b == 2,
         ));
     }
@@ -129,14 +130,14 @@ fn cases() -> Vec<Case> {
         "log(2, 2^(2^40))".into(),
         pow2(1),
         pow2(1 << 40),
-        dyadic(1, 40),
+        (1, 40),
         true,
     ));
     v.push(case(
         "log(8, 2^(2^40))".into(),
         pow2(3),
         pow2(1 << 40),
-        dyadic(3, 40),
+        (3, 40),
         true,
     ));
     // base 3 and 10, positive k; x = base gives 1.
@@ -145,7 +146,7 @@ fn cases() -> Vec<Case> {
             format!("log(3^{k}, 3)"),
             powu(3, k),
             ExactNum::from_i64(3, 64),
-            dyadic(k as i64, 0),
+            (k as i64, 0),
             false,
         ));
     }
@@ -154,7 +155,7 @@ fn cases() -> Vec<Case> {
             format!("log(10^{k}, 10)"),
             powu(10, k),
             ExactNum::from_i64(10, 64),
-            dyadic(k as i64, 0),
+            (k as i64, 0),
             false,
         ));
     }
@@ -164,72 +165,73 @@ fn cases() -> Vec<Case> {
         "log(3, 9)".into(),
         powu(3, 1),
         powu(3, 2),
-        dyadic(1, 1),
+        (1, 1),
         false,
     ));
     v.push(case(
         "log(3^5, 9)".into(),
         powu(3, 5),
         powu(3, 2),
-        dyadic(5, 1),
+        (5, 1),
         false,
     ));
     v.push(case(
         "log(10, 100)".into(),
         powu(10, 1),
         powu(10, 2),
-        dyadic(1, 1),
+        (1, 1),
         false,
     ));
     v.push(case(
         "log(2.5, 6.25)".into(),
         dyadic(5, 1),
         dyadic(25, 2),
-        dyadic(1, 1),
+        (1, 1),
         false,
     ));
     v.push(case(
         "log(15.625, 6.25)".into(),
         dyadic(125, 3),
         dyadic(25, 2),
-        dyadic(3, 1),
+        (3, 1),
         false,
     ));
     v.push(case(
         "log(3, 3^64)".into(),
         powu(3, 1),
         powu(3, 64),
-        dyadic(1, 6),
+        (1, 6),
         false,
     ));
     v.push(case(
         "log(3, 3^128)".into(),
         powu(3, 1),
         powu(3, 128),
-        dyadic(1, 7),
+        (1, 7),
         false,
     ));
     v.push(case(
         "log(3^30, 3^120)".into(),
         powu(3, 30),
         powu(3, 120),
-        dyadic(1, 2),
+        (1, 2),
         false,
     ));
     v
 }
 
 /// The exact `r` rounded once at `p` in `rm`, and whether that rounding changed it.
-fn expected(r: &ExactNum, p: usize, rm: RoundingMode) -> (ExactNum, bool) {
+fn expected((n, j): (i64, Exponent), p: usize, rm: RoundingMode) -> (ExactNum, bool) {
+    let exact = dyadic(n, j);
     if rm == RoundingMode::None {
-        return (r.clone(), false);
+        return (exact, false);
     }
-    let want = r.clone().add(&ExactNum::from_i64(0, 64), p, rm);
-    let rounded = want.compare(r) != Some(0);
+    let want = ExactNum::from_i64(n, 128).ldexp(-j, p, rm);
+    let rounded = want.compare(&exact) != Some(0);
     (want, rounded)
 }
 
-fn check(got: &ExactNum, r: &ExactNum, p: usize, rm: RoundingMode, info: &str) {
+fn check(got: &ExactNum, r: (i64, Exponent), p: usize, rm: RoundingMode, info: &str) {
     let (want, rounded) = expected(r, p, rm);
     assert_eq!(
         got.compare(&want),
@@ -253,7 +255,7 @@ fn log_exact_results_are_exact_and_unflagged_in_every_mode() -> Res {
             }
             for rm in MODES {
                 let got = c.x.log(&c.base, p, rm, &mut cc);
-                check(&got, &c.r, p, rm, &format!("{} p={p} {rm:?}", c.name));
+                check(&got, c.r, p, rm, &format!("{} p={p} {rm:?}", c.name));
             }
         }
     }
@@ -294,7 +296,7 @@ fn log2_log10_ln_exact_results_are_unflagged() -> Res {
                 let got = pow2(k).log2(p, rm, &mut cc);
                 check(
                     &got,
-                    &dyadic(k, 0),
+                    (k, 0),
                     p,
                     rm,
                     &format!("log2(2^{k}) p={p} {rm:?}"),
@@ -305,7 +307,7 @@ fn log2_log10_ln_exact_results_are_unflagged() -> Res {
                     let got = powu(10, k).log10(p, rm, &mut cc);
                     check(
                         &got,
-                        &dyadic(k as i64, 0),
+                        (k as i64, 0),
                         p,
                         rm,
                         &format!("log10(10^{k}) p={p} {rm:?}"),
@@ -313,7 +315,7 @@ fn log2_log10_ln_exact_results_are_unflagged() -> Res {
                 }
             }
             let got = pow2(0).ln(p, rm, &mut cc);
-            check(&got, &dyadic(0, 0), p, rm, &format!("ln(1) p={p} {rm:?}"));
+            check(&got, (0, 0), p, rm, &format!("ln(1) p={p} {rm:?}"));
         }
     }
     Ok(())
@@ -333,8 +335,8 @@ fn log_exact_result_flags_with_flagged_operands() -> Res {
                 b.set_inexact(b_flag);
                 let got = x.log(&b, p, rm, &mut cc);
                 let info = format!("log(8, 2) p={p} {rm:?} flags x={x_flag} base={b_flag}");
-                let (_, rounded) = expected(&dyadic(3, 0), p, rm);
-                check(&got, &dyadic(3, 0), p, rm, &info);
+                let (_, rounded) = expected((3, 0), p, rm);
+                check(&got, (3, 0), p, rm, &info);
                 assert_eq!(
                     got.inexact_accumulated(),
                     rounded || x_flag || b_flag,
@@ -365,7 +367,7 @@ fn log_exact_subnormal_operands() -> Res {
             let got = x1.log(&pow2(1), p, rm, &mut cc);
             check(
                 &got,
-                &dyadic(k, 0),
+                (k, 0),
                 p,
                 rm,
                 &format!("log(2^{k}, 2) p={p} {rm:?}"),
@@ -373,7 +375,7 @@ fn log_exact_subnormal_operands() -> Res {
             let got = x2.log(&b2, p, rm, &mut cc);
             check(
                 &got,
-                &dyadic(2, 0),
+                (2, 0),
                 p,
                 rm,
                 &format!("log(9 * 2^{}, 3 * 2^{m}) p={p} {rm:?}", 2 * m),

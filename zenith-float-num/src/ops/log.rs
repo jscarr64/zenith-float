@@ -491,8 +491,7 @@ impl ExactNumNumber {
             // p-bit value (e.g. exactly 2 for log(100, 10)); the raw working value is only close to it, so its
             // power never compares equal. An exact result fits `p` (at least a word): it is `a / 2^j` with `a`
             // and `j` far below a word (see `log_is_exact_dyadic`).
-            let mut cand = ret.clone()?;
-            cand.set_precision(p, RoundingMode::ToEven)?;
+            let mut cand = ret.rounded_to(p, RoundingMode::ToEven)?;
             if log_is_exact_dyadic(self, n, &cand)? {
                 // `cand` is the exact result, already at `p` (the test is `base^cand == x`): nothing rounds, so the
                 // per-operation flag is clear whatever the mode, and the approximate quotient it came from does not
@@ -531,9 +530,9 @@ fn odd_part(v: &ExactNumNumber) -> Result<(ExactNumNumber, usize, i128), Error> 
     // v = M * 2^(e - len) for the mantissa integer M (leading zeros included for a subnormal), M = odd * 2^tz
     let bits = len - v.normalizing_shift() - tz;
     let shift = i128::from(v.exponent()) - len as i128 + tz as i128;
-    let mut odd = v.clone()?;
-    odd.normalize2();
-    odd.set_exponent(bits as Exponent);
+    // odd = v * 2^-shift, exact at v's mantissa length (odd has `bits <= len` bits).
+    let n = Exponent::try_from(-shift).map_err(|_| Error::InvalidArgument)?;
+    let odd = v.ldexp_ref(n, len, RoundingMode::None)?;
     Ok((odd, bits, shift))
 }
 
