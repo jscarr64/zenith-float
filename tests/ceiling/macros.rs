@@ -1,7 +1,8 @@
 //! `expr!` / `cexpr!` at the library precision ceiling (Jeff's ruling 2026-12-07 23:56 CT). The context precision is the
-//! caller's: outside `MIN_PRECISION..=MAX_PRECISION` it is `InvalidArgument`, and `MAX_PRECISION` itself computes. The working
-//! precision the macro derives from it (`p` plus a word plus the error budget) is internal guard width, bounded by
-//! `MAX_INTERNAL_WORKING_WIDTH`, not by the ceiling.
+//! caller's: outside `MIN_PRECISION..=MAX_PRECISION` it is `InvalidArgument`. The expansion runs in the caller's crate and
+//! calls the public operations at the working width `p + 64 + budget`, so that width must be at most `MAX_PRECISION`; above it
+//! the macro refuses with `PrecisionRetryExhausted` and computes nothing (fewer guard bits would break correct rounding).
+//! The effective macro limit is therefore `MAX_PRECISION - 64 - budget`.
 
 use super::*;
 use zenith_float_num::{Error, MAX_PRECISION};
@@ -16,15 +17,32 @@ fn complex_at(p: usize) -> Result<ExactComplex, Error> {
     Ok(cexpr!(2 + 3, &mut ctx))
 }
 
+/// The highest context precision whose working width `p + 64 + budget` is at most `MAX_PRECISION` (the widest the public
+/// operations the expansion calls accept): found by walking down from `MAX_PRECISION - 64`, as the budget of `2 + 3` is small.
+fn highest_fitting(at: impl Fn(usize) -> Result<Option<Error>, Error>) -> Result<usize, Error> {
+    for d in 0..=WORD_BIT_SIZE * 4 {
+        let p = MAX_PRECISION - WORD_BIT_SIZE - d;
+        if at(p)?.is_none() {
+            return Ok(p);
+        }
+    }
+    Err(Error::PrecisionRetryExhausted)
+}
+
 #[test]
-fn a_context_precision_of_exactly_the_ceiling_computes() -> Result<(), Error> {
-    for p in [MAX_PRECISION - WORD_BIT_SIZE, MAX_PRECISION - 1, MAX_PRECISION] {
-        let r = real_at(p)?;
-        assert_eq!(r.err(), None, "expr! p={p}");
-        assert_eq!(r.compare(&ExactNum::from(5)), Some(0), "expr! p={p}");
-        let c = complex_at(p)?;
-        assert_eq!(c.re().err(), None, "cexpr! re p={p}");
-        assert_eq!(c.im().err(), None, "cexpr! im p={p}");
+fn the_highest_fitting_precision_computes_and_one_above_it_is_retry_exhausted() -> Result<(), Error> {
+    let p = highest_fitting(|p| Ok(real_at(p)?.err()))?;
+    assert_eq!(real_at(p)?.compare(&ExactNum::from(5)), Some(0), "expr! p={p}");
+    for q in [p + 1, MAX_PRECISION - 1, MAX_PRECISION] {
+        assert_eq!(real_at(q)?.err(), Some(Error::PrecisionRetryExhausted), "expr! p={q}");
+    }
+    let pc = highest_fitting(|p| Ok(complex_at(p)?.re().err()))?;
+    let c = complex_at(pc)?;
+    assert_eq!((c.re().err(), c.im().err()), (None, None), "cexpr! p={pc}");
+    for q in [pc + 1, MAX_PRECISION - 1, MAX_PRECISION] {
+        let c = complex_at(q)?;
+        assert_eq!(c.re().err(), Some(Error::PrecisionRetryExhausted), "cexpr! re p={q}");
+        assert_eq!(c.im().err(), Some(Error::PrecisionRetryExhausted), "cexpr! im p={q}");
     }
     Ok(())
 }

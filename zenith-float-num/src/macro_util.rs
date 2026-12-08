@@ -225,15 +225,14 @@ pub fn compute_added_err(algo: ErrAlgo<'_>) -> usize {
     }
 }
 
-/// The working precision of `expr!` / `cexpr!`: the context precision `p` rounded up by one word plus the summed error
+/// The working precision of `expr!` / `cexpr!`: the context precision `p` plus one word of guard bits plus the summed error
 /// budget `errs` of the expression's leaves.
 ///
-/// The public ceiling limits what the caller asks for, not the library's guard width: `p` outside
-/// `MIN_PRECISION..=MAX_PRECISION` is `InvalidArgument`, so a `p` of exactly `MAX_PRECISION` is accepted. The width the
-/// guard bits and the error budget ask for is internal, bounded by `MAX_INTERNAL_WORKING_WIDTH` (an overflow of the sum
-/// counts as above it): past that it is [`Error::PrecisionRetryExhausted`], not the caller's fault. The expansion hands the
-/// width to the public `ExactNum` operations, which take at most `MAX_PRECISION`, so the width returned is capped there: a
-/// `p` within the guard width of the ceiling works with fewer guard bits than the budget asks for.
+/// `p` is the caller's precision: outside `MIN_PRECISION..=MAX_PRECISION` it is `InvalidArgument`. The expansion runs in the
+/// caller's crate and calls the public operations at this width, which accept at most `MAX_PRECISION`; a narrower width than
+/// the budget asks for would break correct rounding, so a width above `MAX_PRECISION` (or a sum that overflows) is
+/// [`Error::PrecisionRetryExhausted`] and nothing is computed. The effective limit of the macros is therefore
+/// `p <= MAX_PRECISION - WORD_BIT_SIZE - budget`; `p = MAX_PRECISION` itself is `PrecisionRetryExhausted`.
 ///
 /// # Errors
 ///
@@ -242,12 +241,9 @@ pub fn working_precision(p: usize, errs: &[usize]) -> Result<usize, crate::Error
     if !crate::defs::precision_in_range(p) {
         return Err(crate::Error::InvalidArgument);
     }
-    let wanted = p
-        .checked_add(crate::WORD_BIT_SIZE)
+    p.checked_add(crate::WORD_BIT_SIZE)
         .and_then(|w| errs.iter().try_fold(w, |acc, e| acc.checked_add(*e)))
-        .filter(|w| *w <= crate::defs::MAX_INTERNAL_WORKING_WIDTH);
-    wanted
-        .map(|w| w.min(crate::defs::MAX_PRECISION))
+        .filter(|w| *w <= crate::defs::MAX_PRECISION)
         .ok_or(crate::Error::PrecisionRetryExhausted)
 }
 
@@ -922,24 +918,22 @@ mod tests {
     }
 
     #[test]
-    fn working_precision_checks_the_caller_precision_and_the_internal_width() {
+    fn working_precision_checks_the_caller_precision_and_the_width_public_ops_accept() {
         use super::working_precision;
-        use crate::defs::{MAX_INTERNAL_WORKING_WIDTH, MAX_PRECISION};
+        use crate::defs::MAX_PRECISION;
         use crate::Error;
         assert_eq!(working_precision(0, &[]), Err(Error::InvalidArgument));
         assert_eq!(working_precision(MAX_PRECISION + 1, &[]), Err(Error::InvalidArgument));
         assert_eq!(working_precision(usize::MAX, &[]), Err(Error::InvalidArgument));
         assert_eq!(working_precision(1, &[]), Ok(1 + WORD_BIT_SIZE));
         assert_eq!(working_precision(1, &[3, 4]), Ok(1 + WORD_BIT_SIZE + 7));
-        // The ceiling itself is accepted, and the width handed to the public operations is capped at it.
-        assert_eq!(working_precision(MAX_PRECISION, &[]), Ok(MAX_PRECISION));
-        assert_eq!(working_precision(MAX_PRECISION - WORD_BIT_SIZE, &[5]), Ok(MAX_PRECISION));
-        assert_eq!(working_precision(MAX_PRECISION - WORD_BIT_SIZE - 2, &[1, 1]), Ok(MAX_PRECISION));
-        assert_eq!(working_precision(MAX_PRECISION - 2 * WORD_BIT_SIZE, &[1]), Ok(MAX_PRECISION - WORD_BIT_SIZE + 1));
-        // The budget decides the internal bound, exactly at it and one past it, and an overflow is past it.
-        let room = MAX_INTERNAL_WORKING_WIDTH - 1 - WORD_BIT_SIZE;
-        assert_eq!(working_precision(1, &[room]), Ok(MAX_PRECISION));
-        assert_eq!(working_precision(1, &[room + 1]), Err(Error::PrecisionRetryExhausted));
+        // The highest p that fits, exactly at MAX_PRECISION, and one above it.
+        let top = MAX_PRECISION - WORD_BIT_SIZE - 7;
+        assert_eq!(working_precision(top, &[3, 4]), Ok(MAX_PRECISION));
+        assert_eq!(working_precision(top + 1, &[3, 4]), Err(Error::PrecisionRetryExhausted));
+        assert_eq!(working_precision(MAX_PRECISION - WORD_BIT_SIZE, &[]), Ok(MAX_PRECISION));
+        assert_eq!(working_precision(MAX_PRECISION - WORD_BIT_SIZE + 1, &[]), Err(Error::PrecisionRetryExhausted));
+        assert_eq!(working_precision(MAX_PRECISION, &[]), Err(Error::PrecisionRetryExhausted));
         assert_eq!(working_precision(1, &[usize::MAX]), Err(Error::PrecisionRetryExhausted));
         assert_eq!(working_precision(1, &[usize::MAX, 1]), Err(Error::PrecisionRetryExhausted));
     }
