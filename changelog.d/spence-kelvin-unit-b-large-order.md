@@ -62,3 +62,12 @@
   `|| -> &&`) is an equivalent mutant. The line runs only after `if need <= guard { return sum; }`, so `need > guard`, and
   `next = need.min(guard_limit)`. If `guard >= guard_limit`, then `next <= guard_limit <= guard`. If `next <= guard`, then
   `next != need` (as `need > guard`), so `next = guard_limit <= guard`. The two operands are always equal, so `||` and `&&` agree.
+- num (I-series) mutants: `complex_bessel.rs:1218:46` (`sum_bessel_i_series`, `lg + 9 <= wp`, `+ -> -` and `+ -> *`) are
+  equivalent mutants: the check never fails, and neither mutant can fail either. (1) `lg = ceil_log2(n) <= 32`: `n` comes from
+  `choose_n_0f1`, which walks `n < n_max = u32::MAX` (`hypgeom_pfq.rs`), then `n.max(1)`. (2) `wp >= 288`: every chain into
+  `sum_bessel_i_series` starts in `ziv_complex` (`bessel_j/y/i/k`), whose first width is `p_x = round_p(round_p(p) + 64) + 128
+  >= 256` for `p >= 1`; `p = 0` is refused earlier by `nan_if_dest_unallocatable` (`p_assertion(0)` = `InvalidArgument`). Every
+  caller passes that width or more (`bessel_k_integer_series`: `+ 48`, `bessel_k_from_i` / `bessel_j_via_i` /
+  `bessel_k_left_half`: `work_p`), and the rigorous branch sums at `work_p + guard`, `guard >= I_SERIES_PAD = 32` (guards only
+  grow). So `lg + 9 <= 41`, `lg - 9 <= 23` and `9 lg <= 288` all stay `<= wp`. (A NaN here would not be retried in any case:
+  `try_set_precision` on a NaN returns `true`, so `ziv_complex` returns it as is.)
