@@ -5,7 +5,7 @@
 //! Meijer \(G\), Fox \(H\), and Heun live in `heun_fox`.
 
 use crate::common::util::{bump_prec_retry, invert_rm_for_sign};
-use crate::defs::{MAX_PRECISION, WORD_BIT_SIZE};
+use crate::defs::WORD_BIT_SIZE;
 use crate::heun_fox::MeijerParams;
 use crate::Consts;
 use crate::Error;
@@ -1523,9 +1523,9 @@ fn kelvin_asymp_trig_neg(
     cc: &mut Consts,
 ) -> Option<Option<bool>> {
     let xe = x.exponent().unwrap_or(0).max(0) as usize;
-    // Sign of cos(x/√2 + ·) at |x| ~ 2^{EXPONENT_MAX} needs ~2^62 bits of 1/π,
-    // which is not feasible (and `word_p(xe+256)` would exceed MAX_PRECISION).
-    if xe > 200_000 || xe.saturating_add(256) > MAX_PRECISION {
+    // Sign of cos(x/√2 + ·) at |x| ~ 2^{EXPONENT_MAX} needs ~2^62 bits of 1/π, which is not feasible; past
+    // 2^200000 we give up. (This also keeps `word_p(xe + 256)` far below MAX_PRECISION.)
+    if xe > 200_000 {
         return Some(None);
     }
     // xe ≤ 200_000 above, so `wrk` is far below MAX_PRECISION.

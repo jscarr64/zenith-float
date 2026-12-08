@@ -19,3 +19,7 @@
   removed. The oracle's `spec` now reads its argument exactly (it rounded `2^61 - 1` to 53 bits).
 - num (Kelvin): removed an unreachable band test in `kelvin_past_exp_range` (ber/bei, `x < 2^62`, `|nu| < 2^29` after
   `nu^2/x > 16`, impossible once `x > 0.98 2^62`); the arm refuses as before. No row changes.
+- num (Kelvin): `kelvin_asymp_trig_neg` drops the dead `xe + 256 > MAX_PRECISION` clause (only reachable with
+  `xe <= 200000`). New test `kelvin_k_past_sign_reach` pins the 2^200000 reach: ker/kei give `+0` past it in every mode,
+  and at `xe = 200000` the computed sign (`Up`: `+min_positive`, mpmath at 200400 bits). The I-series rigorous peak
+  uses a `ceil_log2` helper, pinned exactly; its soundness is checked against a wider sum.

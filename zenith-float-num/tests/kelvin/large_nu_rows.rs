@@ -439,3 +439,55 @@ fn check_mode_table(
         Err(format!("{} failures:\n{}", bad.len(), bad.join("\n")))
     }
 }
+
+/// Past `x = 2^200000` the sign of the trig factor would need about `x` bits of `π`, so `kelvin_asymp_trig_neg` gives
+/// up (`xe > 200_000`) and ker/kei answer the certain underflow as `+0` (inexact, no invented sign for a directed
+/// `min_positive`) in every mode, at once. At `xe = 200_000` (`x = 2^199999`) the sign is still computed: `ker_0` and
+/// `kei_0` are both positive there (`cos θ = 0.290`, `−sin θ = 0.957`, `θ = x/√2 + π/8`, mpmath 1.3.0 at 200400
+/// bits), so `Up` gives `+min_positive`. A guard at `xe >= 200_000` would give `+0` there; one that only fired at
+/// `xe == 200_000` would compute a signed result at `x = 2^250000`.
+#[test]
+fn kelvin_k_past_sign_reach() -> Result<(), String> {
+    memory_watchdog();
+    let limit = test_time::budget(Duration::from_secs(60))?;
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let res = cc().map(|mut c| {
+            let t0 = Instant::now();
+            let far = ExactNum::from_word(1, 64).ldexp(250_000, 64, RoundingMode::None);
+            let edge = ExactNum::from_word(1, 64).ldexp(199_999, 64, RoundingMode::None);
+            let mut out = Vec::new();
+            for rm in [RoundingMode::ToEven, RoundingMode::Up, RoundingMode::Down] {
+                out.push(ovf_canon(&far.kelvin_ker(64, rm, &mut c)));
+                out.push(ovf_canon(&far.kelvin_kei(64, rm, &mut c)));
+            }
+            let t1 = Instant::now();
+            out.push(ovf_canon(&edge.kelvin_ker(64, RoundingMode::Up, &mut c)));
+            out.push(ovf_canon(&edge.kelvin_kei(64, RoundingMode::Up, &mut c)));
+            eprintln!(
+                "sign reach: past {:?}, at xe = 200000 {:?}",
+                t1 - t0,
+                t1.elapsed()
+            );
+            out
+        });
+        let _ = tx.send(res);
+    });
+    let got = match test_time::wait_row(&rx, limit) {
+        Ok(r) => r?,
+        Err(w) => {
+            return Err(format!(
+                "ker/kei past the sign reach did not return within {limit:?} ({w:?})"
+            ))
+        }
+    };
+    let zero = ("Zero 0".to_owned(), true);
+    let min = ("F 0 1 -4611686018427387967".to_owned(), true);
+    let mut want = vec![zero; 6];
+    want.extend([min.clone(), min]);
+    if got == want {
+        Ok(())
+    } else {
+        Err(format!("got {got:?}, want {want:?}"))
+    }
+}
