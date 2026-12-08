@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Red test (Paul's order 3, 2026-11-10; P6 64-bit only): there is ONE definition of Precision, MIN_PRECISION and MAX_PRECISION,
-# in zenith-float-num/src/defs.rs. MAX_PRECISION is the fixed value 2^60 - 1, with no usize-width cap: it is not derived from
+# in zenith-float-num/src/defs.rs. MAX_PRECISION is the fixed value 2^24 (the library-wide precision ceiling), with no usize-width cap: it is not derived from
 # usize::MAX and uses no `as`. zenith-float-bound/src/precision.rs only re-exports the zf items. The bound mutants for
 # them (117-123) are retired: the bound tool cannot mutate a file outside its crate (git apply skips a ../ path), so no row may
 # name src/precision.rs, those ids, or a ../ path.
@@ -14,7 +14,7 @@ check() {  # DIR -> 0 when single-definition
   blk=$(awk '/^pub const MAX_PRECISION/{p=1} p{print} p&&/;[[:space:]]*$/{exit}' "$d/$DEFS")
   [ -n "$blk" ] || { echo "  no MAX_PRECISION in $DEFS"; r=1; }
   grep -qE 'usize::MAX|[[:space:]]as[[:space:]]' <<< "$blk" && { echo "  MAX_PRECISION derived from usize width: $blk"; r=1; }
-  grep -qE '^pub const MAX_PRECISION: Precision = \(1 << 60\) - 1;$' <<< "$blk" || { echo "  MAX_PRECISION is not the fixed (1 << 60) - 1: $blk"; r=1; }
+  grep -qE '^pub const MAX_PRECISION: Precision = 1 << 24;$' <<< "$blk" || { echo "  MAX_PRECISION is not the fixed 1 << 24: $blk"; r=1; }
   grep -nE '^[[:space:]]*(pub )?(const|type|fn|static)[[:space:]]+(MAX_PRECISION|MIN_PRECISION|Precision|max_precision)\b' "$d/$BP" \
     && { echo "  $BP defines its own precision item"; r=1; }
   grep -qE '^pub use zenith_float_num::\{(Precision, MAX_PRECISION, MIN_PRECISION|MAX_PRECISION, MIN_PRECISION, Precision)\};$' "$d/$BP" \
