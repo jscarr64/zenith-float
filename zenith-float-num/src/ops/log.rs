@@ -494,14 +494,11 @@ impl ExactNumNumber {
             let mut cand = ret.clone()?;
             cand.set_precision(p, RoundingMode::ToEven)?;
             if log_is_exact_dyadic(self, n, &cand)? {
-                // `cand` is the exact result: the approximate quotient it came from does not make it inexact. Its
-                // per-operation flag is only what the final rounding at `p` does; the operands' history goes to
-                // the accumulated flag.
-                cand.set_inexact(false);
-                cand.set_precision(p, rm)?;
-                let rounded = cand.inexact();
-                cand.set_inexact(rounded | self.inexact() | n.inexact());
-                cand.set_op_inexact(rounded);
+                // `cand` is the exact result, already at `p` (the test is `base^cand == x`): nothing rounds, so the
+                // per-operation flag is clear whatever the mode, and the approximate quotient it came from does not
+                // make it inexact. The operands' history goes to the accumulated flag.
+                cand.set_inexact(self.inexact() | n.inexact());
+                cand.set_op_inexact(false);
                 return Ok(cand);
             }
 
