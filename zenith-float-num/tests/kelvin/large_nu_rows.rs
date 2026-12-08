@@ -491,3 +491,67 @@ fn kelvin_k_past_sign_reach() -> Result<(), String> {
         Err(format!("got {got:?}, want {want:?}"))
     }
 }
+
+/// `kelvin_asymp_trig_neg` takes `θ = ξ + (ν/2 ∓ 1/8)π`, with `ν·π/2` written `ν·π·2^-1`. Order 0 and `ν = 2^k`
+/// (`k ≥ 2`), the only orders the other past-range rows use, have `νπ/2 ≡ 0 (mod 2π)`, so a wrong power of two there
+/// (`ν·π·2`) changes nothing. At `ν = 1, 2, 3` it shifts θ by `−π/2`, `−π` and `+π/2` (mod 2π), so the sign of
+/// ber, bei, ker or kei flips wherever the shifted factor has the other sign.
+///
+/// Rows `(fn, ν, j, negative)` at `x = 2^62 + j`, `ToEven`: ber and bei overflow to a signed `Inf`, ker and kei
+/// underflow to a signed `Zero`. Each `j` is the first one where the true and the shifted leading factor (below)
+/// both have `|·| > 0.15` and opposite signs. The leading factors are `cos θ` (ber, ker), `sin θ` (bei) and
+/// `−sin θ` (kei), `θ = ξ + νπ/2 − π/8` (ber, bei) or `+ π/8` (ker, kei), `ξ = x/√2`; the Hankel corrections are
+/// `O(ν²/x) = 2^-60`. mpmath 1.3.0 at 700 bits (true / shifted): ber ν=1 j=2 −0.6558 / +0.7549; bei ν=1 j=0 +0.7655 /
+/// −0.6434; ker ν=1 j=1 −0.7128 / +0.7013; kei ν=1 j=3 +0.5947 / −0.8039; ν=2 ber j=0 −0.7655 / +0.7655, bei j=0
+/// +0.6434 / −0.6434, ker j=0 −0.9963 / +0.9963, kei j=1 +0.7128 / −0.7128; ν=3 ber j=0 −0.6434 / +0.7655, bei j=2
+/// −0.7549 / +0.6558, ker j=3 +0.8039 / −0.5947, kei j=1 +0.7013 / −0.7128. The phase formulas match mpmath's own
+/// `besselj`/`besselk` signs for ν = 1, 2, 3 and x = 100, 200, 400 on all 36 rows with `|factor| > 0.2` (the
+/// `ker + i kei = e^{−νπi/2} K_ν(x e^{πi/4})` of DLMF 10.61.2).
+#[test]
+fn kelvin_past_range_sign_at_small_orders() -> Result<(), String> {
+    memory_watchdog();
+    const ROWS: [(&str, u64, u64, bool); 12] = [
+        ("ber", 1, 2, true),
+        ("bei", 1, 0, false),
+        ("ker", 1, 1, true),
+        ("kei", 1, 3, false),
+        ("ber", 2, 0, true),
+        ("bei", 2, 0, false),
+        ("ker", 2, 0, true),
+        ("kei", 2, 1, false),
+        ("ber", 3, 0, true),
+        ("bei", 3, 2, true),
+        ("ker", 3, 3, false),
+        ("kei", 3, 1, false),
+    ];
+    let limit = test_time::budget(Duration::from_secs(60))?;
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let res = (|| -> Result<Vec<(String, bool)>, String> {
+            let mut out = Vec::new();
+            for (f, nu, j, _) in ROWS {
+                let x = ExactNum::from_word((1u64 << 62) + j, 64);
+                let v = ovf_eval(f, &ExactNum::from_word(nu, 64), &x, RoundingMode::ToEven)?;
+                out.push(ovf_canon(&v));
+            }
+            Ok(out)
+        })();
+        let _ = tx.send(res);
+    });
+    let got = match test_time::wait_row(&rx, limit) {
+        Ok(r) => r?,
+        Err(w) => return Err(format!("past-range rows at nu = 1, 2, 3 did not return within {limit:?} ({w:?})")),
+    };
+    let want: Vec<(String, bool)> = ROWS
+        .iter()
+        .map(|&(f, _, _, neg)| {
+            let kind = if f == "ber" || f == "bei" { "Inf" } else { "Zero" };
+            (format!("{kind} {}", u8::from(neg)), true)
+        })
+        .collect();
+    if got == want {
+        Ok(())
+    } else {
+        Err(format!("got {got:?}, want {want:?}"))
+    }
+}

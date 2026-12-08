@@ -23,3 +23,9 @@
   `xe <= 200000`). New test `kelvin_k_past_sign_reach` pins the 2^200000 reach: ker/kei give `+0` past it in every mode,
   and at `xe = 200000` the computed sign (`Up`: `+min_positive`, mpmath at 200400 bits). The I-series rigorous peak
   uses a `ceil_log2` helper, pinned exactly; its soundness is checked against a wider sum.
+- num (Kelvin) tests: `kelvin_past_range_sign_at_small_orders` pins the sign of ber/bei/ker/kei past the exponent range at
+  `ν = 1, 2, 3` (x = 2^62 + j, 12 rows). Order 0 and `ν = 2^k` (k >= 2) have `νπ/2 ≡ 0 (mod 2π)`, so the old rows did not
+  see `ν·π/2` written as `ν·π·2` in `kelvin_asymp_trig_neg` (cargo-mutants `catalog.rs:1542:66`, `delete -`; red: all 12 rows
+  flip under the mutant). The `c.is_nan() || s.is_nan()` guard in the same function (`||` -> `&&`, 1552:19) is an equivalent
+  mutant: with one NaN the Hankel sum `t` is NaN (every output form uses both `c` and `s`), `compare` gives `None`, and the
+  function returns `Some(None)` either way.
