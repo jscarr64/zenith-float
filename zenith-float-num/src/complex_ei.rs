@@ -473,8 +473,8 @@ impl ExactComplex {
         let half_sum = e_plus
             .add_body(&e_minus, work_p, RoundingMode::None)
             .div_body(&two_c(work_p), work_p, RoundingMode::None);
-        let arg_z = self.ln_body(work_p, RoundingMode::None, cc).im().clone();
-        let arg_p = iz.ln_body(work_p, RoundingMode::None, cc).im().clone();
+        let (_, arg_z) = self.ln_body(work_p, RoundingMode::None, cc).into_parts();
+        let (_, arg_p) = iz.ln_body(work_p, RoundingMode::None, cc).into_parts();
         let (_, arg_m) = neg_c(iz)
             .ln_body(work_p, RoundingMode::None, cc)
             .into_parts();

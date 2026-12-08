@@ -482,7 +482,8 @@ fn real_part_only(v: ExactComplex, p: usize) -> ExactComplex {
     if v.is_nan() {
         return v;
     }
-    ExactComplex::new(v.re().clone(), ExactNum::new_body(p))
+    let (re, _) = v.into_parts();
+    ExactComplex::new(re, ExactNum::new_body(p))
 }
 
 /// \(e^{\nu\pi i}\) when `upper`, else \(e^{-\nu\pi i}\).
@@ -1839,11 +1840,14 @@ impl ExactComplex {
             );
             kf = kf.mul_body(&ExactNum::from_u32_body(k as u32, p), p, RoundingMode::None);
             pz = pz.mul_body(&eight_z, p, RoundingMode::None);
+            // `kf` moves into the complex factor and back out (exact: `from_real_body` stores it unchanged).
+            let kf_c = ExactComplex::from_real_body(kf, p);
             let term = prod.div_body(
-                &ExactComplex::from_real_body(kf.clone(), p).mul_body(&pz, p, RoundingMode::None),
+                &kf_c.mul_body(&pz, p, RoundingMode::None),
                 p,
                 RoundingMode::None,
             );
+            (kf, _) = kf_c.into_parts();
             // `sum + (-term)` is `sum - term`: the sign is applied by choosing sub or add.
             if k.is_multiple_of(2) {
                 psum = if (k / 2) % 2 == 1 {

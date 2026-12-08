@@ -773,8 +773,14 @@ fn wynn_table(seq: &[ExactNum], p: usize) -> Option<WynnValue> {
                 broke = true;
                 break;
             }
-            let base = if k == 0 { ExactNum::new_body(p) } else { cols[k - 1][i + 1].clone() };
-            let val = base.add_body(&inv, p, rm);
+            let zero;
+            let base = if k == 0 {
+                zero = ExactNum::new_body(p);
+                &zero
+            } else {
+                &cols[k - 1][i + 1]
+            };
+            let val = ExactNum::add_ref_body(base, &inv, p, rm);
             if !finite(&val) {
                 broke = true;
                 break;
