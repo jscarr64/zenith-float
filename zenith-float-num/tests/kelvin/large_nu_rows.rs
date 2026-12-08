@@ -482,9 +482,9 @@ fn kelvin_k_past_sign_reach() -> Result<(), String> {
         }
     };
     let zero = ("Zero 0".to_owned(), true);
-    let min = ("F 0 1 -4611686018427387967".to_owned(), true);
+    let min = || ("F 0 1 -4611686018427387967".to_owned(), true);
     let mut want = vec![zero; 6];
-    want.extend([min.clone(), min]);
+    want.extend([min(), min()]);
     if got == want {
         Ok(())
     } else {
