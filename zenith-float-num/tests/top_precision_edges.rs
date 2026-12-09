@@ -218,11 +218,15 @@ fn sqr_div_exact_and_siblings_at_the_top_are_never_invalid() -> Result<(), Strin
                 &n(-4).reciprocal(p, rm),
                 &n(-1).div(&n(4), WORD_BIT_SIZE, RoundingMode::ToEven),
             )?;
-            valid(
-                &format!("log_2(8) {at}"),
-                &n(8).log(&n(2), p, rm, &mut cc),
-                &n(3),
-            )?;
+            let lg = n(8).log(&n(2), p, rm, &mut cc);
+            // P4a: at MAX an exact log result is not flagged. Checked before the value so a wrong value does not hide
+            // the flag. Red until the `spence/zf-log-exact` fix (PR #61) merges, like the value check.
+            if p == MAX_PRECISION && !lg.is_nan() && lg.inexact() {
+                return Err(format!(
+                    "log_2(8) {at}: the exact result 3 is flagged inexact"
+                ));
+            }
+            valid(&format!("log_2(8) {at}"), &lg, &n(3))?;
         }
         for (a, b) in SIGNED {
             let what = format!("div_exact({a}, {b}) p=MAX-{d}");
