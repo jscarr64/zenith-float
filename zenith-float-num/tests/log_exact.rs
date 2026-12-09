@@ -4,8 +4,15 @@
 //! are pinned the same way on their exact inputs (powers of two, powers of ten, one).
 //!
 //! The expected value is the exact `r` rounded once at `p` by `add(0)` (a per-operation flag); `None` keeps `r`.
+//!
+//! The exactness test's cost is linear in the operands' size (PR #61 review B1): `log(3^(2^k + 1), 3^(2^k))` for
+//! k = 14 and 16 runs in a child process under a wall-clock budget and a resident-memory cap
+//! (`log_exact_large_odd_base_is_bounded`).
 
+use std::sync::Once;
+use std::time::{Duration, Instant};
 use zenith_float_num::{Consts, ExactNum, Exponent, RoundingMode, EXPONENT_MAX, EXPONENT_MIN};
+use zenith_float_testkit::test_time;
 
 type Res = Result<(), Box<dyn std::error::Error>>;
 
@@ -35,7 +42,17 @@ fn pow2(k: Exponent) -> ExactNum {
 
 /// m^k, exact (`m^k` fits `WIDE` bits for every case here).
 fn powu(m: i64, k: usize) -> ExactNum {
-    ExactNum::from_i64(m, WIDE).powi(k, WIDE, RoundingMode::ToEven)
+    powu_w(m, k, WIDE)
+}
+
+/// m^k, exact at `w` bits (`m^k` fits `w`).
+fn powu_w(m: i64, k: usize, w: usize) -> ExactNum {
+    ExactNum::from_i64(m, w).powi(k, w, RoundingMode::ToEven)
+}
+
+/// `v + d` for a small integer `d`, exact at `w` bits.
+fn plus(v: &ExactNum, d: i64, w: usize) -> ExactNum {
+    ExactNum::add_ref(v, &ExactNum::from_i64(d, 64), w, RoundingMode::ToEven)
 }
 
 /// n / 2^j, exact.
@@ -76,7 +93,10 @@ fn pow2_exponents() -> Vec<Exponent> {
         (1 << 31) - 1,
         1 << 31,
         -(1 << 31),
+        (1 << 32) - 1,
         1 << 32,
+        (1 << 32) + 1,
+        -(1 << 32),
         EXPONENT_MAX - 1,
         EXPONENT_MIN - 1,
     ]
@@ -140,6 +160,30 @@ fn cases() -> Vec<Case> {
         (3, 40),
         true,
     ));
+    // The largest denominators of a power-of-two base: `2^j` divides the base's exponent, which is at most 2^61
+    // in magnitude with that factor on the positive side (j = 61, base 2^(2^61)) and -2^62 at the least normal
+    // power of two (j = 62, base 2^(EXPONENT_MIN - 1)); both signs of `r`, and negative fractional `r` at j = 40.
+    for (xk, bk, r) in [
+        (1, 1 << 61, (1, 61)),
+        (1, -(1 << 61), (-1, 61)),
+        (3, 1 << 61, (3, 61)),
+        (-3, 1 << 61, (-3, 61)),
+        (-1, -(1 << 61), (1, 61)),
+        (1, EXPONENT_MIN - 1, (-1, 62)),
+        (3, EXPONENT_MIN - 1, (-3, 62)),
+        (-1, EXPONENT_MIN - 1, (1, 62)),
+        (3, -(1 << 40), (-3, 40)),
+        (-3, 1 << 40, (-3, 40)),
+        (-3, -(1 << 40), (3, 40)),
+    ] {
+        v.push(case(
+            format!("log(2^{xk}, 2^{bk})"),
+            pow2(xk),
+            pow2(bk),
+            r,
+            true,
+        ));
+    }
     // base 3 and 10, positive k; x = base gives 1.
     for k in [1usize, 2, 5, 40] {
         v.push(case(
@@ -217,6 +261,46 @@ fn cases() -> Vec<Case> {
         (1, 2),
         false,
     ));
+    // Odd x 2^k bases: 36 = 9 * 2^2 to the power 1/2 (6 = 3 * 2), 84^2 = 21^2 * 2^4 to the power 3/2, and
+    // 81/256 = 3^4 * 2^-8 to the power 1/4 (each square root of the odd part is exact).
+    v.push(case(
+        "log(6, 36)".into(),
+        powu(6, 1),
+        powu(6, 2),
+        (1, 1),
+        false,
+    ));
+    v.push(case(
+        "log(84^3, 84^2)".into(),
+        powu(84, 3),
+        powu(84, 2),
+        (3, 1),
+        false,
+    ));
+    v.push(case(
+        "log(3/4, 81/256)".into(),
+        dyadic(3, 2),
+        dyadic(81, 8),
+        (1, 2),
+        false,
+    ));
+    // The last loop pass for an odd base: `3^(2^k)` has `floor(2^k log2 3) + 1` bits, whose floor(log2) is `k`,
+    // so `j = k` is the largest denominator exponent the test accepts. Here k = 10 with a = 2^10 + 1 (the PR #61
+    // review B1 shape at a cheap size) and a = 1, and k = 7 from the smallest base with that bound.
+    v.push(case(
+        "log(3^1025, 3^1024)".into(),
+        powu_w(3, 1025, 2048),
+        powu_w(3, 1024, 2048),
+        (1025, 10),
+        false,
+    ));
+    v.push(case(
+        "log(3, 3^1024)".into(),
+        powu(3, 1),
+        powu_w(3, 1024, 2048),
+        (1, 10),
+        false,
+    ));
     v
 }
 
@@ -274,6 +358,34 @@ fn log_inexact_results_are_flagged() -> Res {
         ("log(3, 2)", ExactNum::from_i64(3, 64), pow2(1)),
         ("log(2, 6)", pow2(1), ExactNum::from_i64(6, 64)),
         ("log(3, 2^(2^40))", ExactNum::from_i64(3, 64), pow2(1 << 40)),
+        // Near-exact odd parts with matched binary exponents: the nearest candidate is the dyadic r of the exact
+        // neighbour, and only the exactness test's arithmetic rejects it. 3^41 +- 2 to base 9 (candidate 41/2,
+        // the power c^a differs); 3^40 to base 3^80 + 2 (candidate 1/2, the base is not a square); the j = j_max
+        // pass at k = 10 (candidate 1025/2^10, the power differs) and its base + 2 (no square root).
+        ("log(3^41 + 2, 9)", plus(&powu(3, 41), 2, WIDE), powu(3, 2)),
+        ("log(3^41 - 2, 9)", plus(&powu(3, 41), -2, WIDE), powu(3, 2)),
+        (
+            "log(3^40, 3^80 + 2)",
+            powu(3, 40),
+            plus(&powu(3, 80), 2, WIDE),
+        ),
+        (
+            "log(3^1025 + 2, 3^1024)",
+            plus(&powu_w(3, 1025, 2048), 2, 2048),
+            powu_w(3, 1024, 2048),
+        ),
+        (
+            "log(3^1025, 3^1024 + 2)",
+            powu_w(3, 1025, 2048),
+            plus(&powu_w(3, 1024, 2048), 2, 2048),
+        ),
+        // The loop exit for an odd base: base 3^64 allows j <= 6, and x = sqrt(3) (512 bits) has the candidate
+        // 2^-7 at every p here, one doubling past the bound.
+        (
+            "log(sqrt(3), 3^64)",
+            ExactNum::from_i64(3, 512).sqrt(512, RoundingMode::ToEven),
+            powu(3, 64),
+        ),
     ];
     for (name, x, base) in inexact {
         for p in [1usize, 2, 53, 64, 128] {
@@ -343,32 +455,175 @@ fn log_exact_result_flags_with_flagged_operands() -> Res {
 }
 
 /// Subnormal operands (leading zero bits in the mantissa): 2^(EXPONENT_MIN - 10) to base 2, and
-/// 9 * 2^(EXPONENT_MIN - 7) = (3 * 2^((EXPONENT_MIN - 7) / 2))^2 to that normal base.
+/// 9 * 2^(EXPONENT_MIN - 7) = (3 * 2^((EXPONENT_MIN - 7) / 2))^2 to that normal base. Subnormal bases: the
+/// power of two 2^(EXPONENT_MIN - 11) (x = its square root, r = 1/2; x = the reciprocal square root, r = -1/2;
+/// x = the base, r = 1) and the odd x 2^k value 9 * 2^(EXPONENT_MIN - 7) (x = 3 * 2^((EXPONENT_MIN - 7) / 2),
+/// r = 1/2).
 #[test]
 fn log_exact_subnormal_operands() -> Res {
     let mut cc = Consts::new()?;
+    // (odd, exponent) pairs: a value is `odd * 2^exponent`, built fresh at each use
+    let mk =
+        |(odd, e): (i64, Exponent)| ExactNum::from_i64(odd, 64).ldexp(e, 64, RoundingMode::ToEven);
     let k = EXPONENT_MIN - 10;
-    let x1 = pow2(k);
     let m = (EXPONENT_MIN - 7) / 2;
-    let x2 = ExactNum::from_i64(9, 64).ldexp(2 * m, 64, RoundingMode::ToEven);
-    let b2 = ExactNum::from_i64(3, 64).ldexp(m, 64, RoundingMode::ToEven);
+    let kb = EXPONENT_MIN - 11;
+    let (x1, x2, b2, b3) = ((1, k), (9, 2 * m), (3, m), (1, kb));
     assert!(
-        x1.is_subnormal() && x2.is_subnormal() && !b2.is_subnormal(),
-        "{x1:?} {x2:?} {b2:?}"
+        mk(x1).is_subnormal()
+            && mk(x2).is_subnormal()
+            && !mk(b2).is_subnormal()
+            && mk(b3).is_subnormal()
+            && !mk((1, kb / 2)).is_subnormal(),
+        "{x1:?} {x2:?} {b2:?} {b3:?}"
     );
+    let sub_cases = [
+        (format!("log(2^{k}, 2)"), x1, (1, 1), (k, 0)),
+        (format!("log(9 * 2^{}, 3 * 2^{m})", 2 * m), x2, b2, (2, 0)),
+        (
+            format!("log(2^{}, 2^{kb})", kb / 2),
+            (1, kb / 2),
+            b3,
+            (1, 1),
+        ),
+        (
+            format!("log(2^{}, 2^{kb})", -(kb / 2)),
+            (1, -(kb / 2)),
+            b3,
+            (-1, 1),
+        ),
+        (format!("log(2^{kb}, 2^{kb})"), b3, b3, (1, 0)),
+        (format!("log(3 * 2^{m}, 9 * 2^{})", 2 * m), b2, x2, (1, 1)),
+        (format!("log(2^{k}, 2^{k})"), x1, x1, (1, 0)),
+    ];
     for p in [1usize, 53, 64, 128] {
         for rm in MODES {
-            let got = x1.log(&pow2(1), p, rm, &mut cc);
-            check(&got, (k, 0), p, rm, &format!("log(2^{k}, 2) p={p} {rm:?}"));
-            let got = x2.log(&b2, p, rm, &mut cc);
-            check(
-                &got,
-                (2, 0),
-                p,
-                rm,
-                &format!("log(9 * 2^{}, 3 * 2^{m}) p={p} {rm:?}", 2 * m),
-            );
+            for (name, x, b, r) in &sub_cases {
+                let got = mk(*x).log(&mk(*b), p, rm, &mut cc);
+                check(&got, *r, p, rm, &format!("{name} p={p} {rm:?}"));
+            }
         }
     }
     Ok(())
+}
+
+// ---- PR #61 review B1: cost of the exactness test on large odd bases ----------------------------------------------
+
+/// Wall-clock budget of the child running the B1 cases (it is killed past it). Release: measured in the fix pass
+/// (see the PR); debug runs the same calls unoptimised.
+const B1_BUDGET: Duration = if cfg!(debug_assertions) {
+    Duration::from_secs(600)
+} else {
+    Duration::from_secs(60)
+};
+
+/// Resident memory cap of the child, in KiB: the fixed test stays far below it; the quadratic check it replaces
+/// took 1.4 GB at k = 14 and failed with MemoryAllocation at 7.5 GB at k = 16. The child aborts past it, so the
+/// run fails before it can exhaust the machine. Safe Rust only: no allocator hook.
+const B1_RSS_CAP_KIB: u64 = 512 << 10;
+
+const B1_CHILD_ENV: &str = "ZF_LOG_EXACT_B1_CHILD";
+
+static B1_WATCHDOG: Once = Once::new();
+
+/// `name` (`VmRSS`, `VmHWM`) of this process in KiB (Linux `/proc`); `None` where unavailable.
+fn status_kib(name: &str) -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    status
+        .lines()
+        .find_map(|l| l.strip_prefix(name))
+        .and_then(|v| v.trim_start_matches(':').split_whitespace().next())
+        .and_then(|n| n.parse().ok())
+}
+
+/// Starts (once) a thread that aborts this process when its resident memory passes [`B1_RSS_CAP_KIB`].
+fn b1_memory_watchdog() {
+    B1_WATCHDOG.call_once(|| {
+        std::thread::spawn(|| loop {
+            if let Some(kib) = status_kib("VmRSS") {
+                if kib > B1_RSS_CAP_KIB {
+                    eprintln!("log_exact B1: resident memory {kib} KiB past the {B1_RSS_CAP_KIB} KiB cap: abort");
+                    std::process::abort();
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        });
+    });
+}
+
+/// The B1 cases in the child: x = 3^(2^k + 1), base = 3^(2^k), r = (2^k + 1) / 2^k (exact; j = k, the last
+/// loop pass) in every mode at p = 64 and 128, and x + 2 (near-exact, inexact) at p = 64.
+fn b1_child_body() -> Res {
+    b1_memory_watchdog();
+    let mut cc = Consts::new()?;
+    for k in [14usize, 16] {
+        let w = 2 << k;
+        let x = powu_w(3, (1 << k) + 1, w);
+        let base = powu_w(3, 1 << k, w);
+        let near = plus(&x, 2, w);
+        let r = ((1i64 << k) + 1, Exponent::try_from(k)?);
+        for p in [64usize, 128] {
+            for rm in MODES {
+                let t = Instant::now();
+                let got = x.log(&base, p, rm, &mut cc);
+                eprintln!("B1 k={k} p={p} {rm:?}: {:?}", t.elapsed());
+                check(
+                    &got,
+                    r,
+                    p,
+                    rm,
+                    &format!("log(3^(2^{k} + 1), 3^(2^{k})) p={p} {rm:?}"),
+                );
+            }
+        }
+        for rm in MODES {
+            let got = near.log(&base, 64, rm, &mut cc);
+            assert!(
+                !got.is_nan() && got.inexact(),
+                "log(3^(2^{k} + 1) + 2, 3^(2^{k})) p=64 {rm:?}: {got:?}"
+            );
+        }
+    }
+    let hwm = status_kib("VmHWM");
+    eprintln!("B1 child peak resident memory: {hwm:?} KiB (cap {B1_RSS_CAP_KIB})");
+    assert!(
+        hwm.is_none_or(|kib| kib <= B1_RSS_CAP_KIB),
+        "B1 peak resident memory {hwm:?} KiB over {B1_RSS_CAP_KIB}"
+    );
+    Ok(())
+}
+
+/// PR #61 review B1: the exactness test of `log(3^(2^k + 1), 3^(2^k))` (k = 14, 16) is linear in the operand size
+/// (j exact square roots of the base's odd part, then one power at the result's width). The old test built both
+/// odd parts' powers at `ox_bits * 2^j` bits: 29-50 s and 1.4 GB per call at k = 14, NaN(MemoryAllocation) at
+/// k = 16. The cases run in a child process: killed past [`B1_BUDGET`], aborted past [`B1_RSS_CAP_KIB`].
+#[test]
+fn log_exact_large_odd_base_is_bounded() -> Res {
+    if std::env::var_os(B1_CHILD_ENV).is_some() {
+        return b1_child_body();
+    }
+    let exe = std::env::current_exe()?;
+    let mut child = std::process::Command::new(exe)
+        .arg("--exact")
+        .arg("log_exact_large_odd_base_is_bounded")
+        .arg("--nocapture")
+        .env(B1_CHILD_ENV, "1")
+        .env("RUST_TEST_THREADS", "1")
+        .spawn()?;
+    let start = Instant::now();
+    loop {
+        match child.try_wait()? {
+            Some(status) => {
+                eprintln!("B1 child {status} after {:?}", start.elapsed());
+                assert!(status.success(), "B1 child exited {status}");
+                return Ok(());
+            }
+            None if !test_time::under_budget(start.elapsed(), B1_BUDGET) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("B1 child past its budget {B1_BUDGET:?}: killed").into());
+            }
+            None => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
 }

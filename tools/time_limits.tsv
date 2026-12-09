@@ -34,6 +34,10 @@ zenith-float-num/tests/audit_g1g5.rs	millis	200	1
 zenith-float-num/tests/audit_g1g5.rs	millis	5	1
 zenith-float-num/tests/audit_g1g5.rs	secs	10	1
 zenith-float-num/tests/c2f1_log_mpmath.rs	secs	60	1
+zenith-float-num/tests/log_exact.rs	millis	20	1
+zenith-float-num/tests/log_exact.rs	millis	5	1
+zenith-float-num/tests/log_exact.rs	secs	60	1
+zenith-float-num/tests/log_exact.rs	secs	600	1
 zenith-float-num/tests/mpfr/trig_large_exponent.rs	secs	300	1
 zenith-float-num/tests/mpfr/trig_large_exponent.rs	secs	60	3
 zenith-float-num/tests/oracle.rs	secs	2	1

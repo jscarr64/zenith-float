@@ -127,6 +127,118 @@ fn log_exhaustive_small_p_matches_mpfr() -> Res {
         }
     }
     println!("log exhaustive p<=6: {points} points, {exact_points} exact (x, base, p) triples");
-    assert!(exact_points > 0);
+    // Pinned (PR #61 review N4): 7 modes x the (x, base) pairs over p = 1..=6, base 1 excluded.
+    assert_eq!(
+        (points, exact_points),
+        (EXHAUSTIVE_POINTS, EXHAUSTIVE_EXACT)
+    );
     Ok(())
+}
+
+/// The counts `log_exhaustive_small_p_matches_mpfr` prints: every (x, base, mode) point, and the (x, base, p)
+/// triples with an exact logarithm.
+const EXHAUSTIVE_POINTS: usize = 465_108;
+const EXHAUSTIVE_EXACT: usize = 1_068;
+
+/// Odd parts used by `log_odd_bases_match_mpfr`: 3, 5, 17, 257 (2^m + 1, whose powers have the fewest bits for
+/// their size) and 7, 15, 255 (2^m - 1, the most).
+const ODD_C: [u32; 7] = [3, 5, 7, 15, 17, 255, 257];
+
+/// The exactness test on odd bases against MPFR: `x = c^a * 2^(a s)`, `base = c^(2^j) * 2^(2^j s)` (r = a / 2^j
+/// exact) for each odd `c` in [`ODD_C`], j = 0..=4 (every square-root count up to the 4th), odd `a` in
+/// {1, 3, 2^j + 1, 2^(j+1) - 1} (j = 0 also takes a = 2), and s in {0, -3}; and the neighbours `c^a + 2` (as x)
+/// and `c^(2^j) + 2` (as the base). For the large ones the candidate is the same dyadic and only the power or a
+/// square root rejects it. p in {1, 53, 64, 128}, all 7 modes, value bit for bit and the per-operation flag.
+#[test]
+fn log_odd_bases_match_mpfr() -> Res {
+    let mut cc = Consts::new()?;
+    let (mut points, mut exact_points) = (0usize, 0usize);
+    for c in ODD_C {
+        for j in 0..=4u32 {
+            let den = 1u32 << j;
+            let mut avals = vec![1u32, 3, den + 1, 2 * den - 1];
+            avals.sort_unstable();
+            avals.dedup();
+            for a in avals {
+                for s in [0i32, -3] {
+                    let sx = i32::try_from(a)? * s;
+                    let sb = i32::try_from(den)? * s;
+                    // c^a and c^(2^j), built fresh for each triple
+                    let ca = || Integer::from(c).pow(a);
+                    let cb = || Integer::from(c).pow(den);
+                    let triples = [
+                        (ca(), cb(), true),
+                        (ca() + 2u32, cb(), false),
+                        (ca(), cb() + 2u32, false),
+                    ];
+                    for (ix, ib, exact) in triples {
+                        let zx = zen(&ix, sx)?;
+                        let zb = zen(&ib, sb)?;
+                        let rx = Rational::from(ix) << sx;
+                        let rb = Rational::from(ib) << sb;
+                        let a2048 = ln_ratio(&rx, &rb, 2048);
+                        let a4096 = ln_ratio(&rx, &rb, 4096);
+                        let r = exact.then(|| Rational::from((a, den)));
+                        if exact {
+                            exact_points += 1;
+                        }
+                        for p in [1usize, 53, 64, 128] {
+                            let p32 = u32::try_from(p)?;
+                            for rm in MODES {
+                                points += 1;
+                                let info = format!("log({rx}, {rb}) p={p} {rm:?}");
+                                let got = zx.log(&zb, p, rm, &mut cc);
+                                match &r {
+                                    Some(r) => check(&got, p, rm, &info, &mut cc, |f, rnd| {
+                                        ternary(f.assign_round(r, round_of(rnd)))
+                                    })?,
+                                    None => {
+                                        let lo = mpfr_reference_with(p32, rm, |f, rnd| {
+                                            ternary(f.assign_round(&a2048, round_of(rnd)))
+                                        })?;
+                                        let hi = mpfr_reference_with(p32, rm, |f, rnd| {
+                                            ternary(f.assign_round(&a4096, round_of(rnd)))
+                                        })?;
+                                        assert!(lo == hi, "{info}: oracle undecided at 2048 bits");
+                                        assert!(lo.1, "{info}: near-exact case is exact");
+                                        check(&got, p, rm, &info, &mut cc, |f, rnd| {
+                                            ternary(f.assign_round(&a4096, round_of(rnd)))
+                                        })?;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("log odd bases: {points} points, {exact_points} exact (x, base) pairs");
+    assert_eq!((points, exact_points), (ODD_POINTS, ODD_EXACT));
+    Ok(())
+}
+
+/// The counts `log_odd_bases_match_mpfr` prints.
+const ODD_POINTS: usize = 19_992;
+const ODD_EXACT: usize = 238;
+
+/// `m * 2^sh` as an exact zenith value (`m` odd, at most a few hundred bits), flagged inexact so a result cannot
+/// pass by inheriting a clear operand flag.
+fn zen(m: &Integer, sh: i32) -> Result<ExactNum, Box<dyn std::error::Error>> {
+    let w = usize::try_from(m.significant_bits())?.max(64);
+    let mut z = ExactNum::from_i64(0, w);
+    for (i, d) in m
+        .to_digits::<u64>(rug::integer::Order::Msf)
+        .iter()
+        .enumerate()
+    {
+        if i > 0 {
+            z = z.ldexp(64, w, RoundingMode::None);
+        }
+        let digit = ExactNum::from_word(*d, 64);
+        z = ExactNum::add_ref(&z, &digit, w, RoundingMode::None);
+    }
+    let mut z = z.ldexp(Exponent::from(sh), w, RoundingMode::None);
+    z.set_inexact(true);
+    Ok(z)
 }

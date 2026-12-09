@@ -474,6 +474,11 @@ impl ExactNumNumber {
         x.set_inexact(false);
         y.set_inexact(false);
 
+        // The odd parts of the operands, once for every pass below: the exactness test reads the operands
+        // `self` and `n`, not the per-pass copies. If they cannot be built (allocation), no result is taken as
+        // exact and the ordinary rounding below decides.
+        let odd = odd_part(self).and_then(|ox| Ok((ox, odd_part(n)?))).ok();
+
         loop {
             let p_x = p_wrk + 5;
             x.set_precision(p_x, RoundingMode::None)?;
@@ -490,9 +495,12 @@ impl ExactNumNumber {
             // boundary, and a nearest mode reports the approximation's rounding). The candidate is the nearest
             // p-bit value (e.g. exactly 2 for log(100, 10)); the raw working value is only close to it, so its
             // power never compares equal. An exact result fits `p` (at least a word): it is `a / 2^j` with `a`
-            // and `j` far below a word (see `log_is_exact_dyadic`).
+            // fitting a word and `j <= 62` (see `log_is_exact_dyadic`).
             let mut cand = ret.rounded_to(p, RoundingMode::ToEven)?;
-            if log_is_exact_dyadic(self, n, &cand)? {
+            if odd
+                .as_ref()
+                .is_some_and(|(ox, ob)| log_is_exact_dyadic(ox, ob, &cand))
+            {
                 // `cand` is the exact result, already at `p` (the test is `base^cand == x`): nothing rounds, so the
                 // per-operation flag is clear whatever the mode, and the approximate quotient it came from does not
                 // make it inexact. The operands' history goes to the accumulated flag.
@@ -515,9 +523,17 @@ impl ExactNumNumber {
     }
 }
 
-/// `v = odd * 2^shift` for a positive `v`: its odd integer part (exact, at `v`'s precision), the bit length of
-/// that odd part, and `shift`.
-fn odd_part(v: &ExactNumNumber) -> Result<(ExactNumNumber, usize, i128), Error> {
+/// `v = odd * 2^shift` for a positive `v`.
+struct OddPart {
+    /// The odd integer part, exact at `v`'s precision.
+    odd: ExactNumNumber,
+    /// The bit length of `odd`.
+    bits: usize,
+    shift: i128,
+}
+
+/// The odd part of a positive `v` (see [`OddPart`]).
+fn odd_part(v: &ExactNumNumber) -> Result<OddPart, Error> {
     let len = v.mantissa_max_bit_len();
     let mut tz = 0;
     for w in v.mantissa().digits() {
@@ -533,54 +549,85 @@ fn odd_part(v: &ExactNumNumber) -> Result<(ExactNumNumber, usize, i128), Error> 
     // odd = v * 2^-shift, exact at v's mantissa length (odd has `bits <= len` bits).
     let n = Exponent::try_from(-shift).map_err(|_| Error::InvalidArgument)?;
     let odd = v.ldexp_ref(n, len, RoundingMode::None)?;
-    Ok((odd, bits, shift))
+    Ok(OddPart { odd, bits, shift })
 }
 
 /// Returns true when `base^r == x` exactly, for a candidate `r = ±a / 2^j` (in lowest terms) that is the
-/// nearest p-bit value to `log_base(x)`.
+/// nearest p-bit value to `log_base(x)`; `x` and `base` are given by their odd parts.
 ///
 /// With `x = ox * 2^sx` and `base = ob * 2^sb` (`ox`, `ob` odd), `base^(a / 2^j) == x` iff
 /// `2^j * sx == ±a * sb` and `ox^(2^j) == ob^a` (`r > 0`) or `ox^(2^j) * ob^a == 1` (`r < 0`, so both odd parts
-/// are 1). For `ob > 1`, `a` coprime to `2^j` makes `ob` a `2^j`-th power of an odd integer above 1, so
-/// `2^j <= log_3(ob)`, below `ob`'s bit length. For `ob = 1` (a power-of-two base) the result is exact iff `ox = 1`
-/// and the exponent equation holds, and an exponent below 2^63 bounds `j` by 63. With the exponents equal, `ob^a` is within a few bits of `ox^(2^j)` (the
-/// candidate is the nearest p-bit logarithm), and `ox^(2^j)` fits `2^j` times `ox`'s bit length: both powers are
-/// exact at that width when they are equal, and a wider `ob^a` truncated there cannot compare equal.
-fn log_is_exact_dyadic(
-    x: &ExactNumNumber,
-    base: &ExactNumNumber,
-    r: &ExactNumNumber,
-) -> Result<bool, Error> {
-    let (ox, ox_bits, sx) = odd_part(x)?;
-    let (ob, ob_bits, sb) = odd_part(base)?;
-    let j_max = if ob_bits == 1 { 63 } else { ob_bits.ilog2() };
-    let mut t = r.abs()?;
+/// are 1).
+///
+/// For `ob = 1` (a power-of-two base) the result is exact iff `ox = 1` and the exponent equation holds. Then
+/// `a` is odd for `j > 0`, so `2^j` divides `sb`, and `|sb| < 2^63` (it is at most `EXPONENT_MAX - 1 < 2^62`
+/// above and at least `EXPONENT_MIN - 1 - MAX_PRECISION` below): `j <= 61` for `sb > 0` (`sb = 2^61`) and
+/// `j <= 62` for `sb < 0` (`sb = -2^62`, the least normal power of two `2^(EXPONENT_MIN - 1)`).
+///
+/// For `ob > 1`, `a` coprime to `2^j` makes `ob = c^(2^j)` for an odd integer `c >= 3` with `ox = c^a`, so
+/// `2^j <= log_3(ob)`, below `ob`'s bit length, and `j <= floor(log2(ob_bits))`. The test takes `j` exact integer
+/// square roots of `ob` (a non-square ends it) and compares `c^a` with `ox`: each root is computed at its
+/// operand's width and checked by squaring, and `c^a`, which has at most `a * bits(c)` bits, is computed
+/// exactly at that width. As `r` is the nearest logarithm and the exponents agree, `a * log2(c)` is within a bit
+/// of `log2(ox)`, so `a * bits(c)` is below `2 * ox_bits` (`bits(c) < 2 log2(c)` for `c >= 3`): the cost is linear
+/// in the operands' size. A failure of that arithmetic (allocation) reports the result as not exact, which the
+/// caller then rounds as usual.
+fn log_is_exact_dyadic(x: &OddPart, base: &OddPart, r: &ExactNumNumber) -> bool {
+    let j_max = if base.bits == 1 { 62 } else { base.bits.ilog2() };
+    let Ok(mut t) = r.abs() else {
+        return false;
+    };
     let mut j = 0;
     while !t.is_int() {
         if j == j_max {
-            return Ok(false);
+            return false;
         }
         j += 1;
         t.set_exponent(t.exponent() + 1);
     }
     let Ok(a) = t.int_as_usize() else {
-        return Ok(false);
+        return false;
     };
     let a_signed = if r.is_negative() { -(a as i128) } else { a as i128 };
-    if (1i128 << j) * sx != a_signed * sb {
-        return Ok(false);
+    if (1i128 << j) * x.shift != a_signed * base.shift {
+        return false;
     }
-    if ob_bits == 1 {
-        return Ok(ox_bits == 1);
+    if base.bits == 1 {
+        return x.bits == 1;
     }
     if r.is_negative() {
-        return Ok(false);
+        return false;
     }
-    let den = 1usize << j;
-    let bits = ox_bits.saturating_mul(den);
-    let lhs = ob.powi(a, bits, RoundingMode::None)?;
-    let rhs = ox.powi(den, bits, RoundingMode::None)?;
-    Ok(lhs.cmp(&rhs) == 0)
+    odd_root_power_is(&base.odd, base.bits, j, a, &x.odd).unwrap_or(false)
+}
+
+/// For odd integers `ob > 1` (of `ob_bits` bits) and `ox`: whether `ob = c^(2^j)` for an integer `c` with
+/// `c^a == ox`. Each of the `j` square roots is taken toward zero at the bit length of its operand (a perfect
+/// square's root has half of them, so it is exact) and kept only if its square is the operand; the square and
+/// `c^a` are computed at widths that hold them exactly (a `b`-bit `c` has `c^a < 2^(a b)`).
+fn odd_root_power_is(
+    ob: &ExactNumNumber,
+    ob_bits: usize,
+    j: u32,
+    a: usize,
+    ox: &ExactNumNumber,
+) -> Result<bool, Error> {
+    // the root so far; `ob` itself before the first square root
+    let mut root: Option<ExactNumNumber> = None;
+    let mut bits = ob_bits;
+    for _ in 0..j {
+        let c = root.as_ref().unwrap_or(ob);
+        let s = c.sqrt(bits, RoundingMode::ToZero)?;
+        let sq = s.mul(&s, 2 * s.mantissa_max_bit_len(), RoundingMode::None)?;
+        if sq.cmp(c) != 0 {
+            return Ok(false);
+        }
+        root = Some(s);
+        bits = bits.div_ceil(2);
+    }
+    let c = root.as_ref().unwrap_or(ob);
+    let pow = c.powi(a, a.max(1).saturating_mul(bits), RoundingMode::None)?;
+    Ok(pow.cmp(ox) == 0)
 }
 
 #[cfg(test)]
@@ -608,7 +655,51 @@ mod tests {
         let two = ExactNumNumber::from_word(2, p)?;
         let x = two.ldexp_ref(4096, p, RoundingMode::None)?; // 2 * 2^4096 = 2^4097
         let r = ExactNumNumber::from_word(4097, p)?;
-        assert!(log_is_exact_dyadic(&x, &two, &r)?);
+        assert!(log_is_exact_dyadic(&odd_part(&x)?, &odd_part(&two)?, &r));
+        Ok(())
+    }
+
+    /// `odd_root_power_is` against integer arithmetic, exhaustively for every odd `ob` in 3..2^13, j in 0..=3 and
+    /// a in 0..=4: true exactly for `ob = c^(2^j)` and `ox = c^a`; for every `ob`, `ox` is also the power of its
+    /// integer `2^j`-th root (rounded down) and that power +- 2.
+    #[test]
+    fn test_odd_root_power_is_exhaustive_small() -> Result<(), crate::Error> {
+        let num = |v: u64| -> Result<(ExactNumNumber, usize), crate::Error> {
+            Ok((
+                ExactNumNumber::from_u64_internal(v, 64)?,
+                (64 - v.leading_zeros()) as usize,
+            ))
+        };
+        let (mut trues, mut falses) = (0usize, 0usize);
+        for ob in (3u64..8192).step_by(2) {
+            let (zob, ob_bits) = num(ob)?;
+            for j in 0..=3u32 {
+                // integer 2^j-th root, rounded down
+                let mut c = 1u64;
+                while (c + 1).pow(1 << j) <= ob {
+                    c += 1;
+                }
+                let is_power = c.pow(1 << j) == ob;
+                for a in 0..=4u32 {
+                    let ca = c.pow(a);
+                    for (ox, want) in [(ca, is_power), (ca + 2, false), (ca.wrapping_sub(2), false)]
+                    {
+                        if ox == 0 || ox > ca + 2 {
+                            continue;
+                        }
+                        let (zox, _) = num(ox)?;
+                        let got = odd_root_power_is(&zob, ob_bits, j, a as usize, &zox)?;
+                        assert_eq!(got, want, "ob={ob} j={j} a={a} ox={ox}");
+                        if got {
+                            trues += 1;
+                        } else {
+                            falses += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!((trues, falses), (20_720, 204_874));
         Ok(())
     }
 
