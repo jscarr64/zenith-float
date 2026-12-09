@@ -618,7 +618,7 @@ fn odd_root_power_is(
     for _ in 0..j {
         let c = root.as_ref().unwrap_or(ob);
         let s = c.sqrt(bits, RoundingMode::ToZero)?;
-        let sq = s.mul(&s, 2 * s.mantissa_max_bit_len(), RoundingMode::None)?;
+        let sq = s.mul_full_prec(&s)?;
         if sq.cmp(c) != 0 {
             return Ok(false);
         }

@@ -509,13 +509,10 @@ fn log_exact_subnormal_operands() -> Res {
 
 // ---- PR #61 review B1: cost of the exactness test on large odd bases ----------------------------------------------
 
-/// Wall-clock budget of the child running the B1 cases (it is killed past it). Release: measured in the fix pass
-/// (see the PR); debug runs the same calls unoptimised.
-const B1_BUDGET: Duration = if cfg!(debug_assertions) {
-    Duration::from_secs(600)
-} else {
-    Duration::from_secs(60)
-};
+/// Wall-clock budget of the child running the B1 cases (it is killed past it), in every build and scaled by
+/// `ZF_TIME_FACTOR` (a hang watchdog, `test_time::under_budget`). Measured with this fix: 1.55 s release, 19.7 s
+/// debug; the quadratic test it replaces took 28 s per call at k = 14 and failed at k = 16.
+const B1_BUDGET: Duration = Duration::from_secs(120);
 
 /// Resident memory cap of the child, in KiB: the fixed test stays far below it; the quadratic check it replaces
 /// took 1.4 GB at k = 14 and failed with MemoryAllocation at 7.5 GB at k = 16. The child aborts past it, so the
