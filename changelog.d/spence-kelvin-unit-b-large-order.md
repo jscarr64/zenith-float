@@ -100,3 +100,19 @@
   (`kelvin_debye.rs:174-182`) starts `g` at one term and adds products of many. `<=` is an equivalent mutant: it differs from `<`
   only at `a.len() == b.len()`, where `a.resize_with(b.len(), ..)` has `new_len == len`, and `Vec::resize_with` extends only for
   `new_len > len` and truncates only for `new_len < len` (std docs), so it leaves `a` as is.
+- num (Kelvin Debye) test: `pdiv_w_refuses_a_low_coefficient_alone` (`kelvin_debye.rs:127:31`, `a_0 == 0 && a_1 == 0` -> `||`). On
+  `[0, 0, 1, 0, -1]` (`(q^2 - q^4)·1`) the division gives `[1]`; with only `a_0` or only `a_1` set to 1 (`deg = 4`, the quotient
+  recurrence `Q_k = a_{k+2} + Q_{k-2}` never reads `a_0`, `a_1`, so the tail checks at 137 pass) it must be `None`; the `||`
+  mutant divides. Red under the mutant, green on HEAD. This pins the private helper: the library never passes exactly one of
+  `a_0`, `a_1` nonzero, since every `F̃_s` (`debye_next_f`, first term `[0, 0, -1/8, 0, 6/8, 0, -5/8]`) and every `G̃_{n,s}` (sums of
+  products of two of them) is divisible by `q^2`.
+- num (Kelvin Debye) tests: `q_ns_pairs_f_k_with_f_n_plus_s_minus_k_minus_1` (`kelvin_debye.rs:179:39` `n - k` -> `n / k` and `179:43`
+  `k - 1` -> `k / 1`, the second factor's index in `G̃_{n,s} = Σ_{k=s}^{n−1} F̃_k F̃_{s+n−k−1}`, Dunster (5.23), `f[0] = F̃_1`): `q_ns(2, 1)`
+  is `(q² − 11q⁴ + 35q⁶ − 25q⁸)/64` written out, and `q_ns(n, s)` for seven more pairs satisfies `(q² − q⁴) q_ns = G̃_{n,s}`. Red under both
+  mutants, green on HEAD. `debye_j_bound_k_with_a_zero_power_is_half_the_whole_integral` (`211:34`, `ldexp(-1)` -> `ldexp(1)`): with
+  `r_lo = 0` the powers are `0` and the K bound is `tot/2`, `tot = 1 + 2/(k+1)` (`3/2, 1, 3/4, 5/8` at `k = 0, 1, 3, 7`); the mutant gives `2·tot`,
+  still an upper bound but four times looser. `kelvin_debye` gates only on `x > 0` and `|ν| ≥ 2^16`, so a tiny `x/ν` (`r_lo` of `0`, or a power
+  that underflows) reaches the branch; the test calls the helper directly.
+- num (Kelvin Debye) mutant `kelvin_debye.rs:216:53` (`debye_j_bound`, `part.compare(&tot) < 0` -> `<= 0`) is equivalent: it differs only
+  when `compare` is `Some(0)`, i.e. `part` and `tot` are equal values, and then `m = part` and `m = tot` are the same number, so
+  `m.ldexp(-1, 64, up)` (`kelvin_debye.rs:217`) is the same. (`None`, an unordered pair, fails both tests alike.)

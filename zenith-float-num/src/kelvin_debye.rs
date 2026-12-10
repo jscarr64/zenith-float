@@ -598,10 +598,45 @@ mod tests {
             }
         };
         let three = n(3);
-        check(padd_scaled(v(&[1, 2]), &v(&[1, 1, 1, 1]), &three), &[4, 5, 3, 3])?;
-        check(padd_scaled(v(&[1, 2, 3, 4]), &v(&[1, 1]), &three), &[4, 5, 3, 4])?;
+        check(
+            padd_scaled(v(&[1, 2]), &v(&[1, 1, 1, 1]), &three),
+            &[4, 5, 3, 3],
+        )?;
+        check(
+            padd_scaled(v(&[1, 2, 3, 4]), &v(&[1, 1]), &three),
+            &[4, 5, 3, 4],
+        )?;
         check(padd_scaled(v(&[1, 2]), &v(&[1, 1]), &three), &[4, 5])?;
         check(padd_scaled(v(&[0]), &v(&[0, 0, 7]), &three), &[0, 0, 21])
+    }
+
+    /// `pdiv_w` refuses a numerator whose `q^0` or `q^1` coefficient is nonzero, even when the quotient recurrence and the two
+    /// tail checks pass (cargo-mutants `kelvin_debye.rs:127:31`, `&&` -> `||`: with exactly one of `a_0`, `a_1` nonzero the
+    /// mutant divides anyway). `a = (q² − q⁴)·1` is `[0, 0, 1, 0, −1]` (`deg = 4`, quotient `[1]`); the rows set `a_0`, or `a_1`,
+    /// to 1, which the recurrence `Q_k = a_{k+2} + Q_{k−2}` never reads. The library never reaches a row like this
+    /// (every `F̃_s` and `G̃_{n,s}` carries the factor `q²`, `debye_next_f` and the product of two of them), so this pins the
+    /// private helper.
+    #[test]
+    fn pdiv_w_refuses_a_low_coefficient_alone() -> Result<(), String> {
+        let v = |xs: &[i8]| {
+            xs.iter()
+                .map(|&x| ExactNum::from_i8(x, 64))
+                .collect::<Vec<_>>()
+        };
+        let q = pdiv_w(&v(&[0, 0, 1, 0, -1])).must("quotient")?;
+        if q.len() != 1 || !same(&q[0], &n(1)) {
+            return Err(format!("(q^2 - q^4)/(q^2 - q^4) gave {} terms", q.len()));
+        }
+        for (name, row) in [
+            ("a_0 only", [1, 0, 1, 0, -1]),
+            ("a_1 only", [0, 1, 1, 0, -1]),
+            ("a_0 and a_1", [1, 1, 1, 0, -1]),
+        ] {
+            if pdiv_w(&v(&row)).is_some() {
+                return Err(format!("{name}: divided, want None"));
+            }
+        }
+        Ok(())
     }
 
     /// `P_1 = (5q² − 1)/8`; `k_1 = −1/12`, `k_2 = 0`, `k_3 = 1/360`, `k_5 = −1/1260` (Dunster (5.11)); exact division.
