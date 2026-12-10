@@ -22,7 +22,7 @@
 
 use std::ops::Neg;
 use std::sync::Once;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use zenith_float_num::{
     Consts, ExactComplex, ExactNum, RawKind, RawParts, RoundingMode, Sign, INF_NEG, INF_POS,
 };
@@ -987,61 +987,155 @@ fn refused(v: &ExactNum) -> bool {
     v.is_nan() && v.err() == Some(zenith_float_num::Error::PrecisionRetryExhausted)
 }
 
-/// `ber_nu` / `bei_nu` at `p = 64` for the refused `|nu| >= 2^29` cases, each quick.
-fn nu_refusals() -> Result<(), String> {
+/// The `|nu| >= 2^29` cells of the large-x window (`x = T_old + 4ulp`, `2^61`, `T_old - ulp`) that the Debye path
+/// (Dunster 2020 bound) answers, with the required `p = 64` result as [`show`] prints it. Non-Debye source (Jeff's
+/// ruling 2026-12-08 05:24 CT: one non-Debye source per cell): the steepest-descent quadrature
+/// `contract/gen_kelvin_held_oracle.py quad` (driver `contract/gen_kelvin_held_rows.sh`, log
+/// 0527-zfuf-held53-quad.log), its `(P, degree 6)` and `(2P, degree 8)` passes rounding alike. A refusal fails.
+const NU_LARGE_ORDER_VALUES: [(&str, &str); 20] = [
+    (
+        "ber_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=T_old+4ulp ToEven",
+        "Finite neg=true e=4611686018427251467 words=[f02230709206f7e1] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=T_old+4ulp ToEven",
+        "Finite neg=true e=4611686018427251467 words=[b36c8db5b211be27] inexact=true",
+    ),
+    (
+        "ber_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=2^61 ToEven",
+        "Finite neg=true e=2352281411358066043 words=[feec59a754bd1de4] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=2^61 ToEven",
+        "Finite neg=false e=2352281411358066041 words=[8cb6d795f69575e2] inexact=true",
+    ),
+    (
+        "ber_nu(Finite neg=true e=34 words=[c000000000000000] inexact=false) x=T_old-ulp ToEven",
+        "Finite neg=true e=4611686018427387851 words=[d24904ea31009746] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=true e=34 words=[c000000000000000] inexact=false) x=T_old-ulp ToEven",
+        "Finite neg=true e=4611686018427387852 words=[c79df80e6181717b] inexact=true",
+    ),
+    (
+        "ber_nu(Finite neg=false e=34 words=[c000000000000000] inexact=false) x=T_old-ulp ToEven",
+        "Finite neg=true e=4611686018427387851 words=[d24904ea31009746] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=false e=34 words=[c000000000000000] inexact=false) x=T_old-ulp ToEven",
+        "Finite neg=true e=4611686018427387852 words=[c79df80e6181717b] inexact=true",
+    ),
+    (
+        "ber_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=T_old-ulp ToEven",
+        "Finite neg=true e=4611686018427251466 words=[f07aa6d2e5c977e2] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=T_old-ulp ToEven",
+        "Finite neg=false e=4611686018427251464 words=[eda0b1ad4e2fd36f] inexact=true",
+    ),
+    (
+        "ber_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=T_old+4ulp Down",
+        "Finite neg=true e=4611686018427251467 words=[f02230709206f7e1] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=T_old+4ulp Down",
+        "Finite neg=true e=4611686018427251467 words=[b36c8db5b211be28] inexact=true",
+    ),
+    (
+        "ber_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=2^61 Down",
+        "Finite neg=true e=2352281411358066043 words=[feec59a754bd1de5] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=2^61 Down",
+        "Finite neg=false e=2352281411358066041 words=[8cb6d795f69575e2] inexact=true",
+    ),
+    (
+        "ber_nu(Finite neg=true e=34 words=[c000000000000000] inexact=false) x=T_old-ulp Down",
+        "Finite neg=true e=4611686018427387851 words=[d24904ea31009746] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=true e=34 words=[c000000000000000] inexact=false) x=T_old-ulp Down",
+        "Finite neg=true e=4611686018427387852 words=[c79df80e6181717c] inexact=true",
+    ),
+    (
+        "ber_nu(Finite neg=false e=34 words=[c000000000000000] inexact=false) x=T_old-ulp Down",
+        "Finite neg=true e=4611686018427387851 words=[d24904ea31009746] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=false e=34 words=[c000000000000000] inexact=false) x=T_old-ulp Down",
+        "Finite neg=true e=4611686018427387852 words=[c79df80e6181717c] inexact=true",
+    ),
+    (
+        "ber_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=T_old-ulp Down",
+        "Finite neg=true e=4611686018427251466 words=[f07aa6d2e5c977e2] inexact=true",
+    ),
+    (
+        "bei_nu(Finite neg=false e=41 words=[8000000000000000] inexact=false) x=T_old-ulp Down",
+        "Finite neg=false e=4611686018427251464 words=[eda0b1ad4e2fd36e] inexact=true",
+    ),
+];
+
+fn nu_large_order_values() -> Result<(), String> {
     let mut cc = cc()?;
     let cases = [
+        // nu = +-2^29 at T_old+4ulp, nu = +-3 2^31, 2^32 at 2^61 and nu = 2^33 at T_old-ulp are served by the large-order Hankel path
+        // (nu^2/x <= 32) since Unit B; their two-source values are rows of contract/kelvin_overflow_sign_rows.tsv.
         (
             "T_old+4ulp",
             num(0xfaf2329bd5c8356d + 4, -2),
-            vec![num(1, 29).neg(), num(1, 29), num(1, 40)],
+            vec![num(1, 40)],
         ),
-        // 2^31 served, 3 2^31 refused at 2^61; 2^32 served, 3 2^32 refused one ulp below T_old (measured).
-        (
-            "2^61",
-            num(1, 61),
-            vec![num(3, 31).neg(), num(3, 31), num(1, 32), num(1, 40)],
-        ),
+        ("2^61", num(1, 61), vec![num(1, 40)]),
         (
             "T_old-ulp",
             num(0xfaf2329bd5c8356c, -2),
-            vec![num(3, 32).neg(), num(3, 32), num(1, 33), num(1, 40)],
+            vec![num(3, 32).neg(), num(3, 32), num(1, 40)],
         ),
     ];
-    // MODE-SUBSET mode-specific: refusal is independent of rm; nearest and a directed mode suffice
+    let mut served = 0usize;
+    // MODE-SUBSET mode-specific: the 20 sourced cells are ToEven and Down
     for rm in [RoundingMode::ToEven, RoundingMode::Down] {
         for (xn, xv, nus) in &cases {
             for nu in nus {
                 for ber in [true, false] {
-                    let t0 = Instant::now();
                     let v = if ber {
                         xv.kelvin_ber_nu(nu, 64, rm, &mut cc)
                     } else {
                         xv.kelvin_bei_nu(nu, 64, rm, &mut cc)
                     };
-                    let dt = t0.elapsed();
                     let what = format!(
                         "{}_nu({}) x={xn} {rm:?}",
                         if ber { "ber" } else { "bei" },
                         show(nu)
                     );
-                    if !refused(&v) {
-                        return Err(format!("{what}: {}", show(&v)));
+                    let got = show(&v);
+                    let want = NU_LARGE_ORDER_VALUES
+                        .iter()
+                        .find(|(w, _)| *w == what)
+                        .map(|(_, g)| *g)
+                        .ok_or_else(|| format!("{what}: no sourced value listed"))?;
+                    if got != want {
+                        return Err(format!("{what}: got {got}, want {want}"));
                     }
-                    if !test_time::within(dt, Duration::from_millis(200)) {
-                        return Err(format!("{what}: refusal took {dt:?}"));
-                    }
+                    served += 1;
                 }
             }
         }
+    }
+    if served != NU_LARGE_ORDER_VALUES.len() {
+        return Err(format!(
+            "{served} cells served, {} listed",
+            NU_LARGE_ORDER_VALUES.len()
+        ));
     }
     Ok(())
 }
 
 /// EXTRA-1 refusals. In the window past the 10.61 range the expansion serves `p <= 2^16` and `|nu| < 2^29`; above
-/// `p = 2^16` the window answers `NaN(PrecisionRetryExhausted)`, never a guess. `|nu| >= 2^29` is refused quickly in
-/// `[T_old, thr)` and, below `T_old`, where the 10.61 path's Hankel expansion gives up and that path would fall back to
-/// an `I_nu` power series of about `x/2` terms (review finding 1, fix-check at fc4b7dc7).
+/// `p = 2^16` the window answers `NaN(PrecisionRetryExhausted)`, never a guess. `|nu| >= 2^29` in `[T_old, thr)` and
+/// below `T_old`, where the 10.61 path's Hankel expansion gives up and that path would fall back to an `I_nu` power
+/// series of about `x/2` terms (review finding 1, fix-check at fc4b7dc7), used to be refused quickly; since Unit B the
+/// large-order paths serve those cells, and [`nu_large_order_values`] requires their sourced values.
 #[test]
 fn g3_window_refuses_past_its_precision_cap() -> Result<(), String> {
     let mut cc = cc()?;
@@ -1053,17 +1147,17 @@ fn g3_window_refuses_past_its_precision_cap() -> Result<(), String> {
             return Err(format!("ber(T+4ulp) p=2^16+1 {rm:?}: {}", show(&v)));
         }
     }
-    // Review finding 1 (fix-check at fc4b7dc7): |nu| >= 2^29 is refused in [T_old, thr) and, below T_old, where the
-    // 10.61 path's Hankel expansion gives up (the cells next to it are served: g3_nu_band_values_against_golden).
+    // Review finding 1 (fix-check at fc4b7dc7): |nu| >= 2^29 in [T_old, thr) and below T_old, where the 10.61 path's
+    // Hankel expansion gives up (the cells next to it: g3_nu_band_values_against_golden), now the sourced values.
     // 34e05aa3 did not finish these in 60 s (fixpass sweep); the watchdog reports a case that runs into the I_nu
     // series instead of failing on it.
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(nu_refusals());
+        let _ = tx.send(nu_large_order_values());
     });
     match test_time::wait_row(&rx, Duration::from_secs(10)) {
         Ok(r) => r?,
-        Err(w) => return Err(format!("|nu| refusals did not return: {w:?}")),
+        Err(w) => return Err(format!("|nu| >= 2^29 cells did not return: {w:?}")),
     }
     // Certain overflow (just below 2^62) is answered at any precision, also past the cap.
     let top = num(0xffff_ffff_ffff_fff0, -2);
@@ -1836,3 +1930,8 @@ fn constant_results_at_the_former_32bit_limit() -> Result<(), String> {
     }
     Ok(())
 }
+
+// ---- Kelvin functions at large |nu| below the x >= 2^61 band (EDGE-kelvin-large-nu.md) -------------------------
+
+#[path = "kelvin/large_nu_rows.rs"]
+mod kelvin_large_nu_rows;

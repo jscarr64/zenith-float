@@ -1,0 +1,10 @@
+[package]
+name = "kelvin-wronskian"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+zenith-float-num = { path = "../../zenith-float-num" }
+
+[workspace]
