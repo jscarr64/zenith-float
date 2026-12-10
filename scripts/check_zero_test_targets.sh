@@ -40,7 +40,8 @@
 # zenith-float-num/tests/untestable588_contract.rs (588 untestable audit rows), then 74 -> 75 (57 -> 58) with
 # zenith-float-num/tests/full_prec_exhaustive_small_p.rs (PR #57 review finding 5), then 75 -> 76 (58 -> 59) with
 # zenith-float-num/tests/audit_g1g5.rs (audit WRONG groups G1-G5), then 76 -> 77 (59 -> 60) with
-# zenith-float-num/tests/g1_reflection_enclosure.rs (PR #58 review finding 4); the count moves in the
+# zenith-float-num/tests/g1_reflection_enclosure.rs (PR #58 review finding 4), then 79 -> 80 (62 -> 63) with
+# zenith-float-num/tests/log_exact.rs (PR #61, exact logarithms); the count moves in the
 # same PR that adds or removes a target; a count change without a target
 # change is a failure, not a pass).
 # integration_tests minor (Spence review of PR #18): that target's tests live
@@ -56,8 +57,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
-EXPECTED_TARGETS=79
-EXPECTED_MPFR_TARGETS=62
+EXPECTED_TARGETS=80
+EXPECTED_MPFR_TARGETS=63
 
 tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
