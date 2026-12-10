@@ -459,10 +459,26 @@ fn debye_log_value(
     Some(DebyeEval { l, a })
 }
 
+/// Exponent `ed` of the relative error of `M` (below `2^ed`) at width `wi`: the rounding part `A_tot 2^(DEBYE_ROUND_BITS
+/// + 1 − wi)` ([`DebyeEval::a`] plus `|n₂|`, one more bit for `exp`) against the truncation bound `b` of the chosen `n`
+/// (`b = 0` adds nothing: `i64::MIN / 4` loses every `max`), plus one bit for their sum.
+fn debye_rel_err_exp(a_tot: &ExactNum, b: &ExactNum, wi: i64) -> i64 {
+    let ed_r = a_tot
+        .exponent()
+        .unwrap_or(1)
+        .saturating_add(DEBYE_ROUND_BITS + 1 - wi);
+    let ed_b = if b.is_zero() { i64::MIN / 4 } else { b.exponent().unwrap_or(0) };
+    ed_r.max(ed_b).saturating_add(1)
+}
+
 /// Correct bits of a component `c` of `M` (`|M|` exponent `em`) with relative error of `M` below `2^ed`: the error of
-/// `c` is below `2^(em + ed)`, so `e(c) − 1 − (em + ed) − 2` bits (2 for margin).
-fn debye_component_good(ec: i64, em: i64, ed: i64) -> i64 {
-    ec - em - ed - 3
+/// `c` is below `2^(em + ed)`, so `e(c) − 1 − (em + ed) − 2` bits (2 for margin). A zero, NaN or infinite `c` has none
+/// (`−1`: the Ziv loop never accepts it and widens by its full step).
+fn debye_component_good(c: &ExactNum, em: i64, ed: i64) -> i64 {
+    match c.exponent() {
+        Some(ec) if !c.is_zero() => ec - em - ed - 3,
+        _ => -1,
+    }
 }
 
 /// Kelvin functions from the Debye expansion for real `|ν| ≥ 2^16` (negative `ν` only if an integer), `x > 0`.
@@ -532,22 +548,14 @@ pub(super) fn kelvin_debye(
         let mv = lm.exp(w, none, cc);
         // Relative error of M: B (truncation) + δ_r (rounding, |n₂ ln 2| included in A by the bound below).
         let a_tot = ev.a.add(&ExactNum::from_i64(n2, 64).abs(), 64, up);
-        let ed_r = a_tot
-            .exponent()
-            .unwrap_or(1)
-            .saturating_add(DEBYE_ROUND_BITS + 1 - wi);
-        let ed_b = if b.is_zero() { i64::MIN / 4 } else { b.exponent().unwrap_or(0) };
-        let ed = ed_r.max(ed_b).saturating_add(1);
+        let ed = debye_rel_err_exp(&a_tot, &b, wi);
         let em = mv.abs(64, up).exponent()?;
         let (re, im) = mv.into_parts();
         let c = match which {
             KelvinWhich::Ber | KelvinWhich::Ker => re,
             KelvinWhich::Bei | KelvinWhich::Kei => im,
         };
-        let good = match c.exponent() {
-            Some(ec) if !c.is_zero() => debye_component_good(ec, em, ed),
-            _ => -1,
-        };
+        let good = debye_component_good(&c, em, ed);
         Some((c, good))
     });
     if !finite(&m) {
@@ -838,10 +846,103 @@ mod tests {
         ));
     }
 
+    /// `e(c) − em − ed − 3` correct bits for a nonzero finite component, either sign, from `1` down to `2^-1000` and at
+    /// exponents `±2^32`; a zero (either sign), NaN or infinite component has `−1` (cargo-mutants `kelvin_debye.rs:548:25`,
+    /// match guard `!c.is_zero()` -> `true`: a zero, whose exponent field is a value, would get `97` bits at `em = 0`,
+    /// `ed = −100`; `549:18`, `-1` -> `1`).
     #[test]
     fn debye_component_good_margin() {
-        assert_eq!(debye_component_good(0, 0, -70), 67);
-        assert_eq!(debye_component_good(-10, 1, -100), 86);
+        assert_eq!(debye_component_good(&pow2(-1), 0, -70), 67);
+        assert_eq!(debye_component_good(&pow2(-11), 1, -100), 86);
+        for sign in [false, true] {
+            let sg = |v: ExactNum| if sign { v.neg_ref() } else { v };
+            assert_eq!(
+                debye_component_good(&sg(pow2(0)), 1, -70),
+                67,
+                "sign {sign}"
+            );
+            assert_eq!(
+                debye_component_good(&sg(pow2(-1000)), 1, -2000),
+                997,
+                "sign {sign}"
+            );
+            assert_eq!(
+                debye_component_good(&sg(pow2(1 << 32)), (1 << 32) + 1, -(1 << 32)),
+                (1 << 32) - 3,
+                "sign {sign}"
+            );
+            assert_eq!(
+                debye_component_good(&sg(pow2(-(1 << 32))), 1, -(1 << 33)),
+                (1 << 32) - 3,
+                "sign {sign}"
+            );
+            assert_eq!(
+                debye_component_good(&sg(ExactNum::new(64)), 0, -100),
+                -1,
+                "zero, sign {sign}"
+            );
+            assert_eq!(
+                debye_component_good(&sg(ExactNum::new(640)), -200, -200),
+                -1,
+                "zero, sign {sign}"
+            );
+        }
+        for c in [ExactNum::nan(None), crate::ext::INF_POS, crate::ext::INF_NEG] {
+            assert_eq!(debye_component_good(&c, 0, -100), -1);
+        }
+    }
+
+    /// `ed = max(e(A_tot) + DEBYE_ROUND_BITS + 1 − wi, e(b)) + 1`, with `b = 0` never winning (cargo-mutants
+    /// `kelvin_debye.rs:538:46`, `DEBYE_ROUND_BITS + 1` -> `− 1` and `* 1`, `−43` and `−42` for `−41` at `A_tot = 1`,
+    /// `wi = 64`; `539:46`, `i64::MIN / 4` -> `%`, a zero `b` then counts as exponent `0` and gives `1`). Both signs of
+    /// `A_tot`, `wi` from `0` to `2^32`, `b` zero, below and above the rounding part.
+    #[test]
+    fn debye_rel_err_exp_rounding_against_truncation() {
+        let zero = ExactNum::new(64);
+        for sign in [false, true] {
+            let sg = |v: ExactNum| if sign { v.neg_ref() } else { v };
+            let one = sg(pow2(0));
+            assert_eq!(debye_rel_err_exp(&one, &zero, 64), -41, "sign {sign}");
+            assert_eq!(
+                debye_rel_err_exp(&one, &zero.neg_ref(), 64),
+                -41,
+                "sign {sign}"
+            );
+            assert_eq!(debye_rel_err_exp(&one, &zero, 0), 23, "sign {sign}");
+            assert_eq!(debye_rel_err_exp(&one, &pow2(-10), 64), -8, "sign {sign}");
+            assert_eq!(debye_rel_err_exp(&one, &pow2(-100), 64), -41, "sign {sign}");
+            assert_eq!(
+                debye_rel_err_exp(&sg(pow2(40)), &zero, 1 << 32),
+                63 - (1 << 32),
+                "sign {sign}"
+            );
+            assert_eq!(
+                debye_rel_err_exp(&one, &pow2(-(1 << 32)), 1 << 32),
+                23 - (1 << 32),
+                "sign {sign}"
+            );
+        }
+        assert_eq!(debye_rel_err_exp(&ExactNum::nan(None), &zero, 64), -41);
+    }
+
+    /// Past `x = 2^63` the scale `n₂ = ⌊Re L / ln 2⌋` leaves `i64` and the path declines; at `x ≥ 2^256` the first pass runs
+    /// at `w0 + e(x)` bits, above `w0 = 256` (cargo-mutants `kelvin_debye.rs:513:12`, `+` -> `-`: `256 − e(x)` underflows
+    /// `usize` at `e(x) = 257`, a panic with overflow checks on). Every kind, `x = 2^255, 2^256, 2^300`, `ν = 2^16`.
+    #[test]
+    fn debye_declines_when_the_scale_leaves_i64() -> Result<(), String> {
+        for (w, name) in [
+            (KelvinWhich::Ber, "ber"),
+            (KelvinWhich::Bei, "bei"),
+            (KelvinWhich::Ker, "ker"),
+            (KelvinWhich::Kei, "kei"),
+        ] {
+            for e in [255, 256, 300] {
+                if kel(w, &pow2(16), &pow2(e), 64, RoundingMode::ToEven)?.is_some() {
+                    return Err(format!("{name} x = 2^{e}: answered, want None"));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// First and last terms: `n = 1` when one term meets the target; `n = 24` at its own bound, none one bit past it.
