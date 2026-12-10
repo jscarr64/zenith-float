@@ -639,6 +639,148 @@ mod tests {
         Ok(())
     }
 
+    /// `q_ns(n, s)` is `G̃_{n,s}/(q²(1−q²))`, `G̃_{n,s} = Σ_{k=s}^{n−1} F̃_k F̃_{s+n−k−1}` (Dunster (5.23); `f[0]` is `F̃_1`)
+    /// (cargo-mutants `kelvin_debye.rs:179:39` `n - k` -> `n / k` and `179:43` `k - 1` -> `k / 1`, the index of the second factor).
+    /// `(n, s) = (2, 1)` is `F̃_1²/(q²(1−q²)) = q²(1−q²)(5q²−1)²/64 = (q² − 11q⁴ + 35q⁶ − 25q⁸)/64`, written out; the other
+    /// pairs are checked as `(q² − q⁴)·q_ns = G̃_{n,s}`, with `G̃` summed over `i + j = n + s − 1` (`i` from `s` to `n − 1`).
+    #[test]
+    fn q_ns_pairs_f_k_with_f_n_plus_s_minus_k_minus_1() -> Result<(), String> {
+        let mut ps = DebyePolys::new();
+        ps.grow(7).must("grow")?;
+        let q21 = ps.q_ns(2, 1).must("q_ns(2, 1)")?;
+        let want = [0, 0, 1, 0, -11, 0, 35, 0, -25];
+        if q21.len() != want.len() || !q21.iter().zip(want).all(|(c, w)| same(c, &frac(w, 64))) {
+            return Err(format!(
+                "q_ns(2, 1) has {} terms, want {want:?}/64",
+                q21.len()
+            ));
+        }
+        let w = [n(0), n(0), n(1), n(0), ExactNum::from_i8(-1, 64)];
+        let trim = |mut v: Poly| {
+            while v.last().is_some_and(ExactNum::is_zero) {
+                v.pop();
+            }
+            v
+        };
+        for (nn, s) in [(3, 1), (3, 2), (4, 1), (4, 2), (5, 3), (6, 2), (7, 4)] {
+            let mut g: Poly = Vec::from([ex_zero()]);
+            for i in s..nn {
+                let j = s + nn - 1 - i;
+                let (a, b) = (&ps.f[i - 1], &ps.f[j - 1]);
+                g = padd_scaled(g, &pmul(a, b), &n(1));
+            }
+            let got = trim(pmul(&ps.q_ns(nn, s).must("q_ns")?, &w));
+            let want = trim(g);
+            if got.len() != want.len() || !got.iter().zip(&want).all(|(a, b)| same(a, b)) {
+                return Err(format!(
+                    "q_ns({nn}, {s}): (q^2 - q^4) q_ns != G ({} against {} terms)",
+                    got.len(),
+                    want.len()
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// With `r_lo = 0` every power `r_lo^{k+1}` is `0`, so the K bound is the whole integral's: `tot/2` with
+    /// `tot = 1 + 2/(k+1)` (the `ldexp(-1)` that every other branch applies, `½ ∫`). cargo-mutants `kelvin_debye.rs:211:34`
+    /// (`ldexp(-1)` -> `ldexp(1)`) returns `2·tot`, still an upper bound but four times too loose. `pw` is `0` for `r_lo = 0`
+    /// (and when the power underflows); `kelvin_debye` gates only on `x > 0` and `|ν| ≥ 2^16`, so a tiny `x/ν` reaches it.
+    #[test]
+    fn debye_j_bound_k_with_a_zero_power_is_half_the_whole_integral() {
+        let zero = ExactNum::new(64);
+        for (k, want) in [(0, frac(3, 2)), (1, n(1)), (3, frac(3, 4)), (7, frac(5, 8))] {
+            let got = debye_j_bound(k, DebyeKind::K, &zero, &pow2(2));
+            assert!(same(&got, &want), "k = {k}");
+        }
+    }
+
+    /// `debye_e_size` is `Σ_k |c_k|/(k+1)` (64 bits, up), the bound on `|Ẽ_s(q)|` and `|k_s|` (cargo-mutants
+    /// `kelvin_debye.rs:329:40`, `k + 1` -> `k - 1`: at `k = 0` the divisor wraps to `u64::MAX` in the release profile the
+    /// mutants run in (a panic with overflow checks on), at `k = 1` it is zero). `[1, 2, 3]` gives `1/1 + 2/2 + 3/3 = 3` and
+    /// `[-3, 0, 6]` gives `3/1 + 0 + 6/3 = 5`, both exact.
+    #[test]
+    fn debye_e_size_divides_by_k_plus_one() {
+        let v = |xs: &[i8]| {
+            xs.iter()
+                .map(|&x| ExactNum::from_i8(x, 64))
+                .collect::<Vec<_>>()
+        };
+        assert!(same(&debye_e_size(&v(&[1, 2, 3])), &n(3)));
+        assert!(same(&debye_e_size(&v(&[-3, 0, 6])), &n(5)));
+    }
+
+    /// The gate of `kelvin_debye` refuses `x` that is zero, negative, NaN or infinite, and `|ν|` that is NaN, infinite or below
+    /// `2^16` (cargo-mutants `kelvin_debye.rs:481:9` and `482:9`, `||` -> `&&` after `!finite(x)` and after `!x.is_positive()`: a
+    /// negative `x` then goes on and returns a finite value, e.g. `ber_{2^20}(-1)` with exponent `-20507331`). Each row must
+    /// be `None` for all four functions.
+    #[test]
+    fn kelvin_debye_gate_refuses_bad_x_and_nu() -> Result<(), String> {
+        let mut cc = Consts::new().must("consts")?;
+        let nu = n(1 << 20);
+        let bad_x = [
+            ("0", ExactNum::new(64)),
+            ("-1", -n(1)),
+            ("-2^20", -n(1 << 20)),
+            ("-2^30", -n(1 << 30)),
+            ("NaN", ExactNum::nan(None)),
+            ("+inf", crate::ext::INF_POS),
+            ("-inf", crate::ext::INF_NEG),
+        ];
+        let which = [
+            (KelvinWhich::Ber, "ber"),
+            (KelvinWhich::Bei, "bei"),
+            (KelvinWhich::Ker, "ker"),
+            (KelvinWhich::Kei, "kei"),
+        ];
+        for (w, name) in which {
+            for (lab, x) in &bad_x {
+                if kelvin_debye(x, &nu, w, 64, RoundingMode::ToEven, &mut cc).is_some() {
+                    return Err(format!("{name} x = {lab}: answered, want None"));
+                }
+            }
+            let x = n(1 << 20);
+            let bad_nu = [
+                ("NaN", ExactNum::nan(None)),
+                ("+inf", crate::ext::INF_POS),
+                ("-inf", crate::ext::INF_NEG),
+                ("2^16 - 1", n((1 << 16) - 1)),
+            ];
+            for (lab, bn) in &bad_nu {
+                if kelvin_debye(&x, bn, w, 64, RoundingMode::ToEven, &mut cc).is_some() {
+                    return Err(format!("{name} nu = {lab}: answered, want None"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `kelvin_debye` at `x < 1` (exponent of `x` at most 0): the first-pass width `w0 + max(exponent, 0)` stays `w0` (cargo-mutants
+    /// `kelvin_debye.rs:513:12`, `+` -> `*`, gives width `0` at those `x` and the call returns `None`). `ber_{131073}(1/2)` and
+    /// `ber_{131073}(1/4)` at 64 bits, ToEven: the sign, the exponent and the word equal Arb `Re J_ν(x e^{3πi/4})` (python-flint 0.9, 800
+    /// bits, both ends of the ball round alike).
+    #[test]
+    fn kelvin_debye_answers_for_x_below_one() -> Result<(), String> {
+        let mut cc = Consts::new().must("consts")?;
+        let nu = n(131_073);
+        for (den, exp, word) in [
+            (2u64, -2_301_300i64, 0xc1d4_34ac_e65c_b632u64),
+            (4, -2_432_373, 0xc1d4_3021_f1e6_aba2),
+        ] {
+            let x = n(1).div(&n(den), 64, RoundingMode::ToEven);
+            let v = kelvin_debye(&x, &nu, KelvinWhich::Ber, 64, RoundingMode::ToEven, &mut cc)
+                .must(&format!("ber x = 1/{den}"))?;
+            let rp = v.as_raw_parts();
+            if !(rp.negative && rp.exponent == exp && rp.words == [word]) {
+                return Err(format!(
+                    "ber x = 1/{den}: neg {} exp {} words {:x?}, want neg exp {exp} word {word:x}",
+                    rp.negative, rp.exponent, rp.words
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// `P_1 = (5q² − 1)/8`; `k_1 = −1/12`, `k_2 = 0`, `k_3 = 1/360`, `k_5 = −1/1260` (Dunster (5.11)); exact division.
     #[test]
     fn debye_coefficients() -> Result<(), String> {

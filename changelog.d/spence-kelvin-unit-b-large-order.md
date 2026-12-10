@@ -116,3 +116,39 @@
 - num (Kelvin Debye) mutant `kelvin_debye.rs:216:53` (`debye_j_bound`, `part.compare(&tot) < 0` -> `<= 0`) is equivalent: it differs only
   when `compare` is `Some(0)`, i.e. `part` and `tot` are equal values, and then `m = part` and `m = tot` are the same number, so
   `m.ldexp(-1, 64, up)` (`kelvin_debye.rs:217`) is the same. (`None`, an unordered pair, fails both tests alike.)
+- num (Kelvin Debye) test: `debye_e_size_divides_by_k_plus_one` (`kelvin_debye.rs:329:40`, `k as u64 + 1` -> `- 1` in `debye_e_size`): `[1, 2, 3]` gives
+  `1/1 + 2/2 + 3/3 = 3` and `[-3, 0, 6]` gives `5`. Under the mutant the divisor is `u64::MAX` at `k = 0` (wraps in the release profile the mutants
+  run in; it would panic with overflow checks on) and `0` at `k = 1`, so the sum is wrong; red under the mutant (assertion at the `[1, 2, 3]` row,
+  no overflow panic), green on HEAD.
+- num (Kelvin Debye): the `+ -> *` mutant at the same site (`kelvin_debye.rs:329:40`, divisor `k`, zero at `k = 0`) is killed by the same test (red at the `[1, 2, 3]` row).
+- num (Kelvin Debye) test: `kelvin_debye_gate_refuses_bad_x_and_nu` (`kelvin_debye.rs:481:9` and `482:9`, the first and second `||` of the gate: `!finite(x) || !x.is_positive() || !finite(nu) || exponent < 17`).
+  Under either `&&` a negative `x` passes the gate and answers (`ber_{2^20}(-1)`, `(-2^20)`, `(-2^30)` return finite values); the test needs `None` at `x` = 0, -1, -2^20,
+  -2^30, NaN, ±inf and at `|nu|` NaN, ±inf, 2^16 - 1, for all four functions. Red under both mutants, green on HEAD.
+- num (Kelvin Debye) precision-budget mutants `503:43` (`wp0 + 8` -> `- 8`), `505:25` (`192 + 64` -> `- 64`, `* 64`) and `513:12` (`w0 + x.exponent()` -> `-`) are equivalent:
+  - `503:43`: the early `debye_choose_n(.., wp0 + 8)` (`kelvin_debye.rs:503`) only decides whether to go on. `ziv_round` (`catalog.rs:865-877`) starts at `wp = work_p(p)`, the same `wp0`
+    (`kelvin_debye.rs:502`), and its closure runs `debye_choose_n(.., wp + 8)` first (`520-523`); where that finds no `n <= 24` the closure is `None`, `ziv_round` gives `cat_nan()`
+    and `kelvin_debye` returns `None` at `553`. The same `None`, only later.
+  - `505:25`, `513:12`: `w0` and the width of `ev0` serve only `n2 = floor(L/ln 2)` (`507-519`). `n2` is a scaling exponent: the value is `exp(L - n2 ln 2) * 2^n2` (`529-532`, `556`), the error
+    bound counts `|n2|` (`a_tot`, `534`) and the Ziv loop recomputes `L` at its own width `w` (`526-528`), so the rounded result is the correctly rounded value for any `n2` within one of the true
+    floor, which `w0 >= 128` bits (`x` exponent <= 62, else `to_i64` fails and both give `None`, `517-519`) always gives. Checked, not assumed: 720 `kelvin_debye` calls (4 functions, `nu` 2^16 - 1 ... 2^40, `x/nu` 1/8 ... 2^30, `p` 64/200/700; 348 finite)
+    return bit-identical results and flags under each of these four mutants (log `1820-zfuf-debye-diff.log`).
+- num (Kelvin Debye) test: `kelvin_debye_answers_for_x_below_one` (`kelvin_debye.rs:513:12`, `w0 + exponent` -> `w0 * exponent`): at `x = 1/2` and `1/4` (exponent <= 0) the mutant's first-pass
+  width is `0` and the call returns `None`; `ber_{131073}(x)` at 64 bits equals Arb bit for bit (sign, exponent, word). Red under the mutant, green on HEAD. (The earlier equivalence of the `-` mutant at the same site stands:
+  with `x` of exponent <= 62 the width stays above 194; the grid for it had no `x < 1`, and `w0 - max(exponent, 0)` equals `w0` there.)
+- num (Kelvin Debye) mutants `538:46` (`DEBYE_ROUND_BITS + 1 - wi` -> `- 1`, `* 1`), `539:46` (`i64::MIN / 4` -> `% 4`) and `548:25` (match guard `!c.is_zero()` -> `true`) are equivalent in output:
+  - `538:46`: `ed_r` is the claimed exponent of the relative error of `M`. The rounding bound is `|ΔL| <= A 2^(8+10-w)` (`kelvin_debye.rs:338-343`), so claims `A 2^(19-w)` (`- 1`) and `A 2^(20-w)` (`* 1`)
+    are still above it; a sound claim only changes how soon `ziv_round` accepts, and the accepted value is the correctly rounded one either way (`catalog.rs:883`).
+  - `539:46`: the branch `b.is_zero()` is never taken: `b = om * e` (`debye_bound`, `kelvin_debye.rs:~275-278`) with `om = omega * nu^-n`, `omega >= 2 * maj(P_n) > 0` (`P_n` is nonzero, every `J_k` bound is positive:
+    `tot >= 1` or a quotient `> 0`), `nu^-n >= 2^-384` for `nu >= 2^16`, `n <= 24`, and every step rounds up, so `b > 0`; `i64::MIN % 4 == 0` against `i64::MIN / 4` is then never used.
+  - `548:25`: `ziv_round` never accepts a zero value (`!v.is_zero()` at `catalog.rs:883`), and `good` is used only there and in the widening step; `c` zero would be rejected whatever `good` is, so only the widening schedule could differ.
+  - A differential dump over 144 `kelvin_debye` calls at `x` = 1/4 ... 100 (4 functions, `nu` 2^17+1, 2^20, 2^24, `p` 64/200) is bit-identical to HEAD under the `538` (both), `539` and `548` mutants (log `1844-zfuf-debye-diff3b.log`).
+- num (Kelvin Debye) mutant `549:18` (`_ => -1` -> `1`, the `good` of a zero or non-finite component) is equivalent in output for the same reason as `548:25`: `ziv_round` rejects a zero value (`catalog.rs:883`) and a non-finite one (`catalog.rs:879-881`)
+  whatever `good` is, and `good` otherwise only sets the widening step (`catalog.rs:886-888`: `short = p + 2w - good` is `p + 129` against `p + 127`, then `max(.., wp/2)`), so only the schedule differs.
+- num (0F1) test: `hypgeom_0f1_sum_switches_at_four_terms` (`hypgeom_pfq.rs:223:14` `||` -> `&&`, `223:10` `<` -> `==` and `>`, in `if n < 4 || p < 128`). `a = 2 + i`, `z = 5 - 4 i`, `p = 128`: `n = 2, 3` must equal the
+  forward sum, `n = 4, 5` the binary-splitting sum, and the two sums are asserted to differ (last bits, RoundingMode::None). Red under all three mutants (at `n = 2`: not the forward sum), green on HEAD. This pins the
+  private helper; both sums compute the same series, so callers see only the last bits of the working precision, which Ziv covers.
+- num (0F1): the `<` -> `<=` mutant at the same site (`hypgeom_pfq.rs:223:10`, `n <= 4 || p < 128`) is killed by the same test (red at `n = 4`: not the binary-splitting sum).
+- num (0F1): the `p < 128` -> `p == 128` mutant (`hypgeom_pfq.rs:223:19`) is killed by the same test (red at `n = 4`, `p = 128`).
+- num (0F1) test: `hypgeom_0f1_sum_switches_at_128_bits` (`hypgeom_pfq.rs:223:19`, `p < 128` -> `==` and `>`): `p = 64` and `p = 192`, `n = 4, 5`: forward at 64 bits, binary splitting at 192. Red under both mutants (at `p = 64`, `n = 4`: not
+  the forward sum), green on HEAD.
+- num (0F1): the `p < 128` -> `p <= 128` mutant (`hypgeom_pfq.rs:223:19`) is killed by `hypgeom_0f1_sum_switches_at_four_terms` (its `p = 128`, `n = 4` row; red: not the binary-splitting sum).
