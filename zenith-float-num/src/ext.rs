@@ -8994,7 +8994,6 @@ mod grid_digest_tests {
         let mut cc = crate::Consts::new()?;
         let mut h = DefaultHasher::new();
         let mut count = 0usize;
-        let mut held_f20 = 0usize;
         let mut held_f26 = 0usize;
         let mut held_f27 = 0usize;
         let mut held_logb = 0usize;
@@ -9048,8 +9047,11 @@ mod grid_digest_tests {
                     count += 8;
                     for b in [2usize, 4, 6] {
                         let r = operand(i).log(&operand(b), p, rm, &mut cc);
-                        // F-20 (N-5): log(x, x) = 1 is exact, but ToEven at p = 64 flags it inexact.
-                        let f20 = i == b && r.inexact();
+                        // F-20 (N-5) is fixed: log(x, x) = 1 is exact and unflagged in every mode, and hashed.
+                        assert!(
+                            i != b || r.is_nan() || !r.inexact(),
+                            "logb(x, x) flagged inexact: {r:?}"
+                        );
                         // F-26: logb(x, 1) for 0 < x < 1 is +Inf; the signed pole gives -Inf (P20, POLE-01, MPFR).
                         // Operand 2 is 1. logb(1, 1) -> NaN is right and stays hashed.
                         let x = operand(i);
@@ -9062,13 +9064,12 @@ mod grid_digest_tests {
                         // F-27: logb(+-0, b) is NaN; the pole rule (P20 POLE-04, ln(+-0) = -Inf, read as
                         // ln(x) / ln(b) as for F-26) gives +Inf for 0 < b < 1 and -Inf for b = 1 (MPFR, mpmath).
                         let f27 = x.is_zero() && r.is_nan();
-                        held_f20 += usize::from(f20);
                         held_f26 += usize::from(f26);
                         held_f27 += usize::from(f27);
                         dd_held(
                             &mut h,
                             &mut held_logb,
-                            f20 || f26 || f27,
+                            f26 || f27,
                             DigestCell {
                                 op: "logb",
                                 args: &[&operand(i), &operand(b)],
@@ -9084,16 +9085,13 @@ mod grid_digest_tests {
             }
         }
         assert_eq!(count, 13 * 2 * 2 * 11);
-        // F-20 (N-5, ZF-M27): logb(third(64), third(64)) and logb(third(320), third(320)) at p = 64 ToEven (exactly 1,
-        // flagged inexact) are not hashed
-        assert_eq!(held_f20, 2);
         // F-26 (ZF-M27): logb(x, 1) = +Inf for x in {third(64), third(320), operand 21}, p = 64 and 200, ToEven and
         // Down (the modes this loop runs), not hashed
         assert_eq!(held_f26, 12);
         // F-27 (ZF-M27): logb(x, b) = NaN for x = +0 and -0, b in {1, third(64), third(320)}, p = 64 and 200, ToEven
         // and Down, not hashed. logb(1, 1) -> NaN stays hashed.
         assert_eq!(held_f27, 24);
-        assert_eq!(held_logb, held_f20 + held_f26 + held_f27);
+        assert_eq!(held_logb, held_f26 + held_f27);
         println!("ziv entry points digest = {}", h.finish());
         // Re-recorded: the old value (2_735_357_469_467_868_262) pinned a wrong `log1p` result for the positive
         // subnormal operand 21 with `Down` (the argument itself instead of the argument minus one grid unit);
@@ -9104,7 +9102,9 @@ mod grid_digest_tests {
         // Re-pinned (F9d-7): was 15_733_382_221_161_312_340, with the 2 F-20 logb(x, x) cells in.
         // Re-pinned (F9d-14): was 7_247_571_894_832_860_161, with the 12 F-26 logb(x, 1) = +Inf cells in.
         // Re-pinned (F9d-16): was 16_270_962_408_906_483_201, with the 24 F-27 logb(+-0, b) = NaN cells in.
-        assert_eq!(h.finish(), 14_118_851_892_563_545_474);
+        // Re-pinned (log-exact): was 14_118_851_892_563_545_474 with the 2 F-20 logb(x, x) cells held out; the same
+        // code with exactly those cells held out still gives it, so only they changed (now exact and unflagged, hashed).
+        assert_eq!(h.finish(), 3_643_439_438_048_793_796);
         Ok(())
     }
 
@@ -9116,7 +9116,6 @@ mod grid_digest_tests {
         let mut cc = crate::Consts::new()?;
         let mut h = DefaultHasher::new();
         let mut count = 0usize;
-        let mut held_f20 = 0usize;
         // (x, base, expected exact result or None when the result is not exact)
         let cases: [(ExactNum, ExactNum, Option<ExactNum>); 8] = [
             (
@@ -9157,31 +9156,22 @@ mod grid_digest_tests {
                     if let Some(w) = &want {
                         assert!(ExactNum::sub_ref(&got, w, 64, RoundingMode::ToEven).is_zero());
                     }
-                    // F-20 (N-5): an exact result flagged inexact (ToEven at p = 64 and 128) is a known-wrong flag.
-                    let f20 = want.is_some() && got.inexact();
-                    dd_held(
-                        &mut h,
-                        &mut held_f20,
-                        f20,
-                        DigestCell {
-                            op: "logb",
-                            args: &[&x, &b],
-                            ints: &[],
-                            p,
-                            rm,
-                            r: &got,
-                        },
-                    )?;
+                    // F-20 (N-5) is fixed: an exact result is unflagged in every mode, and every cell is hashed.
+                    assert!(
+                        want.is_none() || !got.inexact(),
+                        "exact log flagged inexact: {got:?}"
+                    );
+                    dd(&mut h, "logb", &[&x, &b], &[], p, rm, &got)?;
                     count += 1;
                 }
             }
         }
         assert_eq!(count, 8 * 4 * 3);
-        // F-20 (N-5, ZF-M27): the five exact cases at p = 64 and 128 in ToEven (flagged inexact) are not hashed
-        assert_eq!(held_f20, 10);
         println!("log exact digest = {}", h.finish());
         // Re-pinned (F9d-7): was 11_246_996_610_564_981_343, with the 10 F-20 cells in.
-        assert_eq!(h.finish(), 4_476_836_513_075_177_053);
+        // Re-pinned (log-exact): was 4_476_836_513_075_177_053 with the 10 F-20 cells held out; the same code with
+        // exactly those cells held out still gives it, so only they changed (now exact and unflagged, hashed).
+        assert_eq!(h.finish(), 5_188_671_040_694_229_412);
         Ok(())
     }
 

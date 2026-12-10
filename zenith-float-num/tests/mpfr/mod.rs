@@ -22,6 +22,7 @@ pub mod extra_modes_seeded;
 pub mod full_prec_exact_mpfr;
 pub mod fuzz_round_modes;
 pub mod i64_edges;
+pub mod log_exact_mpfr;
 pub mod mag_parts;
 pub mod mp12_dim_mpfr;
 pub mod none_underflow_pins;

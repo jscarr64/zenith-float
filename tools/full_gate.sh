@@ -2,7 +2,7 @@
 # Canonical full gate. usage: tools/full_gate.sh TAG
 # 64-bit host only (P6; Jeff 2026-11-10 19:15 CT): no 32-bit target is built, linted or tested here
 # (tools/test_full_gate_64bit_only.sh, run in the unsafe-scan step, keeps it that way).
-# Every step runs under `timeout` (STEP_TIMEOUT, default 20m; build-debug, features-random-serde and prepublish default to 90m (Jeff 2026-11-24 9:27 AM CT); the mpfr step uses MPFR_STEP_TIMEOUT, default 40m); the rc of each step is written to $T/TAG.rc and its
+# Every step runs under `timeout` (STEP_TIMEOUT, default 20m; build-debug, features-random-serde and prepublish default to 90m (Jeff 2026-11-24 9:27 AM CT); the mpfr step uses MPFR_STEP_TIMEOUT, default 40m; the rule-checks step uses RULE_CHECKS_STEP_TIMEOUT, default 30m); the rc of each step is written to $T/TAG.rc and its
 # output to $T/TAG-<step>.log (T, else ZF_GATE_LOG_DIR, else $HOME/rusty-work/logs/zf-gate/<sha>-<time>; never /tmp). REPO selects the checkout (default: this one).
 # The library rules run first (Jeff 2026-11-23 07:43 CT): rules-scan, no-clone-progress, fmt, then target-dir, then clippy.
 # CARGO_TARGET_DIR is REQUIRED and belongs to one worktree (Paul, 2026-10-23: /tmp/target-<agent>-<worktree>). The
@@ -63,6 +63,7 @@ run() {
   log_step_start "$name"; ln -sf "$T/$tag-$name.log" "$(_pl_out)"  # nested: own out file, never the parent's
   to=${STEP_TIMEOUT:-20m}
   [[ $name == mpfr ]] && to=${MPFR_STEP_TIMEOUT:-40m}  # mpfr: integration_tests alone is ~1090 s
+  [[ $name == rule-checks ]] && to=${RULE_CHECKS_STEP_TIMEOUT:-30m}  # rule-checks: the mutation sweep ran 17-20 min at -j 4 (Jeff 2026-12-09 2:47 PM CT: -j 8 and 30m)
   # Debug workspace suites (no --release): post-985b100 tests are heavier;
   # 20m was not enough for build-debug at 6e2165e, nor for
   # features-random-serde at f17d6ee (exit 124, tests still passing).
@@ -132,7 +133,7 @@ run mpfr "MPFR_TIER=${MPFR_TIER:-full} tools/fresh_test_run.sh cargo test -p zen
 run oracle-env "tools/oracle_env_selftest.sh"
 # rule checks (plan v2 step 1, Jeff 2026-11-25): drift cap, pre-commit unpushed cap, pre-push hook, PR-done, daily sweep, scoped gate; selftests
 # plus the hand-mutation sweep (every flipped comparison/threshold must be caught). No network, no cargo. See tools/RULE_CHECKS.md
-run rule-checks "tools/drift_check_selftest.sh && tools/pr_done_check_selftest.sh && tools/pre_push_selftest.sh && tools/rule_checks_daily_selftest.sh && tools/scoped_gate_selftest.sh && tools/rule_checks_mutation.sh"
+run rule-checks "tools/drift_check_selftest.sh && tools/pr_done_check_selftest.sh && tools/pre_push_selftest.sh && tools/rule_checks_daily_selftest.sh && tools/scoped_gate_selftest.sh && tools/rule_checks_mutation.sh -j 8"
 run audit "cargo audit --deny warnings"
 run no-intrinsics "bash scripts/ci_no_intrinsics.sh"
 run unsafe-scan "bash tools/test_full_gate_64bit_only.sh && bash tools/test_commit_msg_agent_trailer.sh && bash tools/test_prepublish_serde_dedupe.sh && bash tools/test_use_rust_1_99_offline.sh && bash tools/test_fail_closed.sh && bash tools/test_rounding_mode_matrices.sh && bash tools/test_full_gate_threads.sh && bash tools/test_full_gate_stable_libtest_flags.sh && bash tools/test_full_gate_debug_suite_timeouts.sh && bash tools/test_rules_enforcement.sh && bash tools/no_suppress_selftest.sh && bash tools/no_suppress_scan.sh && bash tools/pre_push_selftest.sh && bash tools/test_max_precision_single_def.sh && bash tools/gate_unsafe_scan.sh"
