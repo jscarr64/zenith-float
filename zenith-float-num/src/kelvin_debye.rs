@@ -1162,7 +1162,8 @@ mod tests {
         Ok(if neg { v.neg_ref() } else { v })
     }
 
-    /// The result past the exponent range at `p` bits, by its sign and `rm` only: an overflow is `±Inf`, or `±MAX(p)`
+    /// The result past the exponent range at `p` bits (`p` may be above `MAX_PRECISION`: the body ops, not the public
+    /// doors, build the expected `±MAX(p)` and `±min_positive(p)`), by its sign and `rm` only: an overflow is `±Inf`, or `±MAX(p)`
     /// when `rm` rounds toward zero for that sign; an underflow is `±0`, or `±min_positive(p)` when `rm` rounds away.
     fn is_past(v: &ExactNum, over: bool, neg: bool, p: usize, rm: RoundingMode) -> bool {
         let toward = match rm {
@@ -1180,7 +1181,7 @@ mod tests {
         let sign_ok = v.is_negative() == neg;
         match (over, toward, away) {
             (true, true, _) => {
-                sign_ok && same(&v.abs_ref(), &ExactNum::max_value(p)) && v.inexact()
+                sign_ok && same(&v.abs_ref(), &ExactNum::max_value_body(p)) && v.inexact()
             }
             (true, false, _) => {
                 if neg {
@@ -1190,7 +1191,7 @@ mod tests {
                 }
             }
             (false, _, true) => {
-                sign_ok && same(&v.abs_ref(), &ExactNum::min_positive(p)) && v.inexact()
+                sign_ok && same(&v.abs_ref(), &ExactNum::min_positive_body(p)) && v.inexact()
             }
             (false, _, false) => sign_ok && v.is_zero() && v.inexact(),
         }
