@@ -122,14 +122,24 @@ fn i_series_nu_sum_bits(z: &ExactComplex, nu: &ExactComplex) -> Option<usize> {
         return None;
     }
     let up = RoundingMode::Up;
-    let az = z.abs(64, up);
-    let num = ExactNum::mul_ref(&az, &az, 64, up).mul(&ExactNum::from_word(36744, 64), 64, up);
-    let den = ExactNum::add_ref(nu.re(), &ExactNum::from_u8(1, 64), 64, RoundingMode::Down).mul(
-        &ExactNum::from_word(4 * 25469, 64),
+    let az = z.abs_body(64, up);
+    let num = ExactNum::mul_ref_body(&az, &az, 64, up).mul_body(
+        &ExactNum::from_word_body(36744, 64),
+        64,
+        up,
+    );
+    let den = ExactNum::add_ref_body(
+        nu.re(),
+        &ExactNum::from_u8_body(1, 64),
+        64,
+        RoundingMode::Down,
+    )
+    .mul_body(
+        &ExactNum::from_word_body(4 * 25469, 64),
         64,
         RoundingMode::Down,
     );
-    let b = num.div(&den, 64, up).to_i64(up).ok()?;
+    let b = num.div_body(&den, 64, up).to_i64(up).ok()?;
     if b > 1 << 40 {
         return None;
     }
@@ -151,28 +161,32 @@ fn i_series_tail_exp(z: &ExactComplex, nu: &ExactComplex, n: usize) -> Option<Ex
         return None;
     }
     let (up, down) = (RoundingMode::Up, RoundingMode::Down);
-    let az = z.abs(64, up);
-    let w = ExactNum::mul_ref(&az, &az, 64, up).ldexp(-2, 64, up);
+    let az = z.abs_body(64, up);
+    let w = ExactNum::mul_ref_body(&az, &az, 64, up).ldexp_body(-2, 64, up);
     let den = |k: usize| {
-        let a = ExactNum::add_ref(
+        let a = ExactNum::add_ref_body(
             nu.re(),
-            &ExactNum::from_word((k + 1) as crate::Word, 64),
+            &ExactNum::from_word_body((k + 1) as crate::Word, 64),
             64,
             down,
         );
-        a.mul(&ExactNum::from_word((k + 1) as crate::Word, 64), 64, down)
+        a.mul_body(
+            &ExactNum::from_word_body((k + 1) as crate::Word, 64),
+            64,
+            down,
+        )
     };
-    let mut m = ExactNum::from_word(1, 64);
+    let mut m = ExactNum::from_word_body(1, 64);
     for k in 0..n - 1 {
-        m = m.mul(&w, 64, up).div(&den(k), 64, up);
+        m = m.mul_body(&w, 64, up).div_body(&den(k), 64, up);
     }
-    let r = ExactNum::div_ref(&w, &den(n - 1), 64, up);
-    let one = ExactNum::from_word(1, 64);
+    let r = ExactNum::div_ref_body(&w, &den(n - 1), 64, up);
+    let one = ExactNum::from_word_body(1, 64);
     if r.abs_cmp(&one).is_none_or(|c| c >= 0) {
         return None;
     }
-    let q = ExactNum::sub_ref(&one, &r, 64, down);
-    let tail = m.mul(&r, 64, up).div(&q, 64, up);
+    let q = ExactNum::sub_ref_body(&one, &r, 64, down);
+    let tail = m.mul_body(&r, 64, up).div_body(&q, 64, up);
     if tail.is_zero() {
         return Some(Exponent::MIN / 2);
     }
@@ -234,7 +248,7 @@ const I_SERIES_LOG2_COST_CAP: u64 = 32;
 fn i_series_log2_terms(z: &ExactComplex, nu: &ExactComplex, bits: usize) -> u64 {
     // |z| rounded up: a working-precision `z` just below a power of two (the rotated Kelvin
     // argument at x = 2^18) must not lower the bound by a whole binade.
-    let az = z.abs(64, RoundingMode::Up);
+    let az = z.abs_body(64, RoundingMode::Up);
     let Some(ez) = az.exponent().filter(|_| !az.is_zero()) else {
         return 0;
     };

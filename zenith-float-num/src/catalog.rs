@@ -1425,43 +1425,49 @@ fn kelvin_hankel_sum(
     let none = RoundingMode::None;
     let bessel = matches!(which, KelvinWhich::Ber | KelvinWhich::Bei);
     // A = A1 + h·Ah, B = B1 + h·Bh with h = 1/√2.
-    let mut a1 = ExactNum::new(w);
-    let mut ah = ExactNum::new(w);
-    let mut b1 = ExactNum::new(w);
-    let mut bh = ExactNum::new(w);
-    let mut l1 = ExactNum::new(w);
-    let four_nu2 = ExactNum::mul_ref(nu, nu, w, none).ldexp(2, w, none);
-    let mut u = ExactNum::from_u8(1, w);
+    let mut a1 = ExactNum::new_body(w);
+    let mut ah = ExactNum::new_body(w);
+    let mut b1 = ExactNum::new_body(w);
+    let mut bh = ExactNum::new_body(w);
+    let mut l1 = ExactNum::new_body(w);
+    let four_nu2 = ExactNum::mul_ref_body(nu, nu, w, none).ldexp_body(2, w, none);
+    let mut u = ExactNum::from_u8_body(1, w);
     let mut ended = false;
     for k in 0..KELVIN_SIGN_MAX_TERMS {
-        l1 = l1.add(&u.abs_ref(), w, RoundingMode::Up);
+        l1 = l1.add_body(&u.abs_ref(), w, RoundingMode::Up);
         match k % 8 {
-            0 => a1 = a1.add(&u, w, none),
+            0 => a1 = a1.add_body(&u, w, none),
             1 => {
-                ah = ah.add(&u, w, none);
-                bh = bh.add(&u, w, none);
+                ah = ah.add_body(&u, w, none);
+                bh = bh.add_body(&u, w, none);
             }
-            2 => b1 = b1.add(&u, w, none),
+            2 => b1 = b1.add_body(&u, w, none),
             3 => {
-                ah = ah.sub(&u, w, none);
-                bh = bh.add(&u, w, none);
+                ah = ah.sub_body(&u, w, none);
+                bh = bh.add_body(&u, w, none);
             }
-            4 => a1 = a1.sub(&u, w, none),
+            4 => a1 = a1.sub_body(&u, w, none),
             5 => {
-                ah = ah.sub(&u, w, none);
-                bh = bh.sub(&u, w, none);
+                ah = ah.sub_body(&u, w, none);
+                bh = bh.sub_body(&u, w, none);
             }
-            6 => b1 = b1.sub(&u, w, none),
+            6 => b1 = b1.sub_body(&u, w, none),
             _ => {
-                ah = ah.add(&u, w, none);
-                bh = bh.sub(&u, w, none);
+                ah = ah.add_body(&u, w, none);
+                bh = bh.sub_body(&u, w, none);
             }
         }
         let n = k + 1;
-        let odd = ExactNum::from_word(2 * n - 1, WORD_BIT_SIZE);
-        let num = ExactNum::sub_ref(&four_nu2, &ExactNum::mul_ref(&odd, &odd, w, none), w, none);
-        let den = ExactNum::mul_ref(&ExactNum::from_word(8 * n, WORD_BIT_SIZE), x, w, none);
-        u = ExactNum::mul_ref(&u, &num, w, none).div(&den, w, none);
+        let odd = ExactNum::from_word_body(2 * n - 1, WORD_BIT_SIZE);
+        let num = ExactNum::sub_ref_body(
+            &four_nu2,
+            &ExactNum::mul_ref_body(&odd, &odd, w, none),
+            w,
+            none,
+        );
+        let den =
+            ExactNum::mul_ref_body(&ExactNum::from_word_body(8 * n, WORD_BIT_SIZE), x, w, none);
+        u = ExactNum::mul_ref_body(&u, &num, w, none).div_body(&den, w, none);
         if bessel {
             u = u.neg();
         }
@@ -1473,18 +1479,20 @@ fn kelvin_hankel_sum(
     if !ended {
         return None;
     }
-    let h = ExactNum::from_u8(2, w).sqrt(w, none).ldexp(-1, w, none);
-    let a = a1.add(&ExactNum::mul_ref(&h, &ah, w, none), w, none);
-    let b = b1.add(&ExactNum::mul_ref(&h, &bh, w, none), w, none);
-    let ca = ExactNum::mul_ref(c, &a, w, none);
-    let sb = ExactNum::mul_ref(s, &b, w, none);
-    let sa = ExactNum::mul_ref(s, &a, w, none);
-    let cb = ExactNum::mul_ref(c, &b, w, none);
+    let h = ExactNum::from_u8_body(2, w)
+        .sqrt_body(w, none)
+        .ldexp_body(-1, w, none);
+    let a = a1.add_body(&ExactNum::mul_ref_body(&h, &ah, w, none), w, none);
+    let b = b1.add_body(&ExactNum::mul_ref_body(&h, &bh, w, none), w, none);
+    let ca = ExactNum::mul_ref_body(c, &a, w, none);
+    let sb = ExactNum::mul_ref_body(s, &b, w, none);
+    let sa = ExactNum::mul_ref_body(s, &a, w, none);
+    let cb = ExactNum::mul_ref_body(c, &b, w, none);
     let t = match which {
-        KelvinWhich::Ber => ca.add(&sb, w, none),
-        KelvinWhich::Bei => sa.sub(&cb, w, none),
-        KelvinWhich::Ker => ca.sub(&sb, w, none),
-        KelvinWhich::Kei => sa.add(&cb, w, none).neg(),
+        KelvinWhich::Ber => ca.add_body(&sb, w, none),
+        KelvinWhich::Bei => sa.sub_body(&cb, w, none),
+        KelvinWhich::Ker => ca.sub_body(&sb, w, none),
+        KelvinWhich::Kei => sa.add_body(&cb, w, none).neg(),
     };
     Some((t, l1))
 }
@@ -1504,16 +1512,16 @@ fn kelvin_sign_stop(q: &ExactNum, bessel: bool) -> Option<i64> {
 fn kelvin_hankel_guard(q: &ExactNum, cap: u8, bessel: bool) -> Option<i64> {
     let up = RoundingMode::Up;
     if !q
-        .compare(&ExactNum::from_u8(cap, 64))
+        .compare(&ExactNum::from_u8_body(cap, 64))
         .is_some_and(|o| o <= 0)
     {
         return None;
     }
     let c = if bessel { 642 } else { 145 };
-    ExactNum::mul_ref(q, &ExactNum::from_word(c, WORD_BIT_SIZE), 64, up)
-        .div(&ExactNum::from_u8(100, 64), 64, up)
-        .add(
-            &ExactNum::from_u8(1, 64).ldexp(-40, 64, RoundingMode::None),
+    ExactNum::mul_ref_body(q, &ExactNum::from_word_body(c, WORD_BIT_SIZE), 64, up)
+        .div_body(&ExactNum::from_u8_body(100, 64), 64, up)
+        .add_body(
+            &ExactNum::from_u8_body(1, 64).ldexp_body(-40, 64, RoundingMode::None),
             64,
             up,
         )
@@ -1578,7 +1586,7 @@ fn kelvin_asymp_trig_neg(
     let Some((t, _)) = kelvin_hankel_sum(x, nu, which, &c, &s, stop, wrk) else {
         return Some(None);
     };
-    let bound = ExactNum::from_u8(1, wrk).ldexp(-16, wrk, none);
+    let bound = ExactNum::from_u8_body(1, wrk).ldexp_body(-16, wrk, none);
     if !matches!(t.abs_ref().compare(&bound), Some(ord) if ord > 0) {
         return Some(None);
     }
@@ -2027,7 +2035,7 @@ fn kelvin_hankel_q(
     }
     let up = RoundingMode::Up;
     let anu = nu.abs_ref();
-    let q = ExactNum::mul_ref(&anu, &anu, 64, up).div(x, 64, up);
+    let q = ExactNum::mul_ref_body(&anu, &anu, 64, up).div_body(x, 64, up);
     let f = kelvin_hankel_guard(
         &q,
         KELVIN_HANKEL_MAX_Q,
@@ -2037,13 +2045,13 @@ fn kelvin_hankel_q(
         return Some(ExactNum::nan(Some(Error::PrecisionRetryExhausted)));
     }
     let w0 = 192;
-    let sqrt2 = ExactNum::from_u8(2, w0).sqrt(w0, RoundingMode::None);
-    let ln2 = cc.ln_2(w0, RoundingMode::None);
-    let n = ExactNum::div_ref(x, &sqrt2, w0, RoundingMode::None)
-        .div(&ln2, w0, RoundingMode::None)
+    let sqrt2 = ExactNum::from_u8_body(2, w0).sqrt_body(w0, RoundingMode::None);
+    let ln2 = cc.ln_2_body(w0, RoundingMode::None);
+    let n = ExactNum::div_ref_body(x, &sqrt2, w0, RoundingMode::None)
+        .div_body(&ln2, w0, RoundingMode::None)
         .to_i64(RoundingMode::Down)
         .ok()?;
-    let n_num = ExactNum::from_word(u64::try_from(n).ok()?, WORD_BIT_SIZE);
+    let n_num = ExactNum::from_word_body(u64::try_from(n).ok()?, WORD_BIT_SIZE);
     // `kelvin_hankel_q_eval` is `None` here only when `kelvin_hankel_sum` does not stop within `KELVIN_SIGN_MAX_TERMS`
     // terms (its other `?` are width conversions that cannot fail for `p ≤ 2^16` and exponents of a nonzero `t` and
     // `l1`; the bound above assumes `K ≤ 512`); that happens below `2^16` (from `p ≈ 1700` at `|ν| = 2^32`,
@@ -2065,7 +2073,7 @@ fn kelvin_hankel_q(
         KelvinWhich::Ber | KelvinWhich::Bei => n,
         KelvinWhich::Ker | KelvinWhich::Kei => -n,
     };
-    let mut v = m.ldexp(scale, p, rm);
+    let mut v = m.ldexp_body(scale, p, rm);
     v.set_inexact(true);
     Some(v)
 }
@@ -2093,35 +2101,35 @@ fn kelvin_hankel_q_eval(
     let w = word_p(wp.checked_add(WORD_BIT_SIZE)?.checked_add(fu)?);
     let wi = i64::try_from(w).ok()?;
     let none = RoundingMode::None;
-    let sqrt2 = ExactNum::from_u8(2, w).sqrt(w, none);
-    let xi = ExactNum::div_ref(x, &sqrt2, w, none);
-    let ln2 = cc.ln_2(w, none);
-    let r = ExactNum::sub_ref(&xi, &ExactNum::mul_ref(n_num, &ln2, w, none), w, none);
-    let pi = cc.pi(w, none);
-    let half_pi_nu = ExactNum::mul_ref(nu, &pi, w, none).ldexp(-1, w, none);
-    let eighth = pi.ldexp_ref(-3, w, none);
+    let sqrt2 = ExactNum::from_u8_body(2, w).sqrt_body(w, none);
+    let xi = ExactNum::div_ref_body(x, &sqrt2, w, none);
+    let ln2 = cc.ln_2_body(w, none);
+    let r = ExactNum::sub_ref_body(&xi, &ExactNum::mul_ref_body(n_num, &ln2, w, none), w, none);
+    let pi = cc.pi_body(w, none);
+    let half_pi_nu = ExactNum::mul_ref_body(nu, &pi, w, none).ldexp_body(-1, w, none);
+    let eighth = pi.ldexp_ref_body(-3, w, none);
     let bessel = matches!(which, KelvinWhich::Ber | KelvinWhich::Bei);
     let theta = if bessel {
-        xi.add(&half_pi_nu, w, none).sub(&eighth, w, none)
+        xi.add_body(&half_pi_nu, w, none).sub_body(&eighth, w, none)
     } else {
-        xi.add(&half_pi_nu, w, none).add(&eighth, w, none)
+        xi.add_body(&half_pi_nu, w, none).add_body(&eighth, w, none)
     };
-    let c = theta.cos(w, none, cc);
-    let s = theta.sin(w, none, cc);
+    let c = theta.cos_body(w, none, cc);
+    let s = theta.sin_body(w, none, cc);
     let (t, l1) = kelvin_hankel_sum(x, nu, which, &c, &s, 53 - wi - f, w)?;
     if t.is_zero() {
         return Some((t, 0));
     }
     let good = kelvin_hankel_q_good(wi, t.exponent()?, l1.exponent()?);
-    let two_x = x.ldexp_ref(1, w, none);
+    let two_x = x.ldexp_ref_body(1, w, none);
     let m = if bessel {
-        let er = r.exp(w, none, cc);
-        let two_pi_x = ExactNum::mul_ref(&pi, &two_x, w, none);
-        ExactNum::mul_ref(&t, &er, w, none).div(&two_pi_x.sqrt(w, none), w, none)
+        let er = r.exp_body(w, none, cc);
+        let two_pi_x = ExactNum::mul_ref_body(&pi, &two_x, w, none);
+        ExactNum::mul_ref_body(&t, &er, w, none).div_body(&two_pi_x.sqrt_body(w, none), w, none)
     } else {
-        let er = r.neg().exp(w, none, cc);
-        let ratio = pi.div(&two_x, w, none).sqrt(w, none);
-        ExactNum::mul_ref(&t, &er, w, none).mul(&ratio, w, none)
+        let er = r.neg().exp_body(w, none, cc);
+        let ratio = pi.div_body(&two_x, w, none).sqrt_body(w, none);
+        ExactNum::mul_ref_body(&t, &er, w, none).mul_body(&ratio, w, none)
     };
     Some((m, good))
 }
