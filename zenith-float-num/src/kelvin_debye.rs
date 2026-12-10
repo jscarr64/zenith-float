@@ -15,7 +15,7 @@
 //! `|q| = (1+u²)^{-1/4}` and `|dq| = ½ (1+u²)^{-3/4} du`, so `∫|P dq| ≤ Σ_k |c_k| J_k` ([`debye_j_bound`]).
 
 use super::{finite, word_p, ziv_round, KelvinWhich};
-use crate::defs::WORD_BIT_SIZE;
+use crate::defs::{EXPONENT_MAX, EXPONENT_MIN, WORD_BIT_SIZE};
 use crate::Consts;
 use crate::ExactComplex;
 use crate::ExactNum;
@@ -31,6 +31,13 @@ const DEBYE_EXACT_P: usize = 640;
 const DEBYE_MIN_NU_EXP: i64 = 17;
 /// Bits the rounding of the value costs at width `w`, against `A` ([`DebyeEval::a`]): `|ΔL| ≤ A 2^(DEBYE_ROUND_BITS − w)`.
 const DEBYE_ROUND_BITS: i64 = 20;
+/// Width in bits (four words) of the first pass that fixes the scale `n₂ = ⌊Re L / ln 2⌋` for `x < 1`;
+/// [`debye_first_pass_width`] adds the exponent bits of `x`. `n₂` only scales `M = exp(L − n₂ ln 2)`, which the Ziv loop
+/// computes with the `n₂` chosen here.
+const DEBYE_FIRST_PASS_BITS: usize = 256;
+/// Precision of the sign pass: where the bound does not certify `p` but `M 2^{n₂}` is certainly outside the exponent
+/// range ([`debye_out_of_range`]), `M` rounded to this many bits gives the sign, and the sign and `rm` give the result.
+const DEBYE_SIGN_P: usize = 64;
 
 type Poly = Vec<ExactNum>;
 
@@ -459,6 +466,22 @@ fn debye_log_value(
     Some(DebyeEval { l, a })
 }
 
+/// Whether `c 2^{n₂}` is certainly outside the exponent range at `p` bits, `e` the exponent of `c` rounded (Ziv) to
+/// [`DEBYE_SIGN_P`] bits, so the exponent of the exact component is `e` or `e − 1` (`|c| ∈ [2^{e−2}, 2^e)`):
+/// an overflow when `e − 1 + n₂ > EXPONENT_MAX` (every value at or above `2^EXPONENT_MAX` overflows), an underflow when
+/// `|c| 2^{n₂} < 2^{e + n₂} ≤ 2^{EXPONENT_MIN − word_p(p) − 1}`, half the least subnormal `2^{EXPONENT_MIN − word_p(p)}`.
+/// Either way the result at `p` bits depends only on the sign and `rm`.
+fn debye_out_of_range(e: i64, n2: i64, p: usize) -> bool {
+    let t = e.saturating_add(n2);
+    let wp = i64::try_from(word_p(p)).unwrap_or(i64::MAX);
+    t > EXPONENT_MAX + 1 || t < EXPONENT_MIN.saturating_sub(wp)
+}
+
+/// Width of the pass that fixes `n₂`: [`DEBYE_FIRST_PASS_BITS`] plus the exponent of `x` (none for `x < 1`).
+fn debye_first_pass_width(x: &ExactNum) -> usize {
+    DEBYE_FIRST_PASS_BITS + x.exponent().unwrap_or(0).max(0) as usize
+}
+
 /// Exponent `ed` of the relative error of `M` (below `2^ed`) at width `wi`: the rounding part `A_tot 2^(DEBYE_ROUND_BITS
 /// + 1 − wi)` ([`DebyeEval::a`] plus `|n₂|`, one more bit for `exp`) against the truncation bound `b` of the chosen `n`
 /// (`b = 0` adds nothing: `i64::MIN / 4` loses every `max`), plus one bit for their sum.
@@ -514,26 +537,21 @@ pub(super) fn kelvin_debye(
     let r_hi = ExactNum::div_ref(x, &nu_lo, 64, up);
     let u_hi = ExactNum::mul_ref(&r_hi, &r_hi, 64, up);
     let mut polys = DebyePolys::new();
-    // Certify first: a width that no n ≤ 24 reaches is left to the other paths.
+    // Certify first: a width that no n ≤ 24 reaches is left to the other paths, unless the result is certainly
+    // outside the exponent range (then a [`DEBYE_SIGN_P`]-bit pass gives its sign).
     let wp0 = super::work_p(p);
-    debye_choose_n(&mut polys, wp0 as i64 + 8, kind, &nu_lo, &r_lo, &u_hi, cc)?;
-    // n₂ from a 192-bit pass (plus the exponent bits of L).
-    let w0 = word_p(192 + 64);
+    let sign_only =
+        debye_choose_n(&mut polys, wp0 as i64 + 8, kind, &nu_lo, &r_lo, &u_hi, cc).is_none();
+    let pz = if sign_only { DEBYE_SIGN_P } else { p };
+    // n₂ from a 256-bit pass (plus the exponent bits of x, [`debye_first_pass_width`]).
+    let w0 = DEBYE_FIRST_PASS_BITS;
     let (n0, _) = debye_choose_n(&mut polys, 64, kind, &nu_lo, &r_lo, &u_hi, cc)?;
-    let ev0 = debye_log_value(
-        &polys,
-        x,
-        nu,
-        kind,
-        n0,
-        w0 + x.exponent().unwrap_or(0).max(0) as usize,
-        cc,
-    )?;
+    let ev0 = debye_log_value(&polys, x, nu, kind, n0, debye_first_pass_width(x), cc)?;
     let ln2 = cc.ln_2(w0, RoundingMode::None);
     let n2 = ExactNum::div_ref(ev0.l.re(), &ln2, w0, RoundingMode::None)
         .to_i64(down)
         .ok()?;
-    let m = ziv_round(p, rm, |wp| {
+    let m = ziv_round(pz, rm, |wp| {
         let target = i64::try_from(wp).ok()?.saturating_add(8);
         let (n, b) = debye_choose_n(&mut polys, target, kind, &nu_lo, &r_lo, &u_hi, cc)?;
         let ea = ev0.a.exponent().unwrap_or(1).max(1);
@@ -559,6 +577,9 @@ pub(super) fn kelvin_debye(
         Some((c, good))
     });
     if !finite(&m) {
+        return None;
+    }
+    if sign_only && !debye_out_of_range(m.exponent()?, n2, p) {
         return None;
     }
     let mut v = m.ldexp(n2, p, rm);
@@ -926,8 +947,7 @@ mod tests {
     }
 
     /// Past `x = 2^63` the scale `n₂ = ⌊Re L / ln 2⌋` leaves `i64` and the path declines; at `x ≥ 2^256` the first pass runs
-    /// at `w0 + e(x)` bits, above `w0 = 256` (cargo-mutants `kelvin_debye.rs:513:12`, `+` -> `-`: `256 − e(x)` underflows
-    /// `usize` at `e(x) = 257`, a panic with overflow checks on). Every kind, `x = 2^255, 2^256, 2^300`, `ν = 2^16`.
+    /// at `256 + e(x)` bits ([`debye_first_pass_width`]). Every kind, `x = 2^255, 2^256, 2^300`, `ν = 2^16`.
     #[test]
     fn debye_declines_when_the_scale_leaves_i64() -> Result<(), String> {
         for (w, name) in [
@@ -943,6 +963,19 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    /// The pass that fixes `n₂` runs at [`DEBYE_FIRST_PASS_BITS`] `= 256` bits plus the exponent of `x`, none for
+    /// `x < 1` (cargo-mutants on the `+` of [`debye_first_pass_width`], `kelvin_debye.rs:529:12` before the helper: `-`
+    /// gives `256 − e(x)`, which wraps `usize` past `e(x) = 256` in plain release, and `*` gives `256 e(x)`, `0` for
+    /// `x < 1`). `e(2^k) = k + 1`.
+    #[test]
+    fn debye_first_pass_width_adds_the_exponent_of_x() {
+        assert_eq!(debye_first_pass_width(&pow2(-10)), 256);
+        assert_eq!(debye_first_pass_width(&frac(1, 2)), 256);
+        assert_eq!(debye_first_pass_width(&pow2(0)), 257);
+        assert_eq!(debye_first_pass_width(&pow2(18)), 275);
+        assert_eq!(debye_first_pass_width(&pow2(300)), 557);
     }
 
     /// First and last terms: `n = 1` when one term meets the target; `n = 24` at its own bound, none one bit past it.
@@ -1054,7 +1087,11 @@ mod tests {
     /// (no cancellation) is served.
     #[test]
     fn debye_near_zero_declines() -> Result<(), String> {
-        let hex = "80002c64c14bdf0b265bf208f0c6d17064c23af1c1abe6ada09bf0b3a015f57d5a9395bca359f6785791a4088933e1d6fe37030ca4bfd1ebf8c0cf636442db4e422d77e0d1519a3a74f590ca3a326997";
+        let hex = concat!(
+            "80002c64c14bdf0b265bf208f0c6d17064c23af1c1abe6ada09bf0b3a015f57d",
+            "5a9395bca359f6785791a4088933e1d6fe37030ca4bfd1ebf8c0cf636442db4e",
+            "422d77e0d1519a3a74f590ca3a326997",
+        );
         let mut x = ExactNum::new(704);
         for chunk in hex.as_bytes().chunks(16) {
             let word = u64::from_str_radix(core::str::from_utf8(chunk).must("value")?, 16)
@@ -1070,6 +1107,348 @@ mod tests {
         let nu = pow2(20);
         assert!(kel(KelvinWhich::Ber, &nu, &x, 64, RoundingMode::ToEven)?.is_none());
         assert!(kel(KelvinWhich::Bei, &nu, &x, 64, RoundingMode::ToEven)?.is_some());
+        Ok(())
+    }
+
+    impl core::fmt::Debug for KelvinWhich {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.write_str(match self {
+                KelvinWhich::Ber => "ber",
+                KelvinWhich::Bei => "bei",
+                KelvinWhich::Ker => "ker",
+                KelvinWhich::Kei => "kei",
+            })
+        }
+    }
+
+    /// `±H 2^E` at `p` bits, `H` a hex integer of at most `p` bits.
+    fn hexval(neg: bool, h: &str, e: i64, p: usize) -> Result<ExactNum, String> {
+        let none = RoundingMode::None;
+        let mut v = ExactNum::new(p);
+        for chunk in h.as_bytes().chunks(16) {
+            let word =
+                u64::from_str_radix(core::str::from_utf8(chunk).must("hex")?, 16).must("hex")?;
+            v = v.ldexp(4 * chunk.len() as i64, p, none).add(
+                &ExactNum::from_word(word, 64),
+                p,
+                none,
+            );
+        }
+        let v = v.ldexp(e, p, none);
+        Ok(if neg { v.neg_ref() } else { v })
+    }
+
+    /// The result past the exponent range at `p` bits, by its sign and `rm` only: an overflow is `±Inf`, or `±MAX(p)`
+    /// when `rm` rounds toward zero for that sign; an underflow is `±0`, or `±min_positive(p)` when `rm` rounds away.
+    fn is_past(v: &ExactNum, over: bool, neg: bool, p: usize, rm: RoundingMode) -> bool {
+        let toward = match rm {
+            RoundingMode::ToZero => true,
+            RoundingMode::Down => !neg,
+            RoundingMode::Up => neg,
+            _ => false,
+        };
+        let away = match rm {
+            RoundingMode::FromZero => true,
+            RoundingMode::Up => !neg,
+            RoundingMode::Down => neg,
+            _ => false,
+        };
+        let sign_ok = v.is_negative() == neg;
+        match (over, toward, away) {
+            (true, true, _) => {
+                sign_ok && same(&v.abs_ref(), &ExactNum::max_value(p)) && v.inexact()
+            }
+            (true, false, _) => {
+                if neg {
+                    v.is_inf_neg()
+                } else {
+                    v.is_inf_pos()
+                }
+            }
+            (false, _, true) => {
+                sign_ok && same(&v.abs_ref(), &ExactNum::min_positive(p)) && v.inexact()
+            }
+            (false, _, false) => sign_ok && v.is_zero() && v.inexact(),
+        }
+    }
+
+    /// [`debye_out_of_range`] at its edges: overflow from `e + n₂ = EXPONENT_MAX + 2` (`+ 1` may be the exponent of a
+    /// value just below `2^EXPONENT_MAX` rounded up), underflow from `e + n₂ = EXPONENT_MIN − word_p(p) − 1`; either
+    /// part alone, `p` rounded up to whole words (`1000` → `1024`), the 32-bit limit tier, and saturation.
+    #[test]
+    fn debye_out_of_range_margins() {
+        let (mx, mn) = (EXPONENT_MAX, EXPONENT_MIN);
+        for (p, wp) in [
+            (64, 64),
+            (1000, 1024),
+            (1024, 1024),
+            ((1 << 32) - 1, 1 << 32),
+            (1 << 32, 1 << 32),
+        ] {
+            assert!(!debye_out_of_range(mx + 1, 0, p), "p {p}");
+            assert!(debye_out_of_range(mx + 2, 0, p), "p {p}");
+            assert!(!debye_out_of_range(1, mx, p), "p {p}");
+            assert!(debye_out_of_range(1, mx + 1, p), "p {p}");
+            assert!(!debye_out_of_range(mn - wp, 0, p), "p {p}");
+            assert!(debye_out_of_range(mn - wp - 1, 0, p), "p {p}");
+            assert!(!debye_out_of_range(-1, mn - wp + 1, p), "p {p}");
+            assert!(debye_out_of_range(-2, mn - wp + 1, p), "p {p}");
+            assert!(!debye_out_of_range(0, 0, p), "p {p}");
+        }
+        assert!(debye_out_of_range(i64::MAX, i64::MAX, 64));
+        assert!(debye_out_of_range(i64::MIN, -5, 64));
+    }
+
+    /// Where no `n ≤ 24` certifies `p` but the value is certainly past the exponent range, the 64-bit sign pass gives
+    /// the signed overflow or underflow, at `p = 1024` (ber/bei past the bound, ker/kei within it), `2^20` and the
+    /// 32-bit limit tier `2^32`: `ν = 2^40`, `x = 2^62` (ber, bei < 0; ker, kei > 0, `kelvin_overflow_sign_rows.tsv`)
+    /// and `x = 2^62 + 5` (ber, bei > 0; ker, kei < 0). Signs: the steepest-descent quadrature of
+    /// `tests/contract/gen_kelvin_held_oracle.py quad` (not the Debye expansion), p = 64, both degrees agreeing.
+    #[test]
+    fn debye_sign_pass_past_the_range() -> Result<(), String> {
+        let x5 = pow2(62).add(&n(5), 64, RoundingMode::None);
+        let rows = [(pow2(62), [true, true, false, false]), (x5, [false, false, true, true])];
+        let kinds = [KelvinWhich::Ber, KelvinWhich::Bei, KelvinWhich::Ker, KelvinWhich::Kei];
+        for (x, negs) in &rows {
+            for (k, (w, neg)) in kinds.iter().zip(negs).enumerate() {
+                let over = k < 2;
+                for p in [192, 256, 1024, 1 << 20, 1 << 32] {
+                    for rm in [
+                        RoundingMode::ToEven,
+                        RoundingMode::ToOdd,
+                        RoundingMode::ToZero,
+                        RoundingMode::FromZero,
+                        RoundingMode::Up,
+                        RoundingMode::Down,
+                        RoundingMode::None,
+                    ] {
+                        let v = kel(*w, &pow2(40), x, p, rm)?.must("past-range value")?;
+                        if !is_past(&v, over, *neg, p, rm) {
+                            return Err(format!("{w:?} x {x:?} p {p} {rm:?}: got {v:?}"));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The sign pass takes over at the first `p` whose `work_p(p) + 8` no `n ≤ 24` certifies. At `ν = 2^40`, `x = 2^62`
+    /// the largest certified target is 853 for ber/bei and 1438 for ker/kei (bisection on `debye_choose_n`, log
+    /// `0412-zf62-probe-544-tmax.log`), so `p = 717` and `1302` still take the full path, and `718`, `725`, `733` and
+    /// `1303`, `1318` (up to where `work_p(p) − 8` is still certified) take the sign pass. Every row is past the range
+    /// with the signs of `debye_sign_pass_past_the_range` (cargo-mutants `kelvin_debye.rs:544:47`, `+ 8` -> `- 8`: the
+    /// sign-pass rows would go to the full path, which cannot certify them, and return `None`).
+    #[test]
+    fn debye_sign_pass_from_the_first_uncertified_width() -> Result<(), String> {
+        let te = RoundingMode::ToEven;
+        let rows = [
+            (KelvinWhich::Ber, true, true, [717, 718, 725, 733]),
+            (KelvinWhich::Bei, true, true, [717, 718, 725, 733]),
+            (KelvinWhich::Ker, false, false, [1302, 1303, 1310, 1318]),
+            (KelvinWhich::Kei, false, false, [1302, 1303, 1310, 1318]),
+        ];
+        for (w, over, neg, ps) in rows {
+            for p in ps {
+                let v = kel(w, &pow2(40), &pow2(62), p, te)?.must("past-range value")?;
+                if !is_past(&v, over, neg, p, te) {
+                    return Err(format!("{w:?} p {p}: got {v:?}"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The sign pass answers only past its margin. `ν = 2^40`, `x` near `0.98·2^62` where `ber`/`bei` reach
+    /// `2^EXPONENT_MAX` (`p = 1024`, beyond what `n ≤ 24` certifies for ber/bei), and near the bottom of the range at
+    /// the 32-bit tier `p = 2^32` (`ker`/`kei`, beyond the bound there too). `e` is the exponent of the component
+    /// (quadrature, `range_boundary` in the generator): `x₀ = 4520642774683621322` bei `e = EXPONENT_MAX` (finite at
+    /// `p = 64`), `x₀ + 1` ber `EXPONENT_MAX + 1` (an overflow, inside the one-bit margin), `x₀ + 2` ber `+ 2` (> 0)
+    /// and `x₀ + 4` ber `+ 2` (< 0); `x₁ = 4520642778893797928` ker `e = EXPONENT_MIN − 2^32 + 1` (`min_positive(2^32)`
+    /// has that exponent), `x₁ + 1` ker `EXPONENT_MIN − 2^32` (inside the margin) and kei `− 1` (> 0), `x₁ + 2` ker
+    /// `− 3` (< 0).
+    #[test]
+    fn debye_sign_pass_margin_rows() -> Result<(), String> {
+        let te = RoundingMode::ToEven;
+        let fz = RoundingMode::FromZero;
+        let x0 = 4_520_642_774_683_621_322;
+        let x1 = 4_520_642_778_893_797_928;
+        let big = pow2(40);
+        let declined = [
+            (KelvinWhich::Bei, x0, 1024, te),
+            (KelvinWhich::Ber, x0 + 1, 1024, te),
+            (KelvinWhich::Ker, x1, 1 << 32, fz),
+            (KelvinWhich::Ker, x1 + 1, 1 << 32, fz),
+        ];
+        for (w, x, p, rm) in declined {
+            if let Some(v) = kel(w, &big, &n(x), p, rm)? {
+                return Err(format!("{w:?} x {x} p {p}: answered {v:?}, want None"));
+            }
+        }
+        let v = kel(KelvinWhich::Bei, &big, &n(x0), 64, te)?.must("bei x0 p 64")?;
+        assert!(finite(&v) && v.is_negative() && v.exponent() == Some(EXPONENT_MAX));
+        let v = kel(KelvinWhich::Ber, &big, &n(x0 + 1), 64, te)?.must("ber x0+1 p 64")?;
+        assert!(v.is_inf_pos());
+        let answered = [
+            (KelvinWhich::Ber, x0 + 2, 1024, te, true, false),
+            (KelvinWhich::Ber, x0 + 4, 1024, te, true, true),
+            (KelvinWhich::Kei, x1 + 1, 1 << 32, fz, false, false),
+            (KelvinWhich::Ker, x1 + 2, 1 << 32, fz, false, true),
+        ];
+        for (w, x, p, rm, over, neg) in answered {
+            let v = kel(w, &big, &n(x), p, rm)?.must("past-range value")?;
+            if !is_past(&v, over, neg, p, rm) {
+                return Err(format!("{w:?} x {x} p {p} {rm:?}: got {v:?}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// The scale `n₂ = ⌊Re L / ln 2⌋` at the edge of `i64`, `ν = 2^16`: `ln|ber + i bei|/ln 2` passes `2^63` between
+    /// `x = 9041285549366975192` (`n₂ = 2^63 − 1`, answered: ber, bei > 0, a positive overflow) and `+ 1` (declined), and
+    /// `ln|ker + i kei|/ln 2` passes `−2^63 − 1` between `9041285549366975129` (`n₂ = −2^63`, answered: ker > 0, kei < 0,
+    /// underflow) and `+ 1`. Hankel expansion DLMF 10.40.1/10.40.2 at 400 bits (`n2_boundary` in the generator); the
+    /// fraction of `log₂|·|` is at least 0.38 from an integer at each row.
+    #[test]
+    fn debye_scale_at_the_edge_of_i64() -> Result<(), String> {
+        let nu = pow2(16);
+        let fz = RoundingMode::FromZero;
+        let (xi, xk) = (9_041_285_549_366_975_192u64, 9_041_285_549_366_975_129u64);
+        for (w, neg) in [(KelvinWhich::Ber, false), (KelvinWhich::Bei, false)] {
+            let v = kel(w, &nu, &n(xi), 64, fz)?.must("last x inside")?;
+            if !is_past(&v, true, neg, 64, fz) {
+                return Err(format!("{w:?} x {xi}: got {v:?}"));
+            }
+            assert!(
+                kel(w, &nu, &n(xi + 1), 64, fz)?.is_none(),
+                "{w:?} x {}",
+                xi + 1
+            );
+        }
+        for (w, neg) in [(KelvinWhich::Ker, false), (KelvinWhich::Kei, true)] {
+            let v = kel(w, &nu, &n(xk), 64, fz)?.must("last x inside")?;
+            if !is_past(&v, false, neg, 64, fz) {
+                return Err(format!("{w:?} x {xk}: got {v:?}"));
+            }
+            assert!(
+                kel(w, &nu, &n(xk + 1), 64, fz)?.is_none(),
+                "{w:?} x {}",
+                xk + 1
+            );
+        }
+        Ok(())
+    }
+
+    /// Multiword `p`: `ν = 2^40`, `x = 2^42`, `p = 192, 256, 512`, ToEven, against the steepest-descent quadrature
+    /// (`gen_kelvin_held_oracle.py`, degrees 8 and 10 agreeing; `multiword` in the generator), all `p` bits.
+    #[test]
+    fn debye_values_at_multiword_p() -> Result<(), String> {
+        let (nu, x, te) = (pow2(40), pow2(42), RoundingMode::ToEven);
+        let rows: [(usize, KelvinWhich, bool, &str, i64); 12] = [
+            (
+                192,
+                KelvinWhich::Ber,
+                false,
+                "ea6c35e927a2a6e6e37b6671097b912c1f19886e932a732e",
+                4345697652171,
+            ),
+            (
+                192,
+                KelvinWhich::Bei,
+                true,
+                "dd8995eaca8664897be584223179b47559174723a2445c87",
+                4345697652170,
+            ),
+            (
+                192,
+                KelvinWhich::Ker,
+                false,
+                "f044d6481d06a2439c2974249959ceb6eb2eaaeb13c3a801",
+                -4345697652598,
+            ),
+            (
+                192,
+                KelvinWhich::Kei,
+                true,
+                "9b65c36c35ffd8f938f86d9cf20fc6c4abb65ecc42283633",
+                -4345697652599,
+            ),
+            (
+                256,
+                KelvinWhich::Ber,
+                false,
+                "ea6c35e927a2a6e6e37b6671097b912c1f19886e932a732d9e556127da13ff64",
+                4345697652107,
+            ),
+            (
+                256,
+                KelvinWhich::Bei,
+                true,
+                "dd8995eaca8664897be584223179b47559174723a2445c870d50fab62da59fba",
+                4345697652106,
+            ),
+            (
+                256,
+                KelvinWhich::Ker,
+                false,
+                "f044d6481d06a2439c2974249959ceb6eb2eaaeb13c3a8016b31085cca554c09",
+                -4345697652662,
+            ),
+            (
+                256,
+                KelvinWhich::Kei,
+                true,
+                "9b65c36c35ffd8f938f86d9cf20fc6c4abb65ecc42283632ebf892c79da6697d",
+                -4345697652663,
+            ),
+            (
+                512,
+                KelvinWhich::Ber,
+                false,
+                concat!(
+                    "ea6c35e927a2a6e6e37b6671097b912c1f19886e932a732d9e556127da13ff64",
+                    "48b0db487052921ff98869205a724a399d5a26b020c3afae3cbd3a4a2dbb456f"
+                ),
+                4345697651851,
+            ),
+            (
+                512,
+                KelvinWhich::Bei,
+                true,
+                concat!(
+                    "dd8995eaca8664897be584223179b47559174723a2445c870d50fab62da59fb9",
+                    "8ae242c37099083eb7b331015b254ba085c297aa8fdf440f88b5695c19a19ae1"
+                ),
+                4345697651850,
+            ),
+            (
+                512,
+                KelvinWhich::Ker,
+                false,
+                concat!(
+                    "f044d6481d06a2439c2974249959ceb6eb2eaaeb13c3a8016b31085cca554c09",
+                    "130046203505ec805b537057256a12727bf773bd2fd5024c5a5b741878023323"
+                ),
+                -4345697652918,
+            ),
+            (
+                512,
+                KelvinWhich::Kei,
+                true,
+                concat!(
+                    "9b65c36c35ffd8f938f86d9cf20fc6c4abb65ecc42283632ebf892c79da6697d",
+                    "6960aa22f225685193b12255d0ed26e275d876ca178dbebe4444f9d29056d50d"
+                ),
+                -4345697652919,
+            ),
+        ];
+        for (p, w, neg, h, e) in rows {
+            let want = hexval(neg, h, e, p)?;
+            let got = kel(w, &nu, &x, p, te)?.must("value")?;
+            if !(same(&got, &want) && got.inexact()) {
+                return Err(format!("{w:?} p {p}: got {got:?}, want {want:?}"));
+            }
+        }
         Ok(())
     }
 

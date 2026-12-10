@@ -23,7 +23,7 @@
 //! the hang watchdog (limit x `test_time::DEBUG_WATCHDOG_FACTOR`), so a row that does not return fails the test
 //! instead of hanging it in both builds.
 
-use super::{cc, memory_watchdog};
+use super::{cc, max_p, memory_watchdog, min_sub};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use zenith_float_num::{Error, ExactNum, RawKind, RoundingMode, Sign};
@@ -442,7 +442,7 @@ fn check_mode_table(
 
 /// Past `x = 2^200000` the sign of the trig factor would need about `x` bits of `π`, so `kelvin_asymp_trig_neg` gives
 /// up (`xe > 200_000`) and ker/kei answer the certain underflow as `+0` (inexact, no invented sign for a directed
-/// `min_positive`) in every mode, at once. At `xe = 200_000` (`x = 2^199999`) the sign is still computed: `ker_0` and
+/// `min_positive`) in every mode (all 7 checked), at once. At `xe = 200_000` (`x = 2^199999`) the sign is still computed: `ker_0` and
 /// `kei_0` are both positive there (`cos θ = 0.290`, `−sin θ = 0.957`, `θ = x/√2 + π/8`, mpmath 1.3.0 at 200400
 /// bits), so `Up` gives `+min_positive`. A guard at `xe >= 200_000` would give `+0` there; one that only fired at
 /// `xe == 200_000` would compute a signed result at `x = 2^250000`.
@@ -457,7 +457,7 @@ fn kelvin_k_past_sign_reach() -> Result<(), String> {
             let far = ExactNum::from_word(1, 64).ldexp(250_000, 64, RoundingMode::None);
             let edge = ExactNum::from_word(1, 64).ldexp(199_999, 64, RoundingMode::None);
             let mut out = Vec::new();
-            for rm in [RoundingMode::ToEven, RoundingMode::Up, RoundingMode::Down] {
+            for rm in OVF_MODES {
                 out.push(ovf_canon(&far.kelvin_ker(64, rm, &mut c)));
                 out.push(ovf_canon(&far.kelvin_kei(64, rm, &mut c)));
             }
@@ -483,7 +483,7 @@ fn kelvin_k_past_sign_reach() -> Result<(), String> {
     };
     let zero = ("Zero 0".to_owned(), true);
     let min = || ("F 0 1 -4611686018427387967".to_owned(), true);
-    let mut want = vec![zero; 6];
+    let mut want = vec![zero; 14];
     want.extend([min(), min()]);
     if got == want {
         Ok(())
@@ -836,15 +836,70 @@ fn kelvin_hankel_q_near_zero_rows() -> Result<(), String> {
     memory_watchdog();
     const ROWS: [(&str, u64, &str, i64, u8, u128, i64); 5] = [
         // nu = 2^32, x = t + 2^-150 (t the zero of the Hankel sum)
-        ("ber", 0x100000000, "800000000000001f843d0a8b7aabc4128bdf074747f8a336a5bf21b0e62426bcac7405b02282fea83c2cd8b8d8b0c829353ed887edba510725e754f2cc497ab2", -450, 1, 0xeed615ac8dc24a19, 2352281411358333256),
+        (
+            "ber",
+            0x100000000,
+            concat!(
+                "800000000000001f843d0a8b7aabc4128bdf074747f8a336a5bf21b0e62426bc",
+                "ac7405b02282fea83c2cd8b8d8b0c829353ed887edba510725e754f2cc497ab2",
+            ),
+            -450,
+            1,
+            0xeed615ac8dc24a19,
+            2352281411358333256,
+        ),
         // nu = 2^32, x = t + 2^-240 (t the zero of the Hankel sum)
-        ("ber", 0x100000000, "800000000000001f843d0a8b7aabc4128bdf074747f8a336a5bf11b0e62426bcac7405b02286fea83c2cd8b8d8b0c829353ed887edba510725e754f2cc497ab2", -450, 1, 0xeed615ac8dc24a19, 2352281411358333166),
+        (
+            "ber",
+            0x100000000,
+            concat!(
+                "800000000000001f843d0a8b7aabc4128bdf074747f8a336a5bf11b0e62426bc",
+                "ac7405b02286fea83c2cd8b8d8b0c829353ed887edba510725e754f2cc497ab2",
+            ),
+            -450,
+            1,
+            0xeed615ac8dc24a19,
+            2352281411358333166,
+        ),
         // nu = 2^33, x = t + 2^-270 (t the zero of the Hankel sum)
-        ("ber", 0x200000000, "8000000000000024d4c65b23a35854108bad9c3e94cfc48e7edf730cf316fb6cee7dcb600aed1b43b348f12ac67bfa54cb1c9f5063cd853580b0632b1e8120b1", -450, 0, 0x8136a11335af4c51, 2352281411358333126),
+        (
+            "ber",
+            0x200000000,
+            concat!(
+                "8000000000000024d4c65b23a35854108bad9c3e94cfc48e7edf730cf316fb6c",
+                "ee7dcb600aed1b43b348f12ac67bfa54cb1c9f5063cd853580b0632b1e8120b1",
+            ),
+            -450,
+            0,
+            0x8136a11335af4c51,
+            2352281411358333126,
+        ),
         // ker nu = 2^33, x = zero of t + 2^-324, tuned within 2^-128 of a 64-bit rounding boundary
-        ("ker", 0x200000000, "80000000000000206365946c4a9f4a34f61dcd98b6e23a26edc493a7751262d37e57b96fe2dc09d32b6fe323b462204bfa9236e5211d8b3e7122a75b438c1206", -450, 0, 0x8b0d40372a3c32a1, -2352281411358333908),
+        (
+            "ker",
+            0x200000000,
+            concat!(
+                "80000000000000206365946c4a9f4a34f61dcd98b6e23a26edc493a7751262d3",
+                "7e57b96fe2dc09d32b6fe323b462204bfa9236e5211d8b3e7122a75b438c1206",
+            ),
+            -450,
+            0,
+            0x8b0d40372a3c32a1,
+            -2352281411358333908,
+        ),
         // ber nu = 2^33, x = zero of t + 2^-325, tuned within 2^-126 of a 64-bit rounding boundary
-        ("ber", 0x200000000, "8000000000000024d4c65b23a35854108bad9c3e94cfc48e7edf730cf316fb6cee7dcb600aed1b43b338f12ac67bfa54eb1c9f5063cd85359cd6c76a563bef2f", -450, 0, 0x409b50899ad7a629, 2352281411358333072),
+        (
+            "ber",
+            0x200000000,
+            concat!(
+                "8000000000000024d4c65b23a35854108bad9c3e94cfc48e7edf730cf316fb6c",
+                "ee7dcb600aed1b43b338f12ac67bfa54eb1c9f5063cd85359cd6c76a563bef2f",
+            ),
+            -450,
+            0,
+            0x409b50899ad7a629,
+            2352281411358333072,
+        ),
     ];
     let limit = test_time::budget(Duration::from_secs(30))?;
     for (func, nu, hex, e, neg, m, ex) in ROWS {
@@ -888,4 +943,156 @@ fn kelvin_hankel_q_near_zero_rows() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The p = 1..16 enumeration of the large-order Kelvin functions (`contract/kelvin_debye_enum.tsv`, generator
+/// `contract/gen_kelvin_debye_edges.py enum`): 5 points (`ν = 2^16` and `ν = −(2^16 + 1)` at `x = 2^18`, `ν = 2^40` at
+/// `x = 2^30`, `2^42` and past the range at `2^62`), the four functions, every `p` in `1..=16` and every mode, 2240
+/// cells, one thread per row. Each finite row holds the 128-bit ToEven value from the steepest-descent quadrature (not
+/// the Debye expansion; two degrees agree on all 128 bits), and the generator checks that no `p ≤ 16` and not the
+/// 64-bit `None` truncation is within one 128-bit ulp of a rounding boundary, so the integer rounding below is the
+/// rounding of the exact value: nearest (`ToEven`, `ToOdd`: no ties), toward zero (`ToZero`; `None` keeps 64 bits,
+/// RNDZ), away (`FromZero`), by sign (`Up`, `Down`). Past-range rows: `±Inf` or `±max_p(p)`, `±0` or `±min_sub(p)` by
+/// sign and mode (`None` overflow: the ruled `max_p` or today's `Inf`, NONE-GAP F-B).
+#[test]
+fn kelvin_debye_small_p_enum() -> Result<(), String> {
+    memory_watchdog();
+    let limit = test_time::budget(Duration::from_secs(120))?;
+    let rows: Vec<String> = DEBYE_ENUM
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(str::to_owned)
+        .collect();
+    if rows.len() != 20 {
+        return Err(format!("{} rows, want 20", rows.len()));
+    }
+    let mut rxs = Vec::new();
+    for line in rows {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(enum_row(&line));
+        });
+        rxs.push(rx);
+    }
+    let (mut cells, mut bad) = (0usize, Vec::new());
+    for rx in rxs {
+        match test_time::wait_row(&rx, limit) {
+            Ok(r) => {
+                let (n, b) = r?;
+                cells += n;
+                bad.extend(b);
+            }
+            Err(w) => return Err(format!("enum row did not return within {limit:?} ({w:?})")),
+        }
+    }
+    if cells != 20 * 16 * 7 {
+        return Err(format!("{cells} cells, want 2240"));
+    }
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} wrong:\n{}", bad.len(), bad.join("\n")))
+    }
+}
+
+const DEBYE_ENUM: &str = include_str!("../contract/kelvin_debye_enum.tsv");
+
+/// One row of [`kelvin_debye_small_p_enum`]: the cells checked and the wrong ones.
+fn enum_row(line: &str) -> Result<(usize, Vec<String>), String> {
+    let mut c = cc()?;
+    let none = RoundingMode::None;
+    let f: Vec<&str> = line.split('\t').collect();
+    let [func, nu_s, xm, xe, neg, m, e] = f[..] else {
+        return Err(format!("bad row {line:?}"));
+    };
+    let int = |s: &str| s.parse::<i64>().map_err(|err| format!("{line:?}: {err}"));
+    let nu = ExactNum::from_i64(int(nu_s)?, 64);
+    let x = ExactNum::from_word(int(xm)?.unsigned_abs(), 64).ldexp(int(xe)?, 64, none);
+    let neg = neg == "1";
+    let (mut cells, mut bad) = (0usize, Vec::new());
+    for p in 1..=16u32 {
+        for rm in OVF_MODES {
+            let pz = p as usize;
+            let v = match func {
+                "ber" => x.kelvin_ber_nu(&nu, pz, rm, &mut c),
+                "bei" => x.kelvin_bei_nu(&nu, pz, rm, &mut c),
+                "ker" => x.kelvin_ker_nu(&nu, pz, rm, &mut c),
+                _ => x.kelvin_kei_nu(&nu, pz, rm, &mut c),
+            };
+            cells += 1;
+            let ok = match m {
+                "Inf" => enum_past(&v, true, neg, pz, rm),
+                "Zero" => enum_past(&v, false, neg, pz, rm),
+                hex => {
+                    let m =
+                        u128::from_str_radix(hex, 16).map_err(|err| format!("{line:?}: {err}"))?;
+                    let (q, e2) = enum_round(m, int(e)?, neg, p, rm);
+                    let want = ExactNum::from_word(q, 64).ldexp(e2, 64, none);
+                    let want = if neg { -want } else { want };
+                    v.compare(&want) == Some(0) && v.inexact() && v.is_negative() == neg
+                }
+            };
+            if !ok {
+                bad.push(format!(
+                    "{func} nu={nu_s} x={xm}*2^{xe} p={p} {rm:?}: got {:?}",
+                    ovf_canon(&v)
+                ));
+            }
+        }
+    }
+    Ok((cells, bad))
+}
+
+/// `(−1)^neg m 2^e` (`m` 128 bits, top bit set, the exact value off it by under one ulp and never across a rounding
+/// boundary of `p` or of the 64-bit `None` truncation) rounded to `p ≤ 16` bits in `rm`: `(q, e2)`, value `q 2^e2`.
+fn enum_round(m: u128, e: i64, neg: bool, p: u32, rm: RoundingMode) -> (u64, i64) {
+    if rm == RoundingMode::None {
+        return ((m >> 64) as u64, e + 64);
+    }
+    let k = 128 - p;
+    let mut q = (m >> k) as u64;
+    let r = m & ((1u128 << k) - 1);
+    let up = match rm {
+        RoundingMode::ToEven | RoundingMode::ToOdd => r > 1u128 << (k - 1),
+        RoundingMode::Up => !neg,
+        RoundingMode::Down => neg,
+        RoundingMode::FromZero => true,
+        _ => false,
+    };
+    if up {
+        q += 1;
+    }
+    let mut e2 = e + i64::from(k);
+    if q == 1u64 << p {
+        q >>= 1;
+        e2 += 1;
+    }
+    (q, e2)
+}
+
+/// A past-range result at `p` bits by sign and mode only (see [`kelvin_debye_small_p_enum`]).
+fn enum_past(v: &ExactNum, over: bool, neg: bool, p: usize, rm: RoundingMode) -> bool {
+    let toward = match rm {
+        RoundingMode::ToZero => true,
+        RoundingMode::Down => !neg,
+        RoundingMode::Up => neg,
+        _ => false,
+    };
+    let away = match rm {
+        RoundingMode::FromZero => true,
+        RoundingMode::Up => !neg,
+        RoundingMode::Down => neg,
+        _ => false,
+    };
+    let is = |w: ExactNum| {
+        let w = if neg { -w } else { w };
+        v.compare(&w) == Some(0) && v.is_negative() == neg && v.inexact()
+    };
+    let inf = if neg { v.is_inf_neg() } else { v.is_inf_pos() };
+    match (over, toward, away) {
+        (true, true, _) => is(max_p(p)),
+        (true, false, _) => inf || (rm == RoundingMode::None && is(max_p(p))),
+        (false, _, true) => is(min_sub(p)),
+        (false, _, false) => v.is_zero() && v.is_negative() == neg && v.inexact(),
+    }
 }

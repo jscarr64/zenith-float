@@ -1974,9 +1974,10 @@ fn kelvin_positive(
 /// conj-phase sum` ([`kelvin_hankel_sum`], DLMF 10.17.5 / 10.40.2, the other part `e^{-2ξ}` relative). The sum stops
 /// at the first term `K` with `2^⌈K/2⌉ |u_K|` (ber/bei) or `|u_K|` (ker/kei) below `2^(53 − w − f)`
 /// ([`kelvin_hankel_guard`], [`kelvin_term_small`]); the remainder (10.17.14 + 10.17.15, or 10.40.11 + 10.40.12) is
-/// then below `2 · 2χ(K) · 2^f · 2^(53−w−f) < 2^(60−w)` (`χ(K) < 2^5`, `K ≤ 512`). The value is `M · 2^{±n}`, `n = ⌊ξ/ln 2⌋`, with `M` rounded by Ziv
-/// from [`kelvin_hankel_q_eval`] and scaled once. `p > 2^16`: `NaN(PrecisionRetryExhausted)`. `None` outside the
-/// range or when the sum needs more than 512 terms (the other paths decide).
+/// then below `2 · 2χ(K) · 2^f · 2^(53−w−f) < 2^(60−w)` (`χ(K) < 2^5`, `K ≤ 512`). The value is `M · 2^{±n}`,
+/// `n = ⌊ξ/ln 2⌋`, with `M` rounded by Ziv from [`kelvin_hankel_q_eval`] and scaled once. `p > 2^16`:
+/// `NaN(PrecisionRetryExhausted)`. `None` outside the range or when the sum needs more than 512 terms (the other paths
+/// decide).
 fn kelvin_hankel_q(
     x: &ExactNum,
     nu: &ExactNum,

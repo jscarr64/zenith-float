@@ -85,65 +85,76 @@
 - num (I-series) test, second mutant at the same site: `complex_bessel.rs:1225:44` `+ -> *` (`se * b`) is also killed by
   `i_series_estimated_peak_is_b_bits_above_the_sum`: at `se = -2`, `b = 47` the sum is `45` and the product `-94`, so the row cannot
   coincide (red under the mutant: left `Some(-94)`, right `Some(45)`).
-- num (Kelvin Debye) mutant `kelvin_debye.rs:38:5` (`ex_zero -> ExactNum` replaced with `Default::default()`) is equivalent.
+- num (Kelvin Debye) mutant `kelvin_debye.rs:45:5` (`ex_zero -> ExactNum` replaced with `Default::default()`) is equivalent.
   `ExactNum::default()` is `ExactNum::new(DEFAULT_P)` (`ext.rs:5225-5229`, `DEFAULT_P = 128` at `defs.rs:99`); `ex_zero` is
-  `ExactNum::new(DEBYE_EXACT_P)`, `DEBYE_EXACT_P = 640` (`kelvin_debye.rs:29, 37-39`). Both are `+0` (`ext.rs:66-68`, "value of 0");
+  `ExactNum::new(DEBYE_EXACT_P)`, `DEBYE_EXACT_P = 640` (`kelvin_debye.rs:36, 44-46`). Both are `+0` (`ext.rs:66-68`, "value of 0");
   only the precision of the stored zero differs, 128 against 640. That precision is never read: the file has no `.precision()` call,
   and every consumer of a polynomial coefficient is either a zero test (`is_zero`: `pmul` 51-57, `padd_scaled`, `pdiv_w` 117-135,
   `debye_majorant` 222-233) or an operation with an explicit result width, which for a zero operand gives the same `0`
   at that width (`add_ref`/`mul_ref`/`div_ref(.., p | w, ..)` at `pmul`, `padd_scaled`, `pdiv_w`, `debye_e_at` 295-305, `debye_k_s`
   308-319; `abs_ref().round(64, ..)` at `debye_majorant`, `debye_e_size` 322-336). `add_ref` is "bit-identical to `add`" at the width
   asked (`ext.rs:137-145`), so a narrower exact zero operand cannot change a sum.
-- num (Kelvin Debye) test: `padd_scaled_keeps_the_longer_operand` (`kelvin_debye.rs:71:16`, `a.len() < b.len()`). `==` (skips the
+- num (Kelvin Debye) test: `padd_scaled_keeps_the_longer_operand` (`kelvin_debye.rs:78:16`, `a.len() < b.len()`). `==` (skips the
   resize for a shorter `a`, so `zip` drops the high terms of `b`: `got 2 terms, want [4, 5, 3, 3]`) and `>` (no resize for a
   shorter `a`, truncation for a longer one) are both red; green on HEAD. A shorter `a` is reached in the library: `q_ns`
-  (`kelvin_debye.rs:174-182`) starts `g` at one term and adds products of many. `<=` is an equivalent mutant: it differs from `<`
+  (`kelvin_debye.rs:181-189`) starts `g` at one term and adds products of many. `<=` is an equivalent mutant: it differs from `<`
   only at `a.len() == b.len()`, where `a.resize_with(b.len(), ..)` has `new_len == len`, and `Vec::resize_with` extends only for
   `new_len > len` and truncates only for `new_len < len` (std docs), so it leaves `a` as is.
-- num (Kelvin Debye) test: `pdiv_w_refuses_a_low_coefficient_alone` (`kelvin_debye.rs:127:31`, `a_0 == 0 && a_1 == 0` -> `||`). On
+- num (Kelvin Debye) test: `pdiv_w_refuses_a_low_coefficient_alone` (`kelvin_debye.rs:134:31`, `a_0 == 0 && a_1 == 0` -> `||`). On
   `[0, 0, 1, 0, -1]` (`(q^2 - q^4)·1`) the division gives `[1]`; with only `a_0` or only `a_1` set to 1 (`deg = 4`, the quotient
-  recurrence `Q_k = a_{k+2} + Q_{k-2}` never reads `a_0`, `a_1`, so the tail checks at 137 pass) it must be `None`; the `||`
+  recurrence `Q_k = a_{k+2} + Q_{k-2}` never reads `a_0`, `a_1`, so the tail checks at 144 pass) it must be `None`; the `||`
   mutant divides. Red under the mutant, green on HEAD. This pins the private helper: the library never passes exactly one of
   `a_0`, `a_1` nonzero, since every `F̃_s` (`debye_next_f`, first term `[0, 0, -1/8, 0, 6/8, 0, -5/8]`) and every `G̃_{n,s}` (sums of
   products of two of them) is divisible by `q^2`.
-- num (Kelvin Debye) tests: `q_ns_pairs_f_k_with_f_n_plus_s_minus_k_minus_1` (`kelvin_debye.rs:179:39` `n - k` -> `n / k` and `179:43`
+- num (Kelvin Debye) tests: `q_ns_pairs_f_k_with_f_n_plus_s_minus_k_minus_1` (`kelvin_debye.rs:186:39` `n - k` -> `n / k` and `186:43`
   `k - 1` -> `k / 1`, the second factor's index in `G̃_{n,s} = Σ_{k=s}^{n−1} F̃_k F̃_{s+n−k−1}`, Dunster (5.23), `f[0] = F̃_1`): `q_ns(2, 1)`
   is `(q² − 11q⁴ + 35q⁶ − 25q⁸)/64` written out, and `q_ns(n, s)` for seven more pairs satisfies `(q² − q⁴) q_ns = G̃_{n,s}`. Red under both
-  mutants, green on HEAD. `debye_j_bound_k_with_a_zero_power_is_half_the_whole_integral` (`211:34`, `ldexp(-1)` -> `ldexp(1)`): with
+  mutants, green on HEAD. `debye_j_bound_k_with_a_zero_power_is_half_the_whole_integral` (`218:34`, `ldexp(-1)` -> `ldexp(1)`): with
   `r_lo = 0` the powers are `0` and the K bound is `tot/2`, `tot = 1 + 2/(k+1)` (`3/2, 1, 3/4, 5/8` at `k = 0, 1, 3, 7`); the mutant gives `2·tot`,
   still an upper bound but four times looser. `kelvin_debye` gates only on `x > 0` and `|ν| ≥ 2^16`, so a tiny `x/ν` (`r_lo` of `0`, or a power
   that underflows) reaches the branch; the test calls the helper directly.
-- num (Kelvin Debye) mutant `kelvin_debye.rs:216:53` (`debye_j_bound`, `part.compare(&tot) < 0` -> `<= 0`) is equivalent: it differs only
+- num (Kelvin Debye) mutant `kelvin_debye.rs:223:53` (`debye_j_bound`, `part.compare(&tot) < 0` -> `<= 0`) is equivalent: it differs only
   when `compare` is `Some(0)`, i.e. `part` and `tot` are equal values, and then `m = part` and `m = tot` are the same number, so
-  `m.ldexp(-1, 64, up)` (`kelvin_debye.rs:217`) is the same. (`None`, an unordered pair, fails both tests alike.)
-- num (Kelvin Debye) test: `debye_e_size_divides_by_k_plus_one` (`kelvin_debye.rs:329:40`, `k as u64 + 1` -> `- 1` in `debye_e_size`): `[1, 2, 3]` gives
+  `m.ldexp(-1, 64, up)` (`kelvin_debye.rs:224`) is the same. (`None`, an unordered pair, fails both tests alike.)
+- num (Kelvin Debye) test: `debye_e_size_divides_by_k_plus_one` (`kelvin_debye.rs:336:40`, `k as u64 + 1` -> `- 1` in `debye_e_size`): `[1, 2, 3]` gives
   `1/1 + 2/2 + 3/3 = 3` and `[-3, 0, 6]` gives `5`. Under the mutant the divisor is `u64::MAX` at `k = 0` (wraps in the release profile the mutants
   run in; it would panic with overflow checks on) and `0` at `k = 1`, so the sum is wrong; red under the mutant (assertion at the `[1, 2, 3]` row,
   no overflow panic), green on HEAD.
-- num (Kelvin Debye): the `+ -> *` mutant at the same site (`kelvin_debye.rs:329:40`, divisor `k`, zero at `k = 0`) is killed by the same test (red at the `[1, 2, 3]` row).
-- num (Kelvin Debye) test: `kelvin_debye_gate_refuses_bad_x_and_nu` (`kelvin_debye.rs:481:9` and `482:9`, the first and second `||` of the gate: `!finite(x) || !x.is_positive() || !finite(nu) || exponent < 17`).
+- num (Kelvin Debye): the `+ -> *` mutant at the same site (`kelvin_debye.rs:336:40`, divisor `k`, zero at `k = 0`) is killed by the same test (red at the `[1, 2, 3]` row).
+- num (Kelvin Debye) test: `kelvin_debye_gate_refuses_bad_x_and_nu` (`kelvin_debye.rs:520:9` and `521:9`, the first and second `||` of the gate: `!finite(x) || !x.is_positive() || !finite(nu) || exponent < 17`).
   Under either `&&` a negative `x` passes the gate and answers (`ber_{2^20}(-1)`, `(-2^20)`, `(-2^30)` return finite values); the test needs `None` at `x` = 0, -1, -2^20,
   -2^30, NaN, ±inf and at `|nu|` NaN, ±inf, 2^16 - 1, for all four functions. Red under both mutants, green on HEAD.
-- num (Kelvin Debye) precision-budget mutants `503:43` (`wp0 + 8` -> `- 8`), `505:25` (`192 + 64` -> `- 64`, `* 64`) and `513:12` (`w0 + x.exponent()` -> `-`) are equivalent:
-  - `503:43`: the early `debye_choose_n(.., wp0 + 8)` (`kelvin_debye.rs:503`) only decides whether to go on. `ziv_round` (`catalog.rs:865-877`) starts at `wp = work_p(p)`, the same `wp0`
-    (`kelvin_debye.rs:502`), and its closure runs `debye_choose_n(.., wp + 8)` first (`520-523`); where that finds no `n <= 24` the closure is `None`, `ziv_round` gives `cat_nan()`
-    and `kelvin_debye` returns `None` at `553`. The same `None`, only later.
-  - `505:25`, `513:12`: `w0` and the width of `ev0` serve only `n2 = floor(L/ln 2)` (`507-519`). `n2` is a scaling exponent: the value is `exp(L - n2 ln 2) * 2^n2` (`529-532`, `556`), the error
-    bound counts `|n2|` (`a_tot`, `534`) and the Ziv loop recomputes `L` at its own width `w` (`526-528`), so the rounded result is the correctly rounded value for any `n2` within one of the true
-    floor, which `w0 >= 128` bits (`x` exponent <= 62, else `to_i64` fails and both give `None`, `517-519`) always gives. Checked, not assumed: 720 `kelvin_debye` calls (4 functions, `nu` 2^16 - 1 ... 2^40, `x/nu` 1/8 ... 2^30, `p` 64/200/700; 348 finite)
-    return bit-identical results and flags under each of these four mutants (log `1820-zfuf-debye-diff.log`).
-- num (Kelvin Debye) test: `kelvin_debye_answers_for_x_below_one` (`kelvin_debye.rs:513:12`, `w0 + exponent` -> `w0 * exponent`): at `x = 1/2` and `1/4` (exponent <= 0) the mutant's first-pass
-  width is `0` and the call returns `None`; `ber_{131073}(x)` at 64 bits equals Arb bit for bit (sign, exponent, word). Red under the mutant, green on HEAD. (The earlier equivalence of the `-` mutant at the same site stands:
-  with `x` of exponent <= 62 the width stays above 194; the grid for it had no `x < 1`, and `w0 - max(exponent, 0)` equals `w0` there.)
-- num (Kelvin Debye) mutants `538:46` (`DEBYE_ROUND_BITS + 1 - wi` -> `- 1`, `* 1`), `539:46` (`i64::MIN / 4` -> `% 4`) and `548:25` (match guard `!c.is_zero()` -> `true`) are equivalent in output:
-  - `538:46`: `ed_r` is the claimed exponent of the relative error of `M`. The rounding bound is `|ΔL| <= A 2^(8+10-w)` (`kelvin_debye.rs:338-343`), so claims `A 2^(19-w)` (`- 1`) and `A 2^(20-w)` (`* 1`)
-    are still above it; a sound claim only changes how soon `ziv_round` accepts, and the accepted value is the correctly rounded one either way (`catalog.rs:883`).
-  - `539:46`: the branch `b.is_zero()` is never taken: `b = om * e` (`debye_bound`, `kelvin_debye.rs:~275-278`) with `om = omega * nu^-n`, `omega >= 2 * maj(P_n) > 0` (`P_n` is nonzero, every `J_k` bound is positive:
-    `tot >= 1` or a quotient `> 0`), `nu^-n >= 2^-384` for `nu >= 2^16`, `n <= 24`, and every step rounds up, so `b > 0`; `i64::MIN % 4 == 0` against `i64::MIN / 4` is then never used.
-  - `548:25`: `ziv_round` never accepts a zero value (`!v.is_zero()` at `catalog.rs:883`), and `good` is used only there and in the widening step; `c` zero would be rejected whatever `good` is, so only the widening schedule could differ.
-  - A differential dump over 144 `kelvin_debye` calls at `x` = 1/4 ... 100 (4 functions, `nu` 2^17+1, 2^20, 2^24, `p` 64/200) is bit-identical to HEAD under the `538` (both), `539` and `548` mutants (log `1844-zfuf-debye-diff3b.log`).
-- num (Kelvin Debye) mutant `549:18` (`_ => -1` -> `1`, the `good` of a zero or non-finite component) is equivalent in output for the same reason as `548:25`: `ziv_round` rejects a zero value (`catalog.rs:883`) and a non-finite one (`catalog.rs:879-881`)
-  whatever `good` is, and `good` otherwise only sets the widening step (`catalog.rs:886-888`: `short = p + 2w - good` is `p + 129` against `p + 127`, then `max(.., wp/2)`), so only the schedule differs.
+- num (Kelvin Debye) first-pass mutants (positions at the fix round; `debye_first_pass_width` is the helper split out of `kelvin_debye` at 3c372e8c):
+  - The `192 + 64` budget (`505:25` in r2) is now the constant `DEBYE_FIRST_PASS_BITS = 256` (`kelvin_debye.rs:37`); there is no arithmetic mutant left at that site.
+  - `kelvin_debye.rs:482:27` (`DEBYE_FIRST_PASS_BITS + exponent` -> `-`, `513:12` in r2) is killed by `debye_first_pass_width_adds_the_exponent_of_x` (widths 256, 256, 257, 275, 557 at
+    `x` = 2^-10, 1/2, 1, 2^18, 2^300; under the mutant `256 - 301` wraps). Red under the mutant (log `0341-zf62-red-runs.log`, R2), green on HEAD. The earlier equivalence argument for this
+    mutant is withdrawn: it held only for the r2 grid; `debye_declines_when_the_scale_leaves_i64` passes under it (R2), so that test is no longer cited as its killer.
+  - `482:27` `+ -> *` is killed by the same test. `482:5` (`-> 0`, `-> 1`) is unviable for cargo-mutants (`#![deny(unused)]`: `x` unused); applied by hand
+    (`let _ = x;`), `-> 0` fails 11 `kelvin_debye` tests including this one (log `0415-zf62-red-544-482.log`).
+- num (Kelvin Debye) `kelvin_debye.rs:544:47` (`wp0 + 8` -> `- 8`, `503:43` in r2): killed by `debye_sign_pass_from_the_first_uncertified_width`. The early
+  `debye_choose_n(.., wp0 + 8)` decides between the full path and the sign pass. At `ν = 2^40`, `x = 2^62` the largest target `n ≤ 24` certifies is 853 (ber/bei) and 1438
+  (ker/kei) (log `0412-zf62-probe-544-tmax.log`), so for `p` in `718..=733` (ber/bei) and `1303..=1318` (ker/kei) `wp0 + 8` is not certified but `wp0 - 8` is: the mutant sends those
+  rows to the full path, which cannot certify them, and returns `None`; HEAD gives the signed overflow (ber/bei `-Inf`) or underflow (ker/kei `+0`) at ToEven. Rows `p = 717`, `1302`
+  (full path) pin the edge. Red under the mutant, green on HEAD (log `0415-zf62-red-544-482.log`). The r2 equivalence argument no longer holds since the sign pass.
+- num (Kelvin Debye) mutants `kelvin_debye.rs:492:42` (`DEBYE_ROUND_BITS + 1 - wi` -> `- 1`, `* 1`; `538:46` in r2), `493:42` (`i64::MIN / 4` -> `% 4`; `539:46`), `502:18` (match guard
+  `!c.is_zero()` -> `true`; `548:25`) and `503:14` (`_ => -1` -> `1`; `549:18`) are killed, not equivalent: since 3c372e8c the two helpers `debye_rel_err_exp` (`488`) and `debye_component_good`
+  (`500`) are tested directly. `debye_rel_err_exp_rounding_against_truncation` pins the rounding claim `e(A) + DEBYE_ROUND_BITS + 1 - wi` and the `b = 0` floor (`492:42`, `493:42`);
+  `debye_component_good_margin` pins `e(c) - em - ed - 3` and `-1` for a zero or non-finite component (`502:18`, `503:14`). The r2 equivalence text (output-identical through `ziv_round`) still
+  describes the effect on `kelvin_debye` results; the mutants are caught at the helpers.
+- num (Kelvin Debye) sign pass: where no `n <= 24` certifies `p` (`kelvin_debye.rs:543-545`), `kelvin_debye` runs Ziv at `DEBYE_SIGN_P = 64` bits and answers only when
+  the result is certainly past the exponent range, `debye_out_of_range` (`474-477`): `t = e(M) + n2` above `EXPONENT_MAX + 1` or below `EXPONENT_MIN - word_p(p)` (one bit
+  of margin each side for the 64-bit rounding of `M`); the value is then `M` scaled by `2^n2` at `p` and `rm` (`582-585`), a signed overflow or underflow. Otherwise `None` as before.
+  Before, `ber`/`bei` at `ν = 2^40`, `x = 2^62`, `p >= 1024` (and `p = 2^32`) gave NaN (PrecisionRetryExhausted) through the other paths.
+- num (Kelvin Debye) tests (red with the sign pass reverted, log `0341-zf62-red-runs.log` R1; green on HEAD): `debye_out_of_range_margins` (`p` 64, 1000, 1024, 2^32 - 1, 2^32 and
+  the saturating ends), `debye_sign_pass_past_the_range` (all four functions, both signs: `x = 2^62` and `2^62 + 5`; `p` 192, 256, 1024, 2^20, 2^32; all 7 rounding modes),
+  `debye_sign_pass_margin_rows` (`x0 = 4520642774683621322`, `x1 = 4520642778893797928`: declined inside the margin, answered past it, at `p = 1024` and `2^32`). Signs and exponents
+  are from the steepest-descent quadrature of `gen_kelvin_held_oracle.py`, not the Debye expansion. cargo-mutants on `474-477` (log `0342-zf62-mutants-fix.log`): all caught; `475:5`
+  (`-> true`, `-> false`) unviable under `#![deny(unused)]`, both red when applied by hand (log `0402-zf62-red-unviable-475.log`).
+- num (Kelvin Debye) tests pinning existing behaviour (green before and after the sign pass): `debye_scale_at_the_edge_of_i64` (`ν = 2^16`, FromZero, `p = 64`: ber/bei at `x = 9041285549366975192`
+  (`n2 = 2^63 - 1`, positive overflow) and ker/kei at `9041285549366975129` (`n2 = -2^63`, underflow, kei negative), each `None` at `x + 1`; Hankel expansion at 400 bits) and `debye_values_at_multiword_p` (`ν = 2^40`, `x = 2^42`, `p` 192, 256, 512, all four functions; quadrature values).
+- num (Kelvin) test: `kelvin_debye_small_p_enum` (`tests/kelvin/large_nu_rows.rs`) with `tests/contract/kelvin_debye_enum.tsv` from `tests/contract/gen_kelvin_debye_edges.py enum`:
+  `p = 1..16`, all 7 modes, 4 functions at 5 points, 2240 cells against the quadrature (degrees 6 and 8 agree to 128 bits; no cell within one 128-bit ulp of a rounding boundary).
+- num (Kelvin) test: `kelvin_k_past_sign_reach` now runs all 7 rounding modes (was ToEven only).
 - num (0F1) test: `hypgeom_0f1_sum_switches_at_four_terms` (`hypgeom_pfq.rs:223:14` `||` -> `&&`, `223:10` `<` -> `==` and `>`, in `if n < 4 || p < 128`). `a = 2 + i`, `z = 5 - 4 i`, `p = 128`: `n = 2, 3` must equal the
   forward sum, `n = 4, 5` the binary-splitting sum, and the two sums are asserted to differ (last bits, RoundingMode::None). Red under all three mutants (at `n = 2`: not the forward sum), green on HEAD. This pins the
   private helper; both sums compute the same series, so callers see only the last bits of the working precision, which Ziv covers.

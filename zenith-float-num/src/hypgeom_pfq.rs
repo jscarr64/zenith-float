@@ -274,8 +274,8 @@ mod tests {
     /// `hypgeom_0f1_sum` uses the forward sum below 4 terms or below 128 bits, binary splitting otherwise (cargo-mutants
     /// `hypgeom_pfq.rs:223:14` `||` -> `&&`, `223:10` `<` -> `==` and `>` in `n < 4 || p < 128`). The two sums differ in the last bits
     /// (RoundingMode::None), so `a = 2 + i`, `z = 5 - 4 i`, `p = 128`: `n = 2` and `n = 3` must be the forward sum, `n = 4` and `n = 5`
-    /// the binary-splitting sum. `&&` sends `n = 2, 3` to binary splitting, `==` sends `n = 2, 3` to it and `n = 4` to forward, `>` sends `n = 2, 3`
-    /// to it and `n = 5` to forward.
+    /// the binary-splitting sum. `&&` sends `n = 2, 3` to binary splitting, `==` sends `n = 2, 3` to it and `n = 4` to
+    /// forward, `>` sends `n = 2, 3` to it and `n = 5` to forward.
     #[test]
     fn hypgeom_0f1_sum_switches_at_four_terms() -> Result<(), String> {
         let a = ExactComplex::new(ExactNum::from_u8(2, 256), ExactNum::from_u8(1, 256));
