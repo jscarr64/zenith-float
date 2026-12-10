@@ -199,14 +199,33 @@ fn sum_forward(
 
 /// `{}_0F_1(;a;z)` at working precision `p`.
 pub(crate) fn hypgeom_0f1(a: &ExactComplex, z: &ExactComplex, p: usize) -> ExactComplex {
+    hypgeom_0f1_n(a, z, p).0
+}
+
+/// [`hypgeom_0f1`] and the number of terms `n` it summed (`t_0 .. t_{n-1}`; `None` for `z = 0` or a refusal),
+/// for a caller that bounds the rounding error (`n`) and the tail past `t_{n-1}` itself.
+pub(crate) fn hypgeom_0f1_n(
+    a: &ExactComplex,
+    z: &ExactComplex,
+    p: usize,
+) -> (ExactComplex, Option<usize>) {
     if z.re().is_zero() && z.im().is_zero() {
-        return one(p);
+        return (one(p), None);
     }
     let Some(n) = choose_n_0f1(a, z, p) else {
-        return crate::complex_special::nan_pair(crate::Error::PrecisionRetryExhausted);
+        return (
+            crate::complex_special::nan_pair(crate::Error::PrecisionRetryExhausted),
+            None,
+        );
     };
+    let n = n.max(1);
+    (hypgeom_0f1_sum(a, z, n, p), Some(n))
+}
+
+/// The sum of `t_0 .. t_{n-1}`: forward below 128 bits or 4 terms, else binary splitting.
+fn hypgeom_0f1_sum(a: &ExactComplex, z: &ExactComplex, n: usize, p: usize) -> ExactComplex {
     if n < 4 || p < 128 {
-        return sum_forward(a, z, n.max(1), p).0;
+        return sum_forward(a, z, n, p).0;
     }
     // bsplit to n-1, then split off the last factor (Arb pfq_sum_bs.c).
     // Arb computes the last term after the n-1 bsplit only to attach a tail
@@ -219,6 +238,78 @@ pub(crate) fn hypgeom_0f1(a: &ExactComplex, z: &ExactComplex, p: usize) -> Exact
 
 #[cfg(test)]
 mod tests {
+    /// The bit-width half of the switch (cargo-mutants `hypgeom_pfq.rs:223:19`, `p < 128` -> `==` and `>`): `p = 64` and `p = 192` with
+    /// `n = 4, 5` (so `n < 4` is false and only `p` decides): at `p = 64` the forward sum, at `p = 192` binary splitting. `==` sends
+    /// `p = 64` to binary splitting, `>` sends `p = 192` to the forward sum.
+    #[test]
+    fn hypgeom_0f1_sum_switches_at_128_bits() -> Result<(), String> {
+        let a = ExactComplex::new(ExactNum::from_u8(2, 256), ExactNum::from_u8(1, 256));
+        let z = ExactComplex::new(ExactNum::from_i8(5, 256), ExactNum::from_i8(-4, 256));
+        let same = |x: &ExactComplex, y: &ExactComplex| {
+            x.re().compare(y.re()) == Some(0)
+                && x.im().compare(y.im()) == Some(0)
+                && x.re().as_raw_parts().words == y.re().as_raw_parts().words
+                && x.im().as_raw_parts().words == y.im().as_raw_parts().words
+        };
+        for p in [64usize, 192] {
+            for n in [4usize, 5] {
+                let fwd = sum_forward(&a, &z, n, p).0;
+                let (u, v, w) = bsplit(&a, &z, 0, n - 1, p);
+                let bs = u
+                    .add(&v, p, RoundingMode::None)
+                    .div(&w, p, RoundingMode::None);
+                let h = hypgeom_0f1_sum(&a, &z, n, p);
+                if same(&fwd, &bs) {
+                    return Err(format!(
+                        "p = {p}, n = {n}: the two sums agree, the row cannot tell them apart"
+                    ));
+                }
+                let (want, which) =
+                    if p < 128 { (&fwd, "forward") } else { (&bs, "binary splitting") };
+                if !same(&h, want) {
+                    return Err(format!(
+                        "p = {p}, n = {n}: hypgeom_0f1_sum is not the {which} sum"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+    /// `hypgeom_0f1_sum` uses the forward sum below 4 terms or below 128 bits, binary splitting otherwise (cargo-mutants
+    /// `hypgeom_pfq.rs:223:14` `||` -> `&&`, `223:10` `<` -> `==` and `>` in `n < 4 || p < 128`). The two sums differ in the last bits
+    /// (RoundingMode::None), so `a = 2 + i`, `z = 5 - 4 i`, `p = 128`: `n = 2` and `n = 3` must be the forward sum, `n = 4` and `n = 5`
+    /// the binary-splitting sum. `&&` sends `n = 2, 3` to binary splitting, `==` sends `n = 2, 3` to it and `n = 4` to
+    /// forward, `>` sends `n = 2, 3` to it and `n = 5` to forward.
+    #[test]
+    fn hypgeom_0f1_sum_switches_at_four_terms() -> Result<(), String> {
+        let a = ExactComplex::new(ExactNum::from_u8(2, 256), ExactNum::from_u8(1, 256));
+        let z = ExactComplex::new(ExactNum::from_i8(5, 256), ExactNum::from_i8(-4, 256));
+        let p = 128;
+        for n in [2usize, 3, 4, 5] {
+            let fwd = sum_forward(&a, &z, n, p).0;
+            let (u, v, w) = bsplit(&a, &z, 0, n - 1, p);
+            let bs = u
+                .add(&v, p, RoundingMode::None)
+                .div(&w, p, RoundingMode::None);
+            let h = hypgeom_0f1_sum(&a, &z, n, p);
+            let same = |x: &ExactComplex, y: &ExactComplex| {
+                x.re().compare(y.re()) == Some(0)
+                    && x.im().compare(y.im()) == Some(0)
+                    && x.re().as_raw_parts().words == y.re().as_raw_parts().words
+                    && x.im().as_raw_parts().words == y.im().as_raw_parts().words
+            };
+            if same(&fwd, &bs) {
+                return Err(format!(
+                    "n = {n}: the two sums agree, the row cannot tell them apart"
+                ));
+            }
+            let (want, which) = if n < 4 { (&fwd, "forward") } else { (&bs, "binary splitting") };
+            if !same(&h, want) {
+                return Err(format!("n = {n}: hypgeom_0f1_sum is not the {which} sum"));
+            }
+        }
+        Ok(())
+    }
     use super::*;
     use crate::Consts;
     use crate::Error;
