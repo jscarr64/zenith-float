@@ -3,12 +3,15 @@
 //! functions, so a door that refused every precision, or a function that returned `None`, went unnoticed. Each test calls
 //! the entry point at `p = 64` and compares with a known value.
 
+use std::time::Duration;
 use zenith_float_num::{
     blackman_window, dct, dct_with_max_points, dst, dst_with_max_points, fft_real,
     fft_real_with_max_points, hamming_window, hann_window, idct, idct_with_max_points, idst,
-    idst_with_max_points, ifft_real, ifft_real_with_max_points, kaiser_window, rectangular_window,
-    Consts, ExactNum, ExactNumArray, RoundingMode,
+    idst_with_max_points, ifft_real, ifft_real_with_max_points, integrate_adaptive_gk_infinite,
+    kaiser_window, rectangular_window, CachedFBig, Consts, ExactNum, ExactNumArray, GkOptions,
+    QuadratureError, RoundingMode, INF_POS, MAX_PRECISION,
 };
+use zenith_float_testkit::test_time;
 
 const P: usize = 64;
 const RM: RoundingMode = RoundingMode::ToEven;
@@ -164,5 +167,84 @@ fn distribution_pmfs_at_an_in_range_precision() -> Result<(), String> {
     let half = num(1) / num(2);
     let r = num(1).binomial_pmf(&num(2), &half, P, RM, &mut cc);
     check(near(&r, 1, 2, 40), "binomial_pmf", &r)?;
+    Ok(())
+}
+
+/// `CachedFBig::round` returns the cached value rounded to `p`; before this test a `round` that returned the default
+/// value (zero) passed every test.
+#[test]
+fn cached_fbig_round_at_an_in_range_precision() -> Result<(), String> {
+    let wide = 2 * P;
+    let third = ExactNum::from_u8(1, wide).div(&ExactNum::from_u8(3, wide), wide, RM);
+    let cached = CachedFBig::new(third);
+    let got = cached.round(P, RM);
+    let want = ExactNum::from_u8(1, P).div(&ExactNum::from_u8(3, P), P, RM);
+    check(
+        got.precision() == Some(P) && got.compare(&want) == Some(0),
+        "CachedFBig::round(64) of 1/3",
+        &got,
+    )?;
+    let past = cached.round(MAX_PRECISION + 1, RM);
+    check(past.is_nan(), "CachedFBig::round(MAX_PRECISION + 1)", &past)
+}
+
+/// `integrate_adaptive_gk_infinite` lets an in-range precision through to the body and refuses one above the ceiling
+/// without computing. Only the `_estimate` variant had a caller, so a door that refused every precision passed.
+#[test]
+fn gk_infinite_door_at_in_range_and_above_the_ceiling() -> Result<(), String> {
+    let mut cc = consts()?;
+    let tol = ExactNum::from_u8(1, P) / ExactNum::from_word(1_000_000, P);
+    let zero = ExactNum::from_u8(0, P);
+    let got = integrate_adaptive_gk_infinite(
+        |x, p, rm, cc| ExactNum::from_u8(0, p).sub(x, p, rm).exp(p, rm, cc),
+        &zero,
+        &INF_POS,
+        GkOptions {
+            tol_rel: &tol,
+            max_subintervals: 8,
+        },
+        P,
+        RM,
+        &mut cc,
+    )
+    .map_err(|e| format!("integral of exp(-x) over [0, inf) at p = {P}: {e:?}"))?;
+    check(
+        near(&got.estimate_kronrod, 1, 1, 16),
+        "integral of exp(-x) over [0, inf)",
+        &got.estimate_kronrod,
+    )?;
+    // Above the ceiling the call must refuse at once. Without the door it computes at more than 2^24 bits and does not
+    // return, so the call runs in a worker and the test waits with a deadline.
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let r = Consts::new()
+            .map_err(|e| format!("Consts: {e:?}"))
+            .map(|mut c| {
+                let tol = ExactNum::from_u8(1, P) / ExactNum::from_word(1_000_000, P);
+                integrate_adaptive_gk_infinite(
+                    |x, p, rm, cc| ExactNum::from_u8(0, p).sub(x, p, rm).exp(p, rm, cc),
+                    &ExactNum::from_u8(0, P),
+                    &INF_POS,
+                    GkOptions {
+                        tol_rel: &tol,
+                        max_subintervals: 8,
+                    },
+                    MAX_PRECISION + 1,
+                    RM,
+                    &mut c,
+                )
+                .err()
+            });
+        tx.send(r).ok();
+    });
+    let limit = test_time::budget(Duration::from_secs(2))?;
+    let r = test_time::wait_row(&rx, limit).map_err(|w| {
+        format!("above the ceiling: no answer before the deadline ({w:?}); the door did not refuse")
+    })??;
+    if r != Some(QuadratureError::InvalidArgument) {
+        return Err(format!(
+            "above the ceiling: want Err(InvalidArgument), got {r:?}"
+        ));
+    }
     Ok(())
 }

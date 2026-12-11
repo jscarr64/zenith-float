@@ -134,3 +134,100 @@ fn from_raw_parts_zero_may_carry_op_inexact_but_inf_nan_may_not() -> Result<(), 
     }
     Ok(())
 }
+
+fn special(inf: bool) -> RawParts<'static> {
+    RawParts {
+        kind: if inf { RawKind::Inf } else { RawKind::NaN },
+        words: &[],
+        precision: 0,
+        negative: false,
+        exponent: 0,
+        inexact: false,
+        op_inexact: false,
+    }
+}
+
+/// Each field of an Inf / NaN that must be empty is checked on its own: a stray word with no precision, a precision with
+/// no word, an exponent, `inexact` alone and `op_inexact` alone each make the parts invalid.
+#[test]
+fn from_raw_parts_inf_nan_reject_each_stray_field() -> Result<(), String> {
+    for inf in [true, false] {
+        let name = if inf { "Inf" } else { "NaN" };
+        let clean = ExactNum::from_raw_parts(&special(inf));
+        if clean.is_err() {
+            return Err(format!("clean {name} parts: {clean:?}"));
+        }
+        let one: [Word; 1] = [0];
+        let cases = [
+            (
+                "a word with precision 0",
+                RawParts {
+                    words: &one,
+                    ..special(inf)
+                },
+            ),
+            (
+                "precision 64 with no word",
+                RawParts {
+                    precision: WORD_BIT_SIZE,
+                    ..special(inf)
+                },
+            ),
+            (
+                "exponent 1",
+                RawParts {
+                    exponent: 1,
+                    ..special(inf)
+                },
+            ),
+            (
+                "inexact alone",
+                RawParts {
+                    inexact: true,
+                    ..special(inf)
+                },
+            ),
+            (
+                "op_inexact alone",
+                RawParts {
+                    op_inexact: true,
+                    ..special(inf)
+                },
+            ),
+        ];
+        for (what, p) in &cases {
+            if !matches!(ExactNum::from_raw_parts(p), Err(Error::InvalidArgument)) {
+                return Err(format!("{name} with {what} was not InvalidArgument"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Only a NaN refuses `negative`; an Inf keeps its sign.
+#[test]
+fn from_raw_parts_nan_rejects_negative_but_inf_keeps_it() -> Result<(), String> {
+    let nan_neg = RawParts {
+        negative: true,
+        ..special(false)
+    };
+    if !matches!(
+        ExactNum::from_raw_parts(&nan_neg),
+        Err(Error::InvalidArgument)
+    ) {
+        return Err("a negative NaN was not InvalidArgument".to_string());
+    }
+    let nan = ExactNum::from_raw_parts(&special(false)).map_err(|e| format!("NaN: {e:?}"))?;
+    if !nan.is_nan() {
+        return Err(format!("positive NaN parts gave {nan:?}"));
+    }
+    let neg_inf = RawParts {
+        negative: true,
+        ..special(true)
+    };
+    let inf = ExactNum::from_raw_parts(&neg_inf).map_err(|e| format!("-Inf: {e:?}"))?;
+    if !(inf.is_inf() && inf.is_negative()) {
+        return Err(format!("negative Inf parts gave {inf:?}"));
+    }
+    Ok(())
+}

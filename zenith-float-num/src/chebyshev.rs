@@ -445,19 +445,29 @@ mod tests {
     /// Dest widths that cannot reserve a mantissa must be Err(MemoryAllocation),
     /// not typeless None (P20). n=0 / a bad interval are InvalidArgument.
     #[test]
-    fn zf_chebyshev_coeffs_dest_above_the_ceiling() -> Result<(), crate::Error> {
-        let mut cc = Consts::new()?;
+    fn zf_chebyshev_coeffs_dest_above_the_ceiling() -> Result<(), String> {
+        let mut cc = Consts::new().map_err(|e| format!("Consts: {e:?}"))?;
         let a = ExactNum::from_i64(-1, 64);
         let b = ExactNum::from_u8(1, 64);
         let f = |x: &ExactNum, p: usize, rm: RoundingMode, c: &mut Consts| x.exp(p, rm, c);
+        let limit = crate::test_time::budget(std::time::Duration::from_secs(2))?;
         for p in [crate::defs::MAX_PRECISION + 1, (1usize << 32) - 1, 1usize << 32, usize::MAX] {
-            let t0 = std::time::Instant::now();
-            let r = chebyshev_coeffs(f, 30, a.clone(), &b, p, RoundingMode::ToEven, &mut cc);
-            assert!(
-                crate::test_time::within(t0.elapsed(), std::time::Duration::from_secs(2)),
-                "chebyshev_coeffs dest {p} took {:?}",
-                t0.elapsed()
-            );
+            // The call runs in a worker and the test waits for it with a deadline. Without the door the call computes
+            // 30 nodes at more than 2^24 bits and does not return, so a check made after the call (a timing assert on
+            // its elapsed time) would hang the test binary instead of failing. A worker that misses the deadline is left
+            // to die with the test process.
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let a = ExactNum::from_i64(-1, 64);
+                let b = ExactNum::from_u8(1, 64);
+                let r = Consts::new().and_then(|mut c| {
+                    chebyshev_coeffs(f, 30, a, &b, p, RoundingMode::ToEven, &mut c)
+                });
+                tx.send(r).ok();
+            });
+            let r = crate::test_time::wait_row(&rx, limit).map_err(|w| {
+                format!("chebyshev_coeffs dest {p}: no answer before the deadline ({w:?}); the door did not refuse")
+            })?;
             assert_eq!(
                 r.as_ref().err(),
                 Some(&crate::Error::InvalidArgument),

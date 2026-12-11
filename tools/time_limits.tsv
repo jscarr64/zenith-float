@@ -38,6 +38,7 @@ zenith-float-num/tests/ceiling/precision_ceiling.rs	millis	2	1
 zenith-float-num/tests/ceiling/precision_ceiling.rs	secs	1	1
 zenith-float-num/tests/ceiling/precision_ceiling.rs	secs	5	1
 zenith-float-num/tests/ceiling/refused_values.rs	secs	1	1
+zenith-float-num/tests/ceiling/valid_p_doors.rs	secs	2	1
 zenith-float-num/tests/kelvin/large_nu_rows.rs	secs	10	2
 zenith-float-num/tests/kelvin/large_nu_rows.rs	secs	120	1
 zenith-float-num/tests/kelvin/large_nu_rows.rs	secs	180	1
