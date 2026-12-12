@@ -693,13 +693,25 @@ fn full_prec_allocatable_large_span_is_exact() -> Result<(), String> {
 
 /// Each of the 13 huge-p functions computes at exactly `MAX_PRECISION` (round to nearest even), on the argument
 /// of its first huge64 row: the ceiling refuses above `MAX_PRECISION`, never at it. One function per run, picked by
-/// `ZF_HUGE_FN` (all 13 when unset). It is heavy (minutes to hours per function, several GiB), so it is ignored by
+/// `ZF_HUGE_FN`; `ZF_HUGE_FN=all` runs all 13. Unset or empty, it skips with a visible SKIP line, so an `--ignored`
+/// run does not spend hours by default (as `ZB_QR_HEAVY_DIR` and `ZB_MATRIX_HEAVY` skip in the bound tests). It is
+/// heavy (minutes to hours per function, several GiB), so it is ignored by
 /// default and runs under popslot with a large `--mem`; the measured costs are in the branch NOTES.
 #[test]
 #[ignore = "heavy: one function at 2^24 bits, run under popslot with a large --mem"]
 fn huge_functions_compute_at_max_precision() -> Result<(), String> {
+    let only = match std::env::var("ZF_HUGE_FN") {
+        Ok(v) if v == "all" => None,
+        Ok(v) if !v.is_empty() => Some(v),
+        Ok(_) | Err(std::env::VarError::NotPresent) => {
+            println!("SKIP huge_functions_compute_at_max_precision: ZF_HUGE_FN unset, 0 of 13 huge functions run (set ZF_HUGE_FN=all or one function name)");
+            return Ok(());
+        }
+        Err(std::env::VarError::NotUnicode(v)) => {
+            return Err(format!("ZF_HUGE_FN is not unicode: {v:?}"))
+        }
+    };
     let mut cc = Consts::new().map_err(|e| format!("{e:?}"))?;
-    let only = std::env::var("ZF_HUGE_FN").ok();
     let mut bad = Vec::new();
     let mut n = 0usize;
     for (f, args) in huge_representatives()? {
