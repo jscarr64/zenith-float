@@ -281,6 +281,15 @@ impl Ieee64 {
 impl Ieee32 {
     /// Widen to `ExactNum` at precision `p` (use at least 32 bits).
     pub fn to_exact(self, p: usize) -> crate::ExactNum {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.to_exact_body(p)
+    }
+
+    /// Body of [`Self::to_exact`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn to_exact_body(self, p: usize) -> crate::ExactNum {
         convert::to_exact(self.to_bits() as u64, BIN32, p)
     }
 
@@ -294,13 +303,22 @@ impl Ieee32 {
     where
         F: FnOnce(&crate::ExactNum) -> crate::ExactNum,
     {
-        Self::from_exact(&op(&self.to_exact(p)))
+        Self::from_exact(&op(&self.to_exact_body(p)))
     }
 }
 
 impl Ieee64 {
     /// Widen to `ExactNum` at precision `p` (use at least 64 bits).
     pub fn to_exact(self, p: usize) -> crate::ExactNum {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.to_exact_body(p)
+    }
+
+    /// Body of [`Self::to_exact`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn to_exact_body(self, p: usize) -> crate::ExactNum {
         convert::to_exact(self.to_bits(), BIN64, p)
     }
 
@@ -314,7 +332,7 @@ impl Ieee64 {
     where
         F: FnOnce(&crate::ExactNum) -> crate::ExactNum,
     {
-        Self::from_exact(&op(&self.to_exact(p)))
+        Self::from_exact(&op(&self.to_exact_body(p)))
     }
 }
 

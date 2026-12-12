@@ -167,7 +167,7 @@ pub(crate) fn series_cost_optimize<S: ArgReductionEstimator>(
     loop {
         // A sum that does not fit in `usize` is past the limit checked below. This arm cannot be
         // reached at an accepted precision: `reduction_times <= p + reduction_num_step` (the
-        // check below), `p <= MAX_PRECISION = 2^60 - 1` and `reduction_num_step <= 30`, so the
+        // check below), `p <= MAX_INTERNAL_WORKING_WIDTH = 2^60 - 1` and `reduction_num_step <= 30`, so the
         // sum stays far below `usize::MAX`. It is kept so the loop has no overflowing addition.
         let Some(next_times) = reduction_times.checked_add(reduction_num_step) else {
             return (reduction_times, niter, m_eff);
@@ -541,10 +541,10 @@ mod cost_overflow_tests {
         // RECT_ITER_THRESHOLD: 108, first niter that adds isqrt(niter)*f(p) + (niter/10)*(2*f(p) + p + 2p).
         // 1_000_000 = 10^6 <= 2^20: rectangular; isqrt = 10^3 and niter/10 = 10^5. f(p) <= 2^90, so the product fits in u128.
         let niters = [super::RECT_ITER_THRESHOLD - 1, super::RECT_ITER_THRESHOLD, 1_000_000_usize];
-        // 1625: first p of the isqrt(p)^3 branch; 40^2 = 1_600 <= 1625 < 1_681 = 41^2; <= MAX_PRECISION on every target.
+        // 1625: first p of the isqrt(p)^3 branch; 40^2 = 1_600 <= 1625 < 1_681 = 41^2; <= MAX_INTERNAL_WORKING_WIDTH on every target.
         // 2_643_876 = 1626^2: first p with isqrt = 1626, 1626^3 = 4_298_942_376.
-        // MAX_PRECISION = 2^60 - 1: isqrt = 2^30 - 1, cube > u64::MAX.
-        let ps = [1625_usize, 2_643_876_usize, crate::defs::MAX_PRECISION];
+        // MAX_INTERNAL_WORKING_WIDTH = 2^60 - 1: isqrt = 2^30 - 1, cube > u64::MAX.
+        let ps = [1625_usize, 2_643_876_usize, crate::defs::MAX_INTERNAL_WORKING_WIDTH];
         for niter in niters {
             for p in ps {
                 // 2p: add cost of two numbers (`calc_add_cost` returns p).
@@ -576,7 +576,7 @@ mod cost_overflow_tests {
 
     #[test]
     fn series_cost_past_u128_is_capped() {
-        let p = crate::defs::MAX_PRECISION;
+        let p = crate::defs::MAX_INTERNAL_WORKING_WIDTH;
         // 2p: add cost of two numbers (`calc_add_cost` returns p).
         // 2 * p <= 2^61 always fits u64 on every target.
         let gen = FixedCost(u64::try_from(2 * p).unwrap_or(u64::MAX));
@@ -1166,7 +1166,7 @@ mod cost_overflow_tests {
             Err(err) => {
                 // `for_sin` / `for_cos` / `for_sinh` allocate two `p`-bit mantissas.
                 // `p = 1 << 28` is 32 MiB and must succeed. A wider precision (64-bit
-                // `MAX_PRECISION`) is refused with `MemoryAllocation` before `iter_cost` exists.
+                // `MAX_INTERNAL_WORKING_WIDTH`) is refused with `MemoryAllocation` before `iter_cost` exists.
                 assert!(p > (1usize << 28), "p={p} should allocate");
                 assert!(matches!(err, crate::defs::Error::MemoryAllocation), "p={p}");
                 if mul_clamped(p) == u128::from(u64::MAX) {
@@ -1180,7 +1180,7 @@ mod cost_overflow_tests {
         for p in [1usize, 2, 69, 70, 1624, 1625, 2_643_875, 2_643_876, 1usize << 28] {
             f(p);
         }
-        f(crate::defs::MAX_PRECISION);
+        f(crate::defs::MAX_INTERNAL_WORKING_WIDTH);
     }
 
     #[test]

@@ -23,13 +23,13 @@ fn finite_pos(x: &ExactNum) -> bool {
 fn random_unit(p: usize, rm: RoundingMode) -> ExactNum {
     let pw = p.max(WORD_BIT_SIZE);
     let nwords = pw.div_ceil(WORD_BIT_SIZE);
-    let mut acc = ExactNum::from_u8(0, pw);
+    let mut acc = ExactNum::from_u8_body(0, pw);
     for _ in 0..nwords {
         let w: Word = random();
-        acc = acc.ldexp(WORD_BIT_SIZE as Exponent, pw, RoundingMode::None);
-        acc = acc.add(&ExactNum::from_word(w, pw), pw, RoundingMode::None);
+        acc = acc.ldexp_body(WORD_BIT_SIZE as Exponent, pw, RoundingMode::None);
+        acc = acc.add_body(&ExactNum::from_word_body(w, pw), pw, RoundingMode::None);
     }
-    acc.ldexp(-((nwords * WORD_BIT_SIZE) as Exponent), p, rm)
+    acc.ldexp_body(-((nwords * WORD_BIT_SIZE) as Exponent), p, rm)
 }
 
 /// Most draws [`random_unit_open`] makes. A draw is zero with probability at most 2^-64, so correct
@@ -83,8 +83,8 @@ impl ExactNum {
             _ => {}
         }
         let u = random_unit(p, RoundingMode::None);
-        let span = ExactNum::sub_ref(b, a, p, RoundingMode::None);
-        span.mul(&u, p, RoundingMode::None).add(a, p, rm)
+        let span = ExactNum::sub_ref_body(b, a, p, RoundingMode::None);
+        span.mul_body(&u, p, RoundingMode::None).add_body(a, p, rm)
     }
 
     /// Gaussian \(N(\mu,\sigma^2)\) via Box–Muller at `(p, rm)`.
@@ -104,14 +104,16 @@ impl ExactNum {
         let none = RoundingMode::None;
         let u1 = random_unit_open(pw, none);
         let u2 = random_unit(pw, none);
-        let two = ExactNum::from_u8(2, pw);
-        let r = ExactNum::from_i8(-2, pw)
-            .mul(&u1.ln(pw, none, cc), pw, none)
-            .sqrt(pw, none);
-        let theta = two.mul(&cc.pi(pw, none), pw, none).mul(&u2, pw, none);
-        let (s, _) = theta.sin_cos(pw, none, cc);
-        let z = r.mul(&s, pw, none);
-        z.mul(sigma, pw, none).add(mu, p, rm)
+        let two = ExactNum::from_u8_body(2, pw);
+        let r = ExactNum::from_i8_body(-2, pw)
+            .mul_body(&u1.ln_body(pw, none, cc), pw, none)
+            .sqrt_body(pw, none);
+        let theta = two
+            .mul_body(&cc.pi_body(pw, none), pw, none)
+            .mul_body(&u2, pw, none);
+        let (s, _) = theta.sin_cos_body(pw, none, cc);
+        let z = r.mul_body(&s, pw, none);
+        z.mul_body(sigma, pw, none).add_body(mu, p, rm)
     }
 
     /// Exponential sample with rate `lambda` (inverse CDF \(-\ln U/\lambda\)).
@@ -124,7 +126,7 @@ impl ExactNum {
         let pw = p.saturating_add(WORD_BIT_SIZE);
         let none = RoundingMode::None;
         let u = random_unit_open(pw, none);
-        u.ln(pw, none, cc).neg().div(lambda, p, rm)
+        u.ln_body(pw, none, cc).neg().div_body(lambda, p, rm)
     }
 }
 

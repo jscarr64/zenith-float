@@ -9,6 +9,7 @@
 use core::cmp::Ordering;
 use core::ops::Neg;
 
+use zenith_float_num::working_width::WorkingWidth;
 use zenith_float_num::{Error, ExactNum, RoundingMode, EXPONENT_MAX, EXPONENT_MIN};
 
 use crate::ball::Ball;
@@ -49,11 +50,17 @@ impl Ball {
     /// `InvalidArgument` when `prec` is outside `MIN_PRECISION..=MAX_PRECISION`. A midpoint overflow is `Ok(all reals)`.
     pub fn add(self, other: &Ball, prec: Precision) -> BoundResult<Ball> {
         check_prec("Ball::add", prec)?;
+        self.add_w(other, prec)
+    }
+
+    /// [`Ball::add`] at a working width, which may lie above `MAX_PRECISION`; the public entry that reached it checked
+    /// its caller's `prec`.
+    pub(crate) fn add_w(self, other: &Ball, prec: Precision) -> BoundResult<Ball> {
         let (m, r, _) = self.into_parts();
         let rad = r.add_up(other.rad());
         finish(
             "Ball::add",
-            m.add(other.mid(), prec, MID_RM),
+            m.add_w(other.mid(), prec, MID_RM),
             &rad,
             prec,
             false,
@@ -66,11 +73,17 @@ impl Ball {
     /// `InvalidArgument` when `prec` is outside `MIN_PRECISION..=MAX_PRECISION`. A midpoint overflow is `Ok(all reals)`.
     pub fn sub(self, other: &Ball, prec: Precision) -> BoundResult<Ball> {
         check_prec("Ball::sub", prec)?;
+        self.sub_w(other, prec)
+    }
+
+    /// [`Ball::sub`] at a working width, which may lie above `MAX_PRECISION`; the public entry that reached it checked
+    /// its caller's `prec`.
+    pub(crate) fn sub_w(self, other: &Ball, prec: Precision) -> BoundResult<Ball> {
         let (m, r, _) = self.into_parts();
         let rad = r.add_up(other.rad());
         finish(
             "Ball::sub",
-            m.sub(other.mid(), prec, MID_RM),
+            m.sub_w(other.mid(), prec, MID_RM),
             &rad,
             prec,
             false,
@@ -83,13 +96,19 @@ impl Ball {
     /// `InvalidArgument` when `prec` is outside `MIN_PRECISION..=MAX_PRECISION`. A midpoint overflow is `Ok(all reals)`.
     pub fn mul(self, other: &Ball, prec: Precision) -> BoundResult<Ball> {
         check_prec("Ball::mul", prec)?;
+        self.mul_w(other, prec)
+    }
+
+    /// [`Ball::mul`] at a working width, which may lie above `MAX_PRECISION`; the public entry that reached it checked
+    /// its caller's `prec`.
+    pub(crate) fn mul_w(self, other: &Ball, prec: Precision) -> BoundResult<Ball> {
         let (m, r, _) = self.into_parts();
         let (n, s) = (other.mid(), other.rad());
         let rad = Mag::from_exact_num(&m)
             .mul_up(s)
             .add_up(&Mag::from_exact_num(n).mul_up(&r))
             .add_up(&r.mul_up(s));
-        finish("Ball::mul", m.mul(n, prec, MID_RM), &rad, prec, false)
+        finish("Ball::mul", m.mul_w(n, prec, MID_RM), &rad, prec, false)
     }
 
     /// `(m ± r) · c = round(m c) ± (|c| r + ε)` for an exact scalar `c` (16.S1.4).
@@ -107,7 +126,13 @@ impl Ball {
         }
         let (m, r, _) = self.into_parts();
         let rad = Mag::from_exact_num(c).mul_up(&r);
-        finish("Ball::mul_exact", m.mul(c, prec, MID_RM), &rad, prec, false)
+        finish(
+            "Ball::mul_exact",
+            m.mul_w(c, prec, MID_RM),
+            &rad,
+            prec,
+            false,
+        )
     }
 
     /// `(m ± r)^2 = round(m^2) ± (2|m| r + r^2 + ε)` (16.S1.5): tighter than `mul` with itself, which would also
@@ -117,6 +142,12 @@ impl Ball {
     /// `InvalidArgument` when `prec` is outside `MIN_PRECISION..=MAX_PRECISION`. A midpoint overflow is `Ok(all reals)`.
     pub fn sqr(&self, prec: Precision) -> BoundResult<Ball> {
         check_prec("Ball::sqr", prec)?;
+        self.sqr_w(prec)
+    }
+
+    /// [`Ball::sqr`] at a working width, which may lie above `MAX_PRECISION`; the public entry that reached it checked
+    /// its caller's `prec`.
+    pub(crate) fn sqr_w(&self, prec: Precision) -> BoundResult<Ball> {
         let (m, r) = (self.mid(), self.rad());
         let t = Mag::from_exact_num(m).mul_up(r);
         let rad = t.add_up(&t).add_up(&r.mul_up(r));
@@ -139,25 +170,24 @@ impl Ball {
     pub fn powi(&self, n: u64, prec: Precision) -> BoundResult<Ball> {
         check_prec("Ball::powi", prec)?;
         if n == 0 {
-            return Ball::exact(ExactNum::from(1i64), prec);
+            return Ball::exact_w(ExactNum::from(1i64), prec);
         }
-        let wp = match prec.checked_add(POWI_GUARD_BITS) {
-            Some(w) if w <= MAX_PRECISION => w,
-            Some(_) | None => prec,
-        };
-        let mut acc = Ball::exact(ExactNum::from(1i64), wp)?;
+        // `check_prec` above holds `prec <= MAX_PRECISION` (2^24), so `prec + POWI_GUARD_BITS` is far below
+        // `MAX_WORKING_WIDTH` (2^60 - 1) and needs no cap.
+        let wp = prec.saturating_add(POWI_GUARD_BITS);
+        let mut acc = Ball::exact_w(ExactNum::from(1i64), wp)?;
         let mut started = false;
         for i in (0..u64::BITS).rev() {
             let bit = n.checked_shr(i).map_or(0, |v| v & 1) == 1;
             if started {
-                acc = acc.sqr(wp)?;
+                acc = acc.sqr_w(wp)?;
             }
             if bit {
-                acc = acc.mul(self, wp)?;
+                acc = acc.mul_w(self, wp)?;
                 started = true;
             }
             if !acc.is_informative() {
-                return Ball::all_reals(prec);
+                return Ball::all_reals_w(prec);
             }
         }
         let (m, r, _) = acc.into_parts();
@@ -172,8 +202,14 @@ impl Ball {
     /// # Errors
     /// `InvalidArgument` for a bad `prec`; `Domain` as above; `Resource` if the sign of `m - r` cannot be decided.
     pub fn sqrt(&self, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
+        check_prec("Ball::sqrt", prec)?;
+        self.sqrt_w(prec, policy)
+    }
+
+    /// [`Ball::sqrt`] at a working width, which may lie above `MAX_PRECISION`; the public entry that reached it checked
+    /// its caller's `prec`.
+    pub(crate) fn sqrt_w(&self, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
         const OP: &str = "Ball::sqrt";
-        check_prec(OP, prec)?;
         let strict = match policy {
             DomainPolicy::Strict => true,
             DomainPolicy::Clip => false,
@@ -183,7 +219,7 @@ impl Ball {
             return if strict {
                 Err(domain(OP, "the all-reals ball reaches below 0"))
             } else {
-                Ball::all_reals(prec)
+                Ball::all_reals_w(prec)
             };
         }
         let Some(ord) = r.cmp_exact_num(m).map(Ordering::reverse) else {
@@ -209,7 +245,7 @@ impl Ball {
             (Ordering::Greater, _, _) => {
                 let root_lower = Mag::from_exact_num_lower(m).sqrt_lower();
                 let rad = r.div_up(&root_lower);
-                finish(OP, m.sqrt(prec, MID_RM), &rad, prec, false)
+                finish(OP, m.sqrt_w(prec, MID_RM), &rad, prec, false)
             }
             (Ordering::Equal, _, _) | (Ordering::Less, false, Ordering::Greater) => {
                 let root_up = if neg {
@@ -227,7 +263,7 @@ impl Ball {
             (Ordering::Less, false, Ordering::Less) => {
                 Err(domain(OP, "m + r < 0: the ball misses [0, inf)"))
             }
-            (Ordering::Less, false, Ordering::Equal) => Ball::exact(ExactNum::from(0i64), prec),
+            (Ordering::Less, false, Ordering::Equal) => Ball::exact_w(ExactNum::from(0i64), prec),
         }
     }
     /// `(m ± r) / (n ± s) = round(m / n) ± ((|m| s + |n| r) / (|n| (|n| - s)) + ε)` when `|n| > s` (16.S1.8). The
@@ -237,23 +273,29 @@ impl Ball {
     /// `InvalidArgument` for a bad `prec`; `Domain` when the divisor is exactly `0 ± 0`. A divisor ball reaching 0
     /// (`|n| <= s`), an infinite radius, or a midpoint overflow is `Ok(all reals)`.
     pub fn div(self, other: &Ball, prec: Precision) -> BoundResult<Ball> {
+        check_prec("Ball::div", prec)?;
+        self.div_w(other, prec)
+    }
+
+    /// [`Ball::div`] at a working width, which may lie above `MAX_PRECISION`; the public entry that reached it checked
+    /// its caller's `prec`.
+    pub(crate) fn div_w(self, other: &Ball, prec: Precision) -> BoundResult<Ball> {
         const OP: &str = "Ball::div";
-        check_prec(OP, prec)?;
         let (n, s) = (other.mid(), other.rad());
         if n.is_zero() && s.is_zero() {
             return Err(domain(OP, "division by the exact zero ball"));
         }
         let Some(n_lo) = clear_of_zero(n, s) else {
-            return Ball::all_reals(prec);
+            return Ball::all_reals_w(prec);
         };
         let (m, r, _) = self.into_parts();
         let num = Mag::from_exact_num(&m)
             .mul_up(s)
             .add_up(&Mag::from_exact_num(n).mul_up(&r));
         let rad = num.div_up(&n_lo.mul_lower(&n_lo.sub_lower(s)));
-        let q = match m.div_exact(n, prec) {
+        let q = match m.div_exact_w(n, prec) {
             Ok(Some(q)) => q,
-            Ok(None) | Err(_) => m.div(n, prec, MID_RM),
+            Ok(None) | Err(_) => m.div_w(n, prec, MID_RM),
         };
         finish(OP, q, &rad, prec, false)
     }
@@ -271,7 +313,7 @@ impl Ball {
             return Err(domain(OP, "inverse of the exact zero ball"));
         }
         let Some(n_lo) = clear_of_zero(n, s) else {
-            return Ball::all_reals(prec);
+            return Ball::all_reals_w(prec);
         };
         let rad = s.div_up(&n_lo.mul_lower(&n_lo.sub_lower(s)));
         finish(OP, n.reciprocal(prec, MID_RM), &rad, prec, false)
@@ -293,22 +335,21 @@ impl Ball {
             let rad = r.add_up(s);
             return finish(OP, m.hypot(n, prec, MID_RM), &rad, prec, false);
         };
-        let wp = match prec.checked_add(HYPOT_GUARD_BITS) {
-            Some(w) if w <= MAX_PRECISION => w,
-            Some(_) | None => prec,
-        };
+        // `check_prec` above holds `prec <= MAX_PRECISION` (2^24), so `prec + HYPOT_GUARD_BITS` is far below
+        // `MAX_WORKING_WIDTH` (2^60 - 1) and needs no cap.
+        let wp = prec.saturating_add(HYPOT_GUARD_BITS);
         let lo =
             abs_lower(m, r, &rn, wp).hypot(&abs_lower(n, s, &sn, wp), prec, RoundingMode::Down);
         let hi = abs_upper(m, &rn, wp).hypot(&abs_upper(n, &sn, wp), prec, RoundingMode::Up);
         let (Mid::Value(lo), Mid::Value(hi)) = (classify(OP, lo)?, classify(OP, hi)?) else {
-            return Ball::all_reals(prec);
+            return Ball::all_reals_w(prec);
         };
-        let Mid::Value(mid) = classify(OP, lo.add_full_prec(&hi).ldexp(-1, prec, MID_RM))? else {
-            return Ball::all_reals(prec);
+        let Mid::Value(mid) = classify(OP, lo.add_full_prec(&hi).ldexp_w(-1, prec, MID_RM))? else {
+            return Ball::all_reals_w(prec);
         };
         let rad = Mag::from_exact_num(&hi.sub_full_prec(&mid))
             .max(Mag::from_exact_num(&mid.sub_full_prec(&lo)));
-        Ball::from_mid_rad(mid, rad, prec)
+        Ball::from_mid_rad_w(mid, rad, prec)
     }
 }
 
@@ -326,7 +367,7 @@ impl Ball {
             Some(Ordering::Greater | Ordering::Equal) => {
                 // round(|m|) as one product (-1 or 1)·m, so `m` is borrowed, not consumed (O14-W).
                 let sign = if m.is_negative() { -1i64 } else { 1i64 };
-                let am = ExactNum::from(sign).mul(m, prec, MID_RM);
+                let am = ExactNum::from(sign).mul_w(m, prec, MID_RM);
                 finish(OP, am, r, prec, false)
             }
             Some(Ordering::Less) | None => {
@@ -343,12 +384,18 @@ impl Ball {
     /// # Errors
     /// `InvalidArgument` when `prec` is outside `MIN_PRECISION..=MAX_PRECISION`. A midpoint overflow is `Ok(all reals)`.
     pub fn mul_2exp(self, k: i64, prec: Precision) -> BoundResult<Ball> {
+        check_prec("Ball::mul_2exp", prec)?;
+        self.mul_2exp_w(k, prec)
+    }
+
+    /// [`Ball::mul_2exp`] at a working width, which may lie above `MAX_PRECISION`; the public entry that reached it checked
+    /// its caller's `prec`.
+    pub(crate) fn mul_2exp_w(self, k: i64, prec: Precision) -> BoundResult<Ball> {
         const OP: &str = "Ball::mul_2exp";
-        check_prec(OP, prec)?;
         let (m, r, _) = self.into_parts();
         finish(
             OP,
-            m.ldexp(k, prec, MID_RM),
+            m.ldexp_w(k, prec, MID_RM),
             &mag_mul_2exp_up(&r, k),
             prec,
             false,
@@ -513,11 +560,11 @@ fn mag_mul_2exp_up(r: &Mag, k: i64) -> Mag {
 fn abs_lower(m: &ExactNum, r: &Mag, rn: &ExactNum, wp: Precision) -> ExactNum {
     match r.cmp_exact_num(m).map(Ordering::reverse) {
         Some(Ordering::Greater) => {
-            let x = ExactNum::from(1i64).mul(m, wp, RoundingMode::ToZero);
+            let x = ExactNum::from(1i64).mul_w(m, wp, RoundingMode::ToZero);
             if m.is_negative() {
-                x.add(rn, wp, RoundingMode::ToZero)
+                x.add_w(rn, wp, RoundingMode::ToZero)
             } else {
-                x.sub(rn, wp, RoundingMode::ToZero)
+                x.sub_w(rn, wp, RoundingMode::ToZero)
             }
         }
         Some(Ordering::Equal | Ordering::Less) | None => ExactNum::from(0i64),
@@ -526,11 +573,11 @@ fn abs_lower(m: &ExactNum, r: &Mag, rn: &ExactNum, wp: Precision) -> ExactNum {
 
 /// An upper bound on `max |m ± r|` at `wp` bits: `|m| + r` rounded away from 0.
 fn abs_upper(m: &ExactNum, rn: &ExactNum, wp: Precision) -> ExactNum {
-    let x = ExactNum::from(1i64).mul(m, wp, RoundingMode::FromZero);
+    let x = ExactNum::from(1i64).mul_w(m, wp, RoundingMode::FromZero);
     if m.is_negative() {
-        x.sub(rn, wp, RoundingMode::FromZero)
+        x.sub_w(rn, wp, RoundingMode::FromZero)
     } else {
-        x.add(rn, wp, RoundingMode::FromZero)
+        x.add_w(rn, wp, RoundingMode::FromZero)
     }
 }
 
@@ -550,14 +597,14 @@ fn endpoint_ball(op: &'static str, u: Mag, prec: Precision) -> BoundResult<Ball>
     let half = Mag::finite(HALF_MANT, 0)?;
     let u_half = u.mul_up(&half);
     match (u.to_exact_num(), ExactNum::from_mag_parts(HALF_MANT, 0, 64)) {
-        (Ok(un), Ok(h)) => finish(op, un.mul(&h, prec, MID_RM), &u_half, prec, false),
-        (Err(_), _) | (_, Err(_)) => Ball::from_mid_rad(ExactNum::from(0i64), u, prec),
+        (Ok(un), Ok(h)) => finish(op, un.mul_w(&h, prec, MID_RM), &u_half, prec, false),
+        (Err(_), _) | (_, Err(_)) => Ball::from_mid_rad_w(ExactNum::from(0i64), u, prec),
     }
 }
 
 /// `x` rounded once to `prec`, `ToEven`; `inexact()` reports this rounding only.
 fn round_to(x: &ExactNum, prec: Precision) -> ExactNum {
-    ExactNum::from(1i64).mul(x, prec, MID_RM)
+    ExactNum::from(1i64).mul_w(x, prec, MID_RM)
 }
 
 fn domain(op: &'static str, detail: &'static str) -> BoundError {
@@ -632,10 +679,10 @@ fn finish(
     lost: bool,
 ) -> BoundResult<Ball> {
     match classify(op, raw)? {
-        Mid::Overflow => Ball::all_reals(prec),
+        Mid::Overflow => Ball::all_reals_w(prec),
         Mid::Value(m) => {
             let rad = prop.add_up(&eps(&m, prec, lost));
-            Ball::from_mid_rad(m, rad, prec)
+            Ball::from_mid_rad_w(m, rad, prec)
         }
     }
 }

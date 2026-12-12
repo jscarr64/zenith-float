@@ -29,12 +29,12 @@ fn copy_p(x: &ExactNum, p: usize, rm: RoundingMode) -> ExactNum {
 
 fn to_row(p: usize, rm: RoundingMode, vals: &[ExactNum]) -> Option<ExactNumArray> {
     let rounded: Vec<ExactNum> = vals.iter().map(|x| copy_p(x, p, rm)).collect();
-    ExactNumArray::from_shape(p, 1, rounded.len(), &rounded)
+    ExactNumArray::from_shape_body(p, 1, rounded.len(), &rounded)
 }
 
 /// `k` as an `ExactNum` at `p` bits (exact for every `usize`).
 fn num(k: usize, p: usize) -> Option<ExactNum> {
-    Some(ExactNum::from_u64(u64::try_from(k).ok()?, p))
+    Some(ExactNum::from_u64_body(u64::try_from(k).ok()?, p))
 }
 
 /// Real vector from a `(1, n)` or `(n, 1)` array whose length is a power of two at most
@@ -69,7 +69,7 @@ fn pad_fft(
     let extra = n2 - x.len();
     x.try_reserve_exact(extra).ok()?;
     for _ in 0..extra {
-        x.push(ExactNum::from_u8(0, p));
+        x.push(ExactNum::from_u8_body(0, p));
     }
     fft_complex(x, try_zeros(n2, p)?, false, p, RoundingMode::None, cc)
 }
@@ -87,7 +87,21 @@ pub fn dct(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Option<ExactNumArray> {
-    dct_with_max_points(signal, DSP_MAX_POINTS, p, rm, cc)
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    dct_body(signal, p, rm, cc)
+}
+
+/// Body of [`dct`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn dct_body(
+    signal: &ExactNumArray,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNumArray> {
+    dct_with_max_points_body(signal, DSP_MAX_POINTS, p, rm, cc)
 }
 
 /// [`dct`] with the length cap `max_points` given per call instead of [`DSP_MAX_POINTS`].
@@ -95,6 +109,21 @@ pub fn dct(
 /// input. The internal `2N`-point FFT follows `N`, so a cap above the default works (subject
 /// to `check_alloc_bytes` on the working buffers). Rounding is as in [`dct`].
 pub fn dct_with_max_points(
+    signal: &ExactNumArray,
+    max_points: usize,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNumArray> {
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    dct_with_max_points_body(signal, max_points, p, rm, cc)
+}
+
+/// Body of [`dct_with_max_points`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn dct_with_max_points_body(
     signal: &ExactNumArray,
     max_points: usize,
     p: usize,
@@ -113,11 +142,40 @@ pub fn dst(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Option<ExactNumArray> {
-    dst_with_max_points(signal, DSP_MAX_POINTS, p, rm, cc)
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    dst_body(signal, p, rm, cc)
+}
+
+/// Body of [`dst`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn dst_body(
+    signal: &ExactNumArray,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNumArray> {
+    dst_with_max_points_body(signal, DSP_MAX_POINTS, p, rm, cc)
 }
 
 /// [`dst`] with a per-call length cap (same rules as [`dct_with_max_points`]).
 pub fn dst_with_max_points(
+    signal: &ExactNumArray,
+    max_points: usize,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNumArray> {
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    dst_with_max_points_body(signal, max_points, p, rm, cc)
+}
+
+/// Body of [`dst_with_max_points`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn dst_with_max_points_body(
     signal: &ExactNumArray,
     max_points: usize,
     p: usize,
@@ -144,18 +202,22 @@ fn dct_dst(
     let n = x.len();
     let n2 = n.checked_mul(2)?;
     let (yr, yi) = pad_fft(x, wrk, cc)?;
-    let pi = cc.pi(wrk, none);
+    let pi = cc.pi_body(wrk, none);
     let two_n = num(n2, wrk)?;
     let mut out = try_vec(n)?;
     for k in 0..n {
         let m = if sine { k + 1 } else { k };
-        let ang = num(m, wrk)?.mul(&pi, wrk, none).div(&two_n, wrk, none);
-        let (sn, cs) = ang.sin_cos(wrk, none, cc);
+        let ang = num(m, wrk)?
+            .mul_body(&pi, wrk, none)
+            .div_body(&two_n, wrk, none);
+        let (sn, cs) = ang.sin_cos_body(wrk, none, cc);
         let (r, i) = (yr.get(m)?, yi.get(m)?);
         let v = if sine {
-            sn.mul(r, wrk, none).sub(&cs.mul(i, wrk, none), wrk, none)
+            sn.mul_body(r, wrk, none)
+                .sub_body(&cs.mul_body(i, wrk, none), wrk, none)
         } else {
-            cs.mul(r, wrk, none).add(&sn.mul(i, wrk, none), wrk, none)
+            cs.mul_body(r, wrk, none)
+                .add_body(&sn.mul_body(i, wrk, none), wrk, none)
         };
         out.push(v);
     }
@@ -172,11 +234,40 @@ pub fn idct(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Option<ExactNumArray> {
-    idct_with_max_points(signal, DSP_MAX_POINTS, p, rm, cc)
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    idct_body(signal, p, rm, cc)
+}
+
+/// Body of [`idct`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn idct_body(
+    signal: &ExactNumArray,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNumArray> {
+    idct_with_max_points_body(signal, DSP_MAX_POINTS, p, rm, cc)
 }
 
 /// [`idct`] with a per-call length cap (same rules as [`dct_with_max_points`]).
 pub fn idct_with_max_points(
+    signal: &ExactNumArray,
+    max_points: usize,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNumArray> {
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    idct_with_max_points_body(signal, max_points, p, rm, cc)
+}
+
+/// Body of [`idct_with_max_points`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn idct_with_max_points_body(
     signal: &ExactNumArray,
     max_points: usize,
     p: usize,
@@ -196,11 +287,40 @@ pub fn idst(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Option<ExactNumArray> {
-    idst_with_max_points(signal, DSP_MAX_POINTS, p, rm, cc)
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    idst_body(signal, p, rm, cc)
+}
+
+/// Body of [`idst`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn idst_body(
+    signal: &ExactNumArray,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNumArray> {
+    idst_with_max_points_body(signal, DSP_MAX_POINTS, p, rm, cc)
 }
 
 /// [`idst`] with a per-call length cap (same rules as [`dct_with_max_points`]).
 pub fn idst_with_max_points(
+    signal: &ExactNumArray,
+    max_points: usize,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNumArray> {
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    idst_with_max_points_body(signal, max_points, p, rm, cc)
+}
+
+/// Body of [`idst_with_max_points`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn idst_with_max_points_body(
     signal: &ExactNumArray,
     max_points: usize,
     p: usize,
@@ -235,30 +355,32 @@ fn idct_idst(
     crate::ieee_soft::check_alloc_bytes(n2.checked_mul(2)?)?;
     let mut zr = try_zeros(n2, wrk)?;
     let mut zi = try_zeros(n2, wrk)?;
-    let pi = cc.pi(wrk, none);
+    let pi = cc.pi_body(wrk, none);
     let two_n = num(n2, wrk)?;
-    let half = ExactNum::from_u8(1, wrk).div(&ExactNum::from_u8(2, wrk), wrk, none);
+    let half = ExactNum::from_u8_body(1, wrk).div_body(&ExactNum::from_u8_body(2, wrk), wrk, none);
     for (k, xk) in x.iter().enumerate() {
         let idx = if sine { k + 1 } else { k };
-        let ang = num(idx, wrk)?.mul(&pi, wrk, none).div(&two_n, wrk, none);
-        let (sn, cs) = ang.sin_cos(wrk, none, cc);
+        let ang = num(idx, wrk)?
+            .mul_body(&pi, wrk, none)
+            .div_body(&two_n, wrk, none);
+        let (sn, cs) = ang.sin_cos_body(wrk, none, cc);
         let halve = if sine { idx == n } else { k == 0 };
         let d = if halve {
-            ExactNum::mul_ref(&half, xk, wrk, none)
+            ExactNum::mul_ref_body(&half, xk, wrk, none)
         } else {
-            ExactNum::mul_ref(&ExactNum::from_u8(1, wrk), xk, wrk, none)
+            ExactNum::mul_ref_body(&ExactNum::from_u8_body(1, wrk), xk, wrk, none)
         };
-        *zr.get_mut(idx)? = ExactNum::mul_ref(&cs, &d, wrk, none);
-        *zi.get_mut(idx)? = sn.mul(&d, wrk, none).neg();
+        *zr.get_mut(idx)? = ExactNum::mul_ref_body(&cs, &d, wrk, none);
+        *zi.get_mut(idx)? = sn.mul_body(&d, wrk, none).neg();
     }
     let (fr, fi) = fft_complex(zr, zi, false, wrk, none, cc)?;
-    let scale = ExactNum::from_u8(2, wrk).div(&num(n, wrk)?, wrk, none);
+    let scale = ExactNum::from_u8_body(2, wrk).div_body(&num(n, wrk)?, wrk, none);
     let mut out = try_vec(n)?;
     for j in 0..n {
         let v = if sine {
-            ExactNum::mul_ref(fi.get(j)?, &scale, wrk, none).neg()
+            ExactNum::mul_ref_body(fi.get(j)?, &scale, wrk, none).neg()
         } else {
-            ExactNum::mul_ref(fr.get(j)?, &scale, wrk, none)
+            ExactNum::mul_ref_body(fr.get(j)?, &scale, wrk, none)
         };
         if !finite(&v) {
             return None;
@@ -276,11 +398,40 @@ pub fn fft_real(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Option<ExactNumArray> {
-    fft_real_with_max_points(signal, crate::FFT_MAX_POINTS, p, rm, cc)
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    fft_real_body(signal, p, rm, cc)
+}
+
+/// Body of [`fft_real`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn fft_real_body(
+    signal: &ExactNumArray,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNumArray> {
+    fft_real_with_max_points_body(signal, crate::FFT_MAX_POINTS, p, rm, cc)
 }
 
 /// [`fft_real`] with a per-call length cap (see [`ExactNumArray::fft_with_max_points`]).
 pub fn fft_real_with_max_points(
+    signal: &ExactNumArray,
+    max_points: usize,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNumArray> {
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    fft_real_with_max_points_body(signal, max_points, p, rm, cc)
+}
+
+/// Body of [`fft_real_with_max_points`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn fft_real_with_max_points_body(
     signal: &ExactNumArray,
     max_points: usize,
     p: usize,
@@ -294,7 +445,7 @@ pub fn fft_real_with_max_points(
     if signal.as_slice().iter().any(|v| !finite(v)) {
         return None;
     }
-    signal.fft_with_max_points(max_points, p, rm, cc)
+    signal.fft_with_max_points_body(max_points, p, rm, cc)
 }
 
 fn window_len_ok(n: usize) -> bool {
@@ -302,24 +453,24 @@ fn window_len_ok(n: usize) -> bool {
 }
 
 fn frac(num: u32, den: u32, p: usize, rm: RoundingMode) -> ExactNum {
-    ExactNum::from_u32(num, p).div(&ExactNum::from_u32(den, p), p, rm)
+    ExactNum::from_u32_body(num, p).div_body(&ExactNum::from_u32_body(den, p), p, rm)
 }
 
 /// Symmetric cosine argument `2π k / (n−1)`. `n ≥ 2`.
 fn two_pi_k_over_nm1(k: usize, n: usize, p: usize, rm: RoundingMode, cc: &mut Consts) -> ExactNum {
-    let two = ExactNum::from_u8(2, p);
-    two.mul(&cc.pi(p, rm), p, rm)
-        .mul(&ExactNum::from_u32(k as u32, p), p, rm)
-        .div(&ExactNum::from_u32((n - 1) as u32, p), p, rm)
+    let two = ExactNum::from_u8_body(2, p);
+    two.mul_body(&cc.pi_body(p, rm), p, rm)
+        .mul_body(&ExactNum::from_u32_body(k as u32, p), p, rm)
+        .div_body(&ExactNum::from_u32_body((n - 1) as u32, p), p, rm)
 }
 
 fn ones_row(n: usize, p: usize, rm: RoundingMode) -> Option<ExactNumArray> {
     if !window_len_ok(n) {
         return None;
     }
-    let mut one = ExactNum::from_u8(1, p);
-    let _ = one.set_precision(p, rm);
-    Some(ExactNumArray::filled(p, n, &one))
+    let mut one = ExactNum::from_u8_body(1, p);
+    let _ = one.set_precision_body(p, rm);
+    Some(ExactNumArray::filled_body(p, n, &one))
 }
 
 /// Symmetric Hann: `½(1 − cos(2πk/(n−1)))`. `n = 1` is `[1]`.
@@ -327,6 +478,20 @@ fn ones_row(n: usize, p: usize, rm: RoundingMode) -> Option<ExactNumArray> {
 /// The plan wrote `2πk/N` (periodic). The locked gold `hann_window(4) =
 /// [0, 3/4, 3/4, 0]` is the symmetric form.
 pub fn hann_window(n: usize, p: usize, rm: RoundingMode, cc: &mut Consts) -> Option<ExactNumArray> {
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    hann_window_body(n, p, rm, cc)
+}
+
+/// Body of [`hann_window`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn hann_window_body(
+    n: usize,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNumArray> {
     if n == 1 {
         return ones_row(n, p, rm);
     }
@@ -338,9 +503,9 @@ pub fn hann_window(n: usize, p: usize, rm: RoundingMode, cc: &mut Consts) -> Opt
     let half = frac(1, 2, wrk, none);
     let mut vals = Vec::with_capacity(n);
     for k in 0..n {
-        let one = ExactNum::from_u8(1, wrk);
-        let c = two_pi_k_over_nm1(k, n, wrk, none, cc).cos(wrk, none, cc);
-        let w = one.sub(&c, wrk, none).mul(&half, wrk, none);
+        let one = ExactNum::from_u8_body(1, wrk);
+        let c = two_pi_k_over_nm1(k, n, wrk, none, cc).cos_body(wrk, none, cc);
+        let w = one.sub_body(&c, wrk, none).mul_body(&half, wrk, none);
         if !finite(&w) {
             return None;
         }
@@ -351,6 +516,20 @@ pub fn hann_window(n: usize, p: usize, rm: RoundingMode, cc: &mut Consts) -> Opt
 
 /// Symmetric Hamming: `0.54 − 0.46 cos(2πk/(n−1))`. Endpoints are `0.08`.
 pub fn hamming_window(
+    n: usize,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNumArray> {
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    hamming_window_body(n, p, rm, cc)
+}
+
+/// Body of [`hamming_window`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn hamming_window_body(
     n: usize,
     p: usize,
     rm: RoundingMode,
@@ -368,8 +547,8 @@ pub fn hamming_window(
     let mut vals = Vec::with_capacity(n);
     for k in 0..n {
         let a0 = frac(27, 50, wrk, none);
-        let c = two_pi_k_over_nm1(k, n, wrk, none, cc).cos(wrk, none, cc);
-        let w = a0.sub(&c.mul(&a1, wrk, none), wrk, none);
+        let c = two_pi_k_over_nm1(k, n, wrk, none, cc).cos_body(wrk, none, cc);
+        let w = a0.sub_body(&c.mul_body(&a1, wrk, none), wrk, none);
         if !finite(&w) {
             return None;
         }
@@ -385,6 +564,20 @@ pub fn blackman_window(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Option<ExactNumArray> {
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    blackman_window_body(n, p, rm, cc)
+}
+
+/// Body of [`blackman_window`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn blackman_window_body(
+    n: usize,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNumArray> {
     if n == 1 {
         return ones_row(n, p, rm);
     }
@@ -395,16 +588,16 @@ pub fn blackman_window(
     let none = RoundingMode::None;
     let a1 = frac(1, 2, wrk, none);
     let a2 = frac(2, 25, wrk, none);
-    let two = ExactNum::from_u8(2, wrk);
+    let two = ExactNum::from_u8_body(2, wrk);
     let mut vals = Vec::with_capacity(n);
     for k in 0..n {
         let a0 = frac(21, 50, wrk, none);
         let th = two_pi_k_over_nm1(k, n, wrk, none, cc);
-        let c1 = th.cos(wrk, none, cc);
-        let c2 = th.mul(&two, wrk, none).cos(wrk, none, cc);
+        let c1 = th.cos_body(wrk, none, cc);
+        let c2 = th.mul_body(&two, wrk, none).cos_body(wrk, none, cc);
         let w = a0
-            .sub(&c1.mul(&a1, wrk, none), wrk, none)
-            .add(&c2.mul(&a2, wrk, none), wrk, none);
+            .sub_body(&c1.mul_body(&a1, wrk, none), wrk, none)
+            .add_body(&c2.mul_body(&a2, wrk, none), wrk, none);
         if !finite(&w) {
             return None;
         }
@@ -423,6 +616,21 @@ pub fn kaiser_window(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Option<ExactNumArray> {
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    kaiser_window_body(n, beta, p, rm, cc)
+}
+
+/// Body of [`kaiser_window`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn kaiser_window_body(
+    n: usize,
+    beta: &ExactNum,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNumArray> {
     if !window_len_ok(n) || !finite(beta) || beta.is_negative() {
         return None;
     }
@@ -432,25 +640,27 @@ pub fn kaiser_window(
     let wrk = work_p(p);
     let none = RoundingMode::None;
     let b = copy_p(beta, wrk, none);
-    let nu0 = ExactNum::from_u8(0, wrk);
-    let i0b = b.bessel_i(&nu0, wrk, none, cc);
+    let nu0 = ExactNum::from_u8_body(0, wrk);
+    let i0b = b.bessel_i_body(&nu0, wrk, none, cc);
     if !finite(&i0b) || i0b.is_zero() {
         return None;
     }
-    let two = ExactNum::from_u8(2, wrk);
-    let mid = ExactNum::from_u32((n - 1) as u32, wrk).div(&two, wrk, none);
+    let two = ExactNum::from_u8_body(2, wrk);
+    let mid = ExactNum::from_u32_body((n - 1) as u32, wrk).div_body(&two, wrk, none);
     let mut vals = Vec::with_capacity(n);
     for k in 0..n {
-        let one = ExactNum::from_u8(1, wrk);
-        let t = ExactNum::from_u32(k as u32, wrk)
-            .sub(&mid, wrk, none)
-            .div(&mid, wrk, none);
-        let rad = one.sub(&t.sqr(wrk, none), wrk, none);
+        let one = ExactNum::from_u8_body(1, wrk);
+        let t = ExactNum::from_u32_body(k as u32, wrk)
+            .sub_body(&mid, wrk, none)
+            .div_body(&mid, wrk, none);
+        let rad = one.sub_body(&t.sqr_body(wrk, none), wrk, none);
         if rad.is_negative() {
             return None;
         }
-        let arg = rad.sqrt(wrk, none).mul(&b, wrk, none);
-        let w = arg.bessel_i(&nu0, wrk, none, cc).div(&i0b, wrk, none);
+        let arg = rad.sqrt_body(wrk, none).mul_body(&b, wrk, none);
+        let w = arg
+            .bessel_i_body(&nu0, wrk, none, cc)
+            .div_body(&i0b, wrk, none);
         if !finite(&w) {
             return None;
         }
@@ -461,6 +671,19 @@ pub fn kaiser_window(
 
 /// Rectangular window: `n` ones.
 pub fn rectangular_window(n: usize, p: usize, rm: RoundingMode) -> Option<ExactNumArray> {
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    rectangular_window_body(n, p, rm)
+}
+
+/// Body of [`rectangular_window`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn rectangular_window_body(
+    n: usize,
+    p: usize,
+    rm: RoundingMode,
+) -> Option<ExactNumArray> {
     ones_row(n, p, rm)
 }
 
@@ -473,7 +696,21 @@ pub fn ifft_real(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Option<ExactNumArray> {
-    ifft_real_with_max_points(spectrum, crate::FFT_MAX_POINTS, p, rm, cc)
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    ifft_real_body(spectrum, p, rm, cc)
+}
+
+/// Body of [`ifft_real`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn ifft_real_body(
+    spectrum: &ExactNumArray,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNumArray> {
+    ifft_real_with_max_points_body(spectrum, crate::FFT_MAX_POINTS, p, rm, cc)
 }
 
 /// [`ifft_real`] with a per-call length cap (see [`ExactNumArray::ifft_with_max_points`]).
@@ -484,11 +721,26 @@ pub fn ifft_real_with_max_points(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Option<ExactNumArray> {
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    ifft_real_with_max_points_body(spectrum, max_points, p, rm, cc)
+}
+
+/// Body of [`ifft_real_with_max_points`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn ifft_real_with_max_points_body(
+    spectrum: &ExactNumArray,
+    max_points: usize,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNumArray> {
     let (rows, cols) = spectrum.shape();
     if rows != 2 || cols == 0 {
         return None;
     }
-    let spec = spectrum.ifft_with_max_points(max_points, p, rm, cc)?;
+    let spec = spectrum.ifft_with_max_points_body(max_points, p, rm, cc)?;
     // Row-major `(2, cols)`: the first `cols` values are the real row; the imaginary
     // residuals are dropped without copying.
     let mut re = spec.into_vals();

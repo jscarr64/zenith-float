@@ -661,7 +661,7 @@ impl ExactNumNumber {
         // FLINT 3.6 path: choose_param / hurwitz_em_jet (value component), with a
         // sieved power sum at a = 1. Replaces the old n_cut = p/4 cut.
         let s = ExactNum::from(self.clone()?);
-        let a = ExactNum::from_u8(1, p);
+        let a = ExactNum::from_u8_body(1, p);
         match crate::hurwitz_jet::hurwitz_em_jet(&s, &a, p, cc) {
             Some((z, _)) => z.try_to_number(),
             None => Err(Error::PrecisionRetryExhausted),
@@ -4956,6 +4956,21 @@ pub(crate) fn asymp_min_exponent(p: usize, terms: usize) -> Exponent {
 /// Largest `n` for which Γ(n+½) and ψ(n+½) use their closed forms.
 /// Beta function `B(a, b)` at `p` bits with `rm`; see [`ExactNumNumber::beta`].
 pub fn beta(a: &ExactNum, b: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> ExactNum {
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    beta_body(a, b, p, rm, cc)
+}
+
+/// Body of [`beta`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn beta_body(
+    a: &ExactNum,
+    b: &ExactNum,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> ExactNum {
     let a_c = a.exact_copy_ext();
     let b_c = b.exact_copy_ext();
     ExactNum::round_exact(

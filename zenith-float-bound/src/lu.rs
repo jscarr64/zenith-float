@@ -5,7 +5,7 @@
 //! 16.LA1.4/16.LA1.6 (general `logdet`); harness rows: `tests/harness/slice_lu.rs`; goldens: `tests/goldens/slices/lu/`;
 //! mutants: `tools/mutants/manifest.d/lu.txt`.
 //!
-//! Every op works at `w = prec + 64 + 2·⌈log2(n + 1)⌉` (capped at `MAX_PRECISION`) and rounds outward to `prec` once at the
+//! Every op works at `w = prec + 64 + 2·⌈log2(n + 1)⌉` (capped at `MAX_WORKING_WIDTH`, so it may lie above `MAX_PRECISION`) and rounds outward to `prec` once at the
 //! end, with no retry (16.LA.6).
 
 use crate::array::{BallMat, BallVec};
@@ -13,8 +13,9 @@ use crate::ball::Ball;
 use crate::enclosure::Enclosure;
 use crate::error::{BoundError, BoundResult};
 use crate::matrix::{check_prec, mismatch, reserve, resource};
-use crate::precision::{Precision, MAX_PRECISION};
+use crate::precision::Precision;
 use crate::tri::Tri;
+use zenith_float_num::working_width::MAX_WORKING_WIDTH;
 use zenith_float_num::ExactNum;
 
 /// Fixed guard bits of 16.LA.6 (`64`), before `2·⌈log2(n + 1)⌉`.
@@ -36,7 +37,7 @@ pub struct BallLu {
     u: BallMat,
 }
 
-/// `w = prec + 64 + 2·⌈log2(n + 1)⌉`, capped at `MAX_PRECISION` (16.LA.6). `⌈log2(n + 1)⌉` is the bit length of `n`.
+/// `w = prec + 64 + 2·⌈log2(n + 1)⌉`, capped at `MAX_WORKING_WIDTH` (16.LA.6; above `MAX_PRECISION` near the ceiling). `⌈log2(n + 1)⌉` is the bit length of `n`.
 fn work_prec(prec: Precision, n: usize) -> Precision {
     let bits = usize::BITS.checked_sub(n.leading_zeros());
     let guard = bits
@@ -44,24 +45,24 @@ fn work_prec(prec: Precision, n: usize) -> Precision {
         .and_then(|b| b.checked_mul(2))
         .and_then(|b| b.checked_add(GUARD_FIXED));
     match guard.and_then(|g| prec.checked_add(g)) {
-        Some(w) => w.min(MAX_PRECISION),
-        None => MAX_PRECISION,
+        Some(w) => w.min(MAX_WORKING_WIDTH),
+        None => MAX_WORKING_WIDTH,
     }
 }
 
 /// The exact ball `0 ± 0` at `prec`.
 fn zero(prec: Precision) -> BoundResult<Ball> {
-    Ball::exact(ExactNum::from(0i64), prec)
+    Ball::exact_w(ExactNum::from(0i64), prec)
 }
 
 /// `x` widened to `prec` (`0 + x` by S1 `add`; exact when the midpoint fits in `prec` bits).
 fn widen(x: &Ball, prec: Precision) -> BoundResult<Ball> {
-    zero(prec)?.add(x, prec)
+    zero(prec)?.add_w(x, prec)
 }
 
 /// The one outward rounding of a result to `prec` (16.LA.6).
 fn round(x: Ball, prec: Precision) -> BoundResult<Ball> {
-    x.add(&zero(prec)?, prec)
+    x.add_w(&zero(prec)?, prec)
 }
 
 fn is_exact_zero(x: &Ball) -> bool {
@@ -186,12 +187,12 @@ impl BallMat {
             for i in (k..n).skip(1) {
                 let ik = at(OP, i, n, k)?;
                 let aik = core::mem::replace(slot(OP, &mut a, ik)?, zero(w)?);
-                let lik = aik.div(&pivot, w)?;
+                let lik = aik.div_w(&pivot, w)?;
                 for j in (k..n).skip(1) {
-                    let prod = widen(entry(OP, &a, at(OP, k, n, j)?)?, w)?.mul(&lik, w)?;
+                    let prod = widen(entry(OP, &a, at(OP, k, n, j)?)?, w)?.mul_w(&lik, w)?;
                     let s = slot(OP, &mut a, at(OP, i, n, j)?)?;
                     let aij = core::mem::replace(s, zero(w)?);
-                    *s = aij.sub(&prod, w)?;
+                    *s = aij.sub_w(&prod, w)?;
                 }
                 *slot(OP, &mut l, ik)? = lik;
             }
@@ -203,7 +204,7 @@ impl BallMat {
                     .ok_or_else(|| resource(OP, "index overflow"))?,
             ) == Some(0)
             {
-                lo.push(Ball::exact(ExactNum::from(1i64), prec)?);
+                lo.push(Ball::exact_w(ExactNum::from(1i64), prec)?);
             } else {
                 lo.push(round(x, prec)?);
             }
@@ -356,12 +357,12 @@ impl BallLu {
             }
         }
         let w = work_prec(prec, n);
-        let mut acc = Ball::exact(ExactNum::from(1i64), w)?;
+        let mut acc = Ball::exact_w(ExactNum::from(1i64), w)?;
         for k in 0..n {
-            acc = acc.mul(diag(OP, &self.u, k)?, w)?;
+            acc = acc.mul_w(diag(OP, &self.u, k)?, w)?;
         }
         if self.perm_sign() < 0 {
-            acc = zero(w)?.sub(&acc, w)?;
+            acc = zero(w)?.sub_w(&acc, w)?;
         }
         round(acc, prec)
     }
@@ -387,8 +388,8 @@ impl BallLu {
                 .ok_or_else(|| resource(OP, "index out of range"))?;
             pb.push(widen(x, w)?);
         }
-        let y = self.l.solve_lower(&BallVec::from_balls(pb), true, w)?;
-        let x = self.u.solve_upper(&y, false, w)?;
+        let y = self.l.solve_lower_w(&BallVec::from_balls(pb), true, w)?;
+        let x = self.u.solve_upper_w(&y, false, w)?;
         let (_shape, xs) = x.into_array().into_parts();
         let mut out: Vec<Ball> = reserve(OP, n)?;
         for v in xs {
@@ -419,8 +420,9 @@ impl LogDet {
 mod slice_lu_work_prec {
     use super::work_prec;
     use crate::precision::MAX_PRECISION;
+    use zenith_float_num::working_width::MAX_WORKING_WIDTH;
 
-    /// 16.LA.6: `w = prec + 64 + 2·⌈log2(n + 1)⌉`, capped.
+    /// 16.LA.6: `w = prec + 64 + 2·⌈log2(n + 1)⌉`, capped at `MAX_WORKING_WIDTH`.
     #[test]
     fn slice_lu_work_prec_formula_and_cap() -> Result<(), String> {
         // no-source: hand-derived: prec + 64 + 2·ceil(log2(n + 1)) per 16.LA.6, e.g. n = 3: 53 + 64 + 2·2 = 121.
@@ -437,8 +439,16 @@ mod slice_lu_work_prec {
                 return Err(format!("work_prec({prec}, {n}) = {got}, want {want}"));
             }
         }
-        if work_prec(MAX_PRECISION, 5) != MAX_PRECISION {
-            return Err("work_prec must cap at MAX_PRECISION".to_string());
+        // Above the ceiling too (lead 2026-12-08): a working width is never capped at MAX_PRECISION, only at the widest
+        // working width zenith-float holds.
+        if work_prec(MAX_PRECISION, 5) != MAX_PRECISION + 70 {
+            return Err(format!(
+                "work_prec(MAX_PRECISION, 5) = {}",
+                work_prec(MAX_PRECISION, 5)
+            ));
+        }
+        if work_prec(MAX_WORKING_WIDTH, 5) != MAX_WORKING_WIDTH {
+            return Err("work_prec must cap at MAX_WORKING_WIDTH".to_string());
         }
         Ok(())
     }

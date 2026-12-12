@@ -166,7 +166,7 @@ Snippets assume `use zenith_float::{…}` as shown. They are meant to be copied,
 ```rust
 use zenith_float::{expr, Consts, RoundingMode};
 use zenith_float::ctx::Context;
-let mut ctx = Context::new(256, RoundingMode::ToEven, Consts::new().unwrap(), -10_000, 10_000);
+let mut ctx = Context::new(256, RoundingMode::ToEven, Consts::new().unwrap(), -10_000, 10_000).unwrap();
 let y = expr!(sin(pi / 6), &mut ctx);
 ```
 
@@ -182,7 +182,7 @@ let up = ctx.with_rounding_mode(RoundingMode::Up, |ctx| expr!(1 / 3, ctx));
 ```rust
 use zenith_float::{expr, Consts, RoundingMode};
 use zenith_float::ctx::Context;
-let mut ctx = Context::new(256, RoundingMode::ToEven, Consts::new().unwrap(), -1000, 1000);
+let mut ctx = Context::new(256, RoundingMode::ToEven, Consts::new().unwrap(), -1000, 1000).unwrap();
 let h = expr!(hypot(3, 4), &mut ctx);
 ```
 
@@ -274,7 +274,7 @@ Singular or failed reserve → `None`, not a panic.
 ```rust
 use zenith_float::{cexpr, Consts, RoundingMode};
 use zenith_float::ctx::Context;
-let mut ctx = Context::new(256, RoundingMode::ToEven, Consts::new().unwrap(), -10_000, 10_000);
+let mut ctx = Context::new(256, RoundingMode::ToEven, Consts::new().unwrap(), -10_000, 10_000).unwrap();
 let z = cexpr!(I * I, &mut ctx);
 ```
 

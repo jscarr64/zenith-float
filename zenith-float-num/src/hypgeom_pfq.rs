@@ -12,21 +12,21 @@ use crate::RoundingMode;
 use core::ops::Neg;
 
 fn one(p: usize) -> ExactComplex {
-    ExactComplex::one(p)
+    ExactComplex::one_body(p)
 }
 
 fn ui(k: usize, p: usize) -> ExactComplex {
-    ExactComplex::from_real(ExactNum::from_u32(k as u32, p), p)
+    ExactComplex::from_real_body(ExactNum::from_u32_body(k as u32, p), p)
 }
 
 fn add_ui(x: &ExactComplex, k: usize, p: usize) -> ExactComplex {
-    ExactComplex::add_ref(x, &ui(k, p), p, RoundingMode::None)
+    ExactComplex::add_ref_body(x, &ui(k, p), p, RoundingMode::None)
 }
 
 /// `log2(|z|)` rounded up to an integer, in `Q32`: `|z|` in `[2^(e-1), 2^e)` at 64 bits gives `e`. Overestimating by at
 /// most one bit only adds a few terms. `0` for a non-finite `z`; the caller handles `z = 0`.
 fn log2_mag(z: &ExactComplex) -> i128 {
-    match z.abs(64, RoundingMode::None).exponent() {
+    match z.abs_body(64, RoundingMode::None).exponent() {
         Some(e) => i128::from(e).saturating_mul(ONE),
         None => 0,
     }
@@ -52,7 +52,7 @@ fn choose_n_0f1(a: &ExactComplex, z: &ExactComplex, prec: usize) -> Option<usize
     let log2_z = log2_mag(z);
     let rm = RoundingMode::None;
     let are = rough_mid(a.re());
-    let aim2 = rough_mid(a.im()).sqr(64, rm);
+    let aim2 = rough_mid(a.im()).sqr_body(64, rm);
     let n_max = u32::MAX as usize;
     let n_skip = 1usize;
     let n_min = 1usize;
@@ -64,12 +64,12 @@ fn choose_n_0f1(a: &ExactComplex, z: &ExactComplex, prec: usize) -> Option<usize
     let mut n = n_skip;
     while n < n_max {
         // t = 1 / (|a+n-1|^2 |n|^2); increase = 0.5 log2(t) + log2|z|
-        let br = ExactNum::from_word((n - 1) as crate::Word, 64).add(&are, 64, rm);
-        let nn = ExactNum::from_word(n as crate::Word, 64);
-        let den = br
-            .sqr(64, rm)
-            .add(&aim2, 64, rm)
-            .mul(&nn.sqr(64, rm), 64, rm);
+        let br = ExactNum::from_word_body((n - 1) as crate::Word, 64).add_body(&are, 64, rm);
+        let nn = ExactNum::from_word_body(n as crate::Word, 64);
+        let den =
+            br.sqr_body(64, rm)
+                .add_body(&aim2, 64, rm)
+                .mul_body(&nn.sqr_body(64, rm), 64, rm);
         let increase = match crate::common::fixlog::log2_abs_down(&den) {
             // Arb: den > 1e-100
             Some(l) if l > crate::common::fixlog::LOG2_1E_M100_DOWN => {
@@ -97,9 +97,9 @@ fn choose_n_0f1(a: &ExactComplex, z: &ExactComplex, prec: usize) -> Option<usize
 /// A rough midpoint for [`choose_n_0f1`]: `sign(x) 2^floor(log2|x|)` for `floor(log2|x|)` in `[-1022, 63]`,
 /// `0` for zero, and `1` otherwise (a huge, tiny or non-finite part), the values the earlier `double` walk used.
 fn rough_mid(x: &ExactNum) -> ExactNum {
-    let one = ExactNum::from_word(1, 64);
+    let one = ExactNum::from_word_body(1, 64);
     if x.is_zero() {
-        return ExactNum::new(64);
+        return ExactNum::new_body(64);
     }
     let Some(e) = x.leading_bit_exponent() else {
         return one;
@@ -107,7 +107,7 @@ fn rough_mid(x: &ExactNum) -> ExactNum {
     if !(-1022..=63).contains(&e) {
         return one;
     }
-    let m = one.ldexp(e, 64, RoundingMode::None);
+    let m = one.ldexp_body(e, 64, RoundingMode::None);
     if x.is_negative() {
         m.neg()
     } else {
@@ -125,7 +125,7 @@ fn factor_upper(z: Option<&ExactComplex>, p: usize) -> ExactComplex {
 
 /// `C(k) = (a+k)(1+k)`.
 fn factor_lower(a: &ExactComplex, k: usize, p: usize) -> ExactComplex {
-    add_ui(a, k, p).mul(&ui(k + 1, p), p, RoundingMode::None)
+    add_ui(a, k, p).mul_body(&ui(k + 1, p), p, RoundingMode::None)
 }
 
 /// Arb `bsplit` for `{}_0F_1`, `invz = 0`.
@@ -151,21 +151,25 @@ fn bsplit(
         let b_out = if bb - m == 1 {
             // B2 = C2
             let sum = if m - aa == 1 {
-                ExactComplex::add_ref(&a1, &c1, p, RoundingMode::None)
+                ExactComplex::add_ref_body(&a1, &c1, p, RoundingMode::None)
             } else {
-                ExactComplex::add_ref(&a1, &b1, p, RoundingMode::None)
+                ExactComplex::add_ref_body(&a1, &b1, p, RoundingMode::None)
             };
-            sum.mul(&c2, p, RoundingMode::None)
+            sum.mul_body(&c2, p, RoundingMode::None)
         } else {
             let t = if m - aa == 1 {
-                c1.mul(&c2, p, RoundingMode::None)
+                c1.mul_body(&c2, p, RoundingMode::None)
             } else {
-                b1.mul(&c2, p, RoundingMode::None)
+                b1.mul_body(&c2, p, RoundingMode::None)
             };
-            t.add(&a1.mul(&b2, p, RoundingMode::None), p, RoundingMode::None)
+            t.add_body(
+                &a1.mul_body(&b2, p, RoundingMode::None),
+                p,
+                RoundingMode::None,
+            )
         };
-        let a_out = a1.mul(&a2, p, RoundingMode::None);
-        let c_out = c1.mul(&c2, p, RoundingMode::None);
+        let a_out = a1.mul_body(&a2, p, RoundingMode::None);
+        let c_out = c1.mul_body(&c2, p, RoundingMode::None);
         (a_out, b_out, c_out)
     }
 }
@@ -185,9 +189,9 @@ fn sum_forward(
         // term *= z / ((a+k)(k+1))
         let den = factor_lower(a, k, p);
         term = term
-            .mul(z, p, RoundingMode::None)
-            .div(&den, p, RoundingMode::None);
-        s = s.add(&term, p, RoundingMode::None);
+            .mul_body(z, p, RoundingMode::None)
+            .div_body(&den, p, RoundingMode::None);
+        s = s.add_body(&term, p, RoundingMode::None);
         k += 1;
     }
     (s, term)
@@ -228,8 +232,8 @@ fn hypgeom_0f1_sum(a: &ExactComplex, z: &ExactComplex, n: usize, p: usize) -> Ex
     // bound in pfq_direct. Ziv on the Bessel entry already covers the remainder;
     // the sum itself is (A+B)/C over 0..n-1, same as pfq_sum_bs.
     let (u, v, w) = bsplit(a, z, 0, n - 1, p);
-    u.add(&v, p, RoundingMode::None)
-        .div(&w, p, RoundingMode::None)
+    u.add_body(&v, p, RoundingMode::None)
+        .div_body(&w, p, RoundingMode::None)
 }
 
 #[cfg(test)]

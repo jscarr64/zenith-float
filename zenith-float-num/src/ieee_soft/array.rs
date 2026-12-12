@@ -364,7 +364,7 @@ macro_rules! impl_ieee_array {
                         .bits
                         .iter()
                         .map(|&b| {
-                            let x = $scalar::from_bits(b).to_exact(p);
+                            let x = $scalar::from_bits(b).to_exact_body(p);
                             $scalar::from_exact(&op(&x)).to_bits()
                         })
                         .collect(),
@@ -386,11 +386,11 @@ impl_ieee_array!(Ieee32Array, Ieee32, u32);
 impl_ieee_array!(Ieee64Array, Ieee64, u64);
 
 macro_rules! ieee_unary_exact {
-    ($p:expr, $($name:ident),+ $(,)?) => {
+    ($p:expr, $($name:ident => $body:ident),+ $(,)?) => {
         $(
             #[doc = concat!("Elementwise `", stringify!($name), "` via `ExactNum`.")]
             pub fn $name(&self, cc: &mut Consts) -> Self {
-                self.map_exact($p, |x| x.$name($p, RoundingMode::ToEven, cc))
+                self.map_exact($p, |x| x.$body($p, RoundingMode::ToEven, cc))
             }
         )+
     };
@@ -400,200 +400,239 @@ macro_rules! ieee_array_specials {
     ($arr:ident, $scalar:ident, $p:expr) => {
         impl $arr {
             ieee_unary_exact!(
-                $p, exp, exp2, exp10, expm1, ln, log2, log10, log1p, sin, cos, tan, asin, acos,
-                atan, sinh, cosh, tanh, asinh, acosh, atanh, erf, erfc, gamma, ln_gamma, digamma,
-                ei, si, ci, li, fresnel_s, fresnel_c, ai, bi, elliptic_k, rem_pi,
+                $p,
+                exp => exp_body,
+                exp2 => exp2_body,
+                exp10 => exp10_body,
+                expm1 => expm1_body,
+                ln => ln_body,
+                log2 => log2_body,
+                log10 => log10_body,
+                log1p => log1p_body,
+                sin => sin_body,
+                cos => cos_body,
+                tan => tan_body,
+                asin => asin_body,
+                acos => acos_body,
+                atan => atan_body,
+                sinh => sinh_body,
+                cosh => cosh_body,
+                tanh => tanh_body,
+                asinh => asinh_body,
+                acosh => acosh_body,
+                atanh => atanh_body,
+                erf => erf_body,
+                erfc => erfc_body,
+                gamma => gamma_body,
+                ln_gamma => ln_gamma_body,
+                digamma => digamma_body,
+                ei => ei_body,
+                si => si_body,
+                ci => ci_body,
+                li => li_body,
+                fresnel_s => fresnel_s_body,
+                fresnel_c => fresnel_c_body,
+                ai => ai_body,
+                bi => bi_body,
+                elliptic_k => elliptic_k_body,
+                rem_pi => rem_pi_body,
             );
 
             /// Elementwise complete `E(m)` via `ExactNum`.
             pub fn elliptic_e_complete(&self, cc: &mut Consts) -> Self {
-                self.map_exact($p, |x| x.elliptic_e_complete($p, RoundingMode::ToEven, cc))
+                self.map_exact($p, |x| {
+                    x.elliptic_e_complete_body($p, RoundingMode::ToEven, cc)
+                })
             }
 
             /// Elementwise `cbrt` via `ExactNum`.
             pub fn cbrt(&self) -> Self {
-                self.map_exact($p, |x| x.cbrt($p, RoundingMode::ToEven))
+                self.map_exact($p, |x| x.cbrt_body($p, RoundingMode::ToEven))
             }
 
             /// Elementwise `atan2(self, x)` via `ExactNum`.
             pub fn atan2(&self, x: $scalar, cc: &mut Consts) -> Self {
-                let xe = x.to_exact($p);
-                self.map_exact($p, |y| y.atan2(&xe, $p, RoundingMode::ToEven, cc))
+                let xe = x.to_exact_body($p);
+                self.map_exact($p, |y| y.atan2_body(&xe, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `hypot(self, other)` via `ExactNum`.
             pub fn hypot(&self, other: $scalar) -> Self {
-                let oe = other.to_exact($p);
-                self.map_exact($p, |x| x.hypot(&oe, $p, RoundingMode::ToEven))
+                let oe = other.to_exact_body($p);
+                self.map_exact($p, |x| x.hypot_body(&oe, $p, RoundingMode::ToEven))
             }
 
             /// Elementwise `pow(self, n)` via `ExactNum`.
             pub fn pow(&self, n: $scalar, cc: &mut Consts) -> Self {
-                let ne = n.to_exact($p);
-                self.map_exact($p, |x| x.pow(&ne, $p, RoundingMode::ToEven, cc))
+                let ne = n.to_exact_body($p);
+                self.map_exact($p, |x| x.pow_body(&ne, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `log(self, base)` via `ExactNum`.
             pub fn log(&self, base: $scalar, cc: &mut Consts) -> Self {
-                let be = base.to_exact($p);
-                self.map_exact($p, |x| x.log(&be, $p, RoundingMode::ToEven, cc))
+                let be = base.to_exact_body($p);
+                self.map_exact($p, |x| x.log_body(&be, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `γ(self, x)` via `ExactNum`.
             pub fn gammainc(&self, x: $scalar, cc: &mut Consts) -> Self {
-                let xe = x.to_exact($p);
-                self.map_exact($p, |s| s.gammainc(&xe, $p, RoundingMode::ToEven, cc))
+                let xe = x.to_exact_body($p);
+                self.map_exact($p, |s| s.gammainc_body(&xe, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `Γ(self, x)` via `ExactNum`.
             pub fn gammainc_upper(&self, x: $scalar, cc: &mut Consts) -> Self {
-                let xe = x.to_exact($p);
-                self.map_exact($p, |s| s.gammainc_upper(&xe, $p, RoundingMode::ToEven, cc))
+                let xe = x.to_exact_body($p);
+                self.map_exact($p, |s| {
+                    s.gammainc_upper_body(&xe, $p, RoundingMode::ToEven, cc)
+                })
             }
 
             /// Elementwise integer-order `J_n(self)`.
             pub fn bessel_j(&self, n: usize, cc: &mut Consts) -> Self {
-                self.map_exact($p, |x| x.bessel_j(n, $p, RoundingMode::ToEven, cc))
+                self.map_exact($p, |x| x.bessel_j_body(n, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `J_ν(self)` for a shared real order.
             pub fn bessel_j_nu(&self, nu: $scalar, cc: &mut Consts) -> Self {
-                let n = nu.to_exact($p);
-                self.map_exact($p, |x| x.bessel_j_nu(&n, $p, RoundingMode::ToEven, cc))
+                let n = nu.to_exact_body($p);
+                self.map_exact($p, |x| x.bessel_j_nu_body(&n, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `Y_ν(self)`.
             pub fn bessel_y(&self, nu: $scalar, cc: &mut Consts) -> Self {
-                let n = nu.to_exact($p);
-                self.map_exact($p, |x| x.bessel_y(&n, $p, RoundingMode::ToEven, cc))
+                let n = nu.to_exact_body($p);
+                self.map_exact($p, |x| x.bessel_y_body(&n, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `I_ν(self)`.
             pub fn bessel_i(&self, nu: $scalar, cc: &mut Consts) -> Self {
-                let n = nu.to_exact($p);
-                self.map_exact($p, |x| x.bessel_i(&n, $p, RoundingMode::ToEven, cc))
+                let n = nu.to_exact_body($p);
+                self.map_exact($p, |x| x.bessel_i_body(&n, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `K_ν(self)`.
             pub fn bessel_k(&self, nu: $scalar, cc: &mut Consts) -> Self {
-                let n = nu.to_exact($p);
-                self.map_exact($p, |x| x.bessel_k(&n, $p, RoundingMode::ToEven, cc))
+                let n = nu.to_exact_body($p);
+                self.map_exact($p, |x| x.bessel_k_body(&n, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `P_n(self)`.
             pub fn legendre_p(&self, n: u32) -> Self {
-                self.map_exact($p, |x| x.legendre_p(n, $p, RoundingMode::ToEven))
+                self.map_exact($p, |x| x.legendre_p_body(n, $p, RoundingMode::ToEven))
             }
 
             /// Elementwise `P_n^m(self)`.
             pub fn assoc_legendre_p(&self, n: u32, m: i32) -> Self {
-                self.map_exact($p, |x| x.assoc_legendre_p(n, m, $p, RoundingMode::ToEven))
+                self.map_exact($p, |x| {
+                    x.assoc_legendre_p_body(n, m, $p, RoundingMode::ToEven)
+                })
             }
 
             /// Elementwise `F(self | m)`.
             pub fn elliptic_f(&self, m: $scalar, cc: &mut Consts) -> Self {
-                let me = m.to_exact($p);
-                self.map_exact($p, |x| x.elliptic_f(&me, $p, RoundingMode::ToEven, cc))
+                let me = m.to_exact_body($p);
+                self.map_exact($p, |x| x.elliptic_f_body(&me, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise incomplete `E(self | m)`.
             pub fn elliptic_e(&self, m: $scalar, cc: &mut Consts) -> Self {
-                let me = m.to_exact($p);
-                self.map_exact($p, |x| x.elliptic_e(&me, $p, RoundingMode::ToEven, cc))
+                let me = m.to_exact_body($p);
+                self.map_exact($p, |x| x.elliptic_e_body(&me, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `sn(self | m)`.
             pub fn jacobi_sn(&self, m: $scalar, cc: &mut Consts) -> Self {
-                let me = m.to_exact($p);
-                self.map_exact($p, |x| x.jacobi_sn(&me, $p, RoundingMode::ToEven, cc))
+                let me = m.to_exact_body($p);
+                self.map_exact($p, |x| x.jacobi_sn_body(&me, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `cn(self | m)`.
             pub fn jacobi_cn(&self, m: $scalar, cc: &mut Consts) -> Self {
-                let me = m.to_exact($p);
-                self.map_exact($p, |x| x.jacobi_cn(&me, $p, RoundingMode::ToEven, cc))
+                let me = m.to_exact_body($p);
+                self.map_exact($p, |x| x.jacobi_cn_body(&me, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `dn(self | m)`.
             pub fn jacobi_dn(&self, m: $scalar, cc: &mut Consts) -> Self {
-                let me = m.to_exact($p);
-                self.map_exact($p, |x| x.jacobi_dn(&me, $p, RoundingMode::ToEven, cc))
+                let me = m.to_exact_body($p);
+                self.map_exact($p, |x| x.jacobi_dn_body(&me, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `am(self | m)`.
             pub fn jacobi_am(&self, m: $scalar, cc: &mut Consts) -> Self {
-                let me = m.to_exact($p);
-                self.map_exact($p, |x| x.jacobi_am(&me, $p, RoundingMode::ToEven, cc))
+                let me = m.to_exact_body($p);
+                self.map_exact($p, |x| x.jacobi_am_body(&me, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `cd(self | m)`.
             pub fn jacobi_cd(&self, m: $scalar, cc: &mut Consts) -> Self {
-                let me = m.to_exact($p);
-                self.map_exact($p, |x| x.jacobi_cd(&me, $p, RoundingMode::ToEven, cc))
+                let me = m.to_exact_body($p);
+                self.map_exact($p, |x| x.jacobi_cd_body(&me, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `ns(self | m)`.
             pub fn jacobi_ns(&self, m: $scalar, cc: &mut Consts) -> Self {
-                let me = m.to_exact($p);
-                self.map_exact($p, |x| x.jacobi_ns(&me, $p, RoundingMode::ToEven, cc))
+                let me = m.to_exact_body($p);
+                self.map_exact($p, |x| x.jacobi_ns_body(&me, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `nc(self | m)`.
             pub fn jacobi_nc(&self, m: $scalar, cc: &mut Consts) -> Self {
-                let me = m.to_exact($p);
-                self.map_exact($p, |x| x.jacobi_nc(&me, $p, RoundingMode::ToEven, cc))
+                let me = m.to_exact_body($p);
+                self.map_exact($p, |x| x.jacobi_nc_body(&me, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `nd(self | m)`.
             pub fn jacobi_nd(&self, m: $scalar, cc: &mut Consts) -> Self {
-                let me = m.to_exact($p);
-                self.map_exact($p, |x| x.jacobi_nd(&me, $p, RoundingMode::ToEven, cc))
+                let me = m.to_exact_body($p);
+                self.map_exact($p, |x| x.jacobi_nd_body(&me, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `sc(self | m)`.
             pub fn jacobi_sc(&self, m: $scalar, cc: &mut Consts) -> Self {
-                let me = m.to_exact($p);
-                self.map_exact($p, |x| x.jacobi_sc(&me, $p, RoundingMode::ToEven, cc))
+                let me = m.to_exact_body($p);
+                self.map_exact($p, |x| x.jacobi_sc_body(&me, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `sd(self | m)`.
             pub fn jacobi_sd(&self, m: $scalar, cc: &mut Consts) -> Self {
-                let me = m.to_exact($p);
-                self.map_exact($p, |x| x.jacobi_sd(&me, $p, RoundingMode::ToEven, cc))
+                let me = m.to_exact_body($p);
+                self.map_exact($p, |x| x.jacobi_sd_body(&me, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `cs(self | m)`.
             pub fn jacobi_cs(&self, m: $scalar, cc: &mut Consts) -> Self {
-                let me = m.to_exact($p);
-                self.map_exact($p, |x| x.jacobi_cs(&me, $p, RoundingMode::ToEven, cc))
+                let me = m.to_exact_body($p);
+                self.map_exact($p, |x| x.jacobi_cs_body(&me, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `ds(self | m)`.
             pub fn jacobi_ds(&self, m: $scalar, cc: &mut Consts) -> Self {
-                let me = m.to_exact($p);
-                self.map_exact($p, |x| x.jacobi_ds(&me, $p, RoundingMode::ToEven, cc))
+                let me = m.to_exact_body($p);
+                self.map_exact($p, |x| x.jacobi_ds_body(&me, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise `dc(self | m)`.
             pub fn jacobi_dc(&self, m: $scalar, cc: &mut Consts) -> Self {
-                let me = m.to_exact($p);
-                self.map_exact($p, |x| x.jacobi_dc(&me, $p, RoundingMode::ToEven, cc))
+                let me = m.to_exact_body($p);
+                self.map_exact($p, |x| x.jacobi_dc_body(&me, $p, RoundingMode::ToEven, cc))
             }
 
             /// Elementwise complete `Π(n, m)` with `self = n`.
             pub fn elliptic_pi_complete(&self, m: $scalar, cc: &mut Consts) -> Self {
-                let me = m.to_exact($p);
+                let me = m.to_exact_body($p);
                 self.map_exact($p, |n| {
-                    n.elliptic_pi_complete(&me, $p, RoundingMode::ToEven, cc)
+                    n.elliptic_pi_complete_body(&me, $p, RoundingMode::ToEven, cc)
                 })
             }
 
             /// Elementwise `Π(self; x | m)`.
             pub fn elliptic_pi(&self, x: $scalar, m: $scalar, cc: &mut Consts) -> Self {
-                let xe = x.to_exact($p);
-                let me = m.to_exact($p);
+                let xe = x.to_exact_body($p);
+                let me = m.to_exact_body($p);
                 self.map_exact($p, |n| {
-                    n.elliptic_pi(&xe, &me, $p, RoundingMode::ToEven, cc)
+                    n.elliptic_pi_body(&xe, &me, $p, RoundingMode::ToEven, cc)
                 })
             }
 
@@ -605,19 +644,21 @@ macro_rules! ieee_array_specials {
                 z: $scalar,
                 cc: &mut Consts,
             ) -> Self {
-                let be = b.to_exact($p);
-                let ce = c.to_exact($p);
-                let ze = z.to_exact($p);
+                let be = b.to_exact_body($p);
+                let ce = c.to_exact_body($p);
+                let ze = z.to_exact_body($p);
                 self.map_exact($p, |a| {
-                    a.hypergeom_2f1(&be, &ce, &ze, $p, RoundingMode::ToEven, cc)
+                    a.hypergeom_2f1_body(&be, &ce, &ze, $p, RoundingMode::ToEven, cc)
                 })
             }
 
             /// Elementwise `I_x(self, b)`.
             pub fn betainc(&self, b: $scalar, x: $scalar, cc: &mut Consts) -> Self {
-                let be = b.to_exact($p);
-                let xe = x.to_exact($p);
-                self.map_exact($p, |a| a.betainc(&be, &xe, $p, RoundingMode::ToEven, cc))
+                let be = b.to_exact_body($p);
+                let xe = x.to_exact_body($p);
+                self.map_exact($p, |a| {
+                    a.betainc_body(&be, &xe, $p, RoundingMode::ToEven, cc)
+                })
             }
         }
     };
@@ -637,11 +678,17 @@ impl Ieee64Array {
 }
 
 macro_rules! exact_arr_p_rm_cc {
-    ($($name:ident),+ $(,)?) => {
+    ($($name:ident => $body:ident),+ $(,)?) => {
         $(
             #[doc = concat!("Elementwise [`ExactNum::", stringify!($name), "`]. `cc` is the constants cache, not a global.")]
+            ///
+            /// A precision outside `MIN_PRECISION..=MAX_PRECISION` gives the refused array at once: 1×1,
+            /// its one element NaN(InvalidArgument), precision 0.
             pub fn $name(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-                self.map_at(p, |x| x.$name(p, rm, cc))
+                if !crate::defs::precision_in_range(p) {
+                    return crate::defs::Refuse::refused();
+                }
+                self.map_at(p, |x| x.$body(p, rm, cc))
             }
         )+
     };
@@ -655,7 +702,7 @@ impl core::ops::Add<&ExactNumArray> for ExactNumArray {
 
     fn add(self, rhs: &ExactNumArray) -> Option<ExactNumArray> {
         let p = self.p;
-        self.zip_own(rhs, |a, b| a.add(b, p, RoundingMode::ToEven))
+        self.zip_own(rhs, |a, b| a.add_body(b, p, RoundingMode::ToEven))
     }
 }
 
@@ -665,7 +712,7 @@ impl core::ops::Sub<&ExactNumArray> for ExactNumArray {
 
     fn sub(self, rhs: &ExactNumArray) -> Option<ExactNumArray> {
         let p = self.p;
-        self.zip_own(rhs, |a, b| a.sub(b, p, RoundingMode::ToEven))
+        self.zip_own(rhs, |a, b| a.sub_body(b, p, RoundingMode::ToEven))
     }
 }
 
@@ -679,9 +726,27 @@ impl core::ops::Neg for ExactNumArray {
     }
 }
 
+/// A refused array (precision outside `MIN_PRECISION..=MAX_PRECISION`): one `NaN(InvalidArgument)`, stored precision 0.
+impl crate::defs::Refuse for ExactNumArray {
+    fn refused() -> Self {
+        Self {
+            p: 0,
+            vals: alloc::vec![ExactNum::nan(Some(Error::InvalidArgument))],
+            rows: 1,
+            cols: 1,
+        }
+    }
+}
+
 impl ExactNumArray {
     /// Empty 0×0 array at precision `p`.
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused array: 1×1, holding
+    /// `NaN(InvalidArgument)`, with stored precision 0.
     pub fn new(p: usize) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
         Self {
             p,
             vals: Vec::new(),
@@ -691,7 +756,19 @@ impl ExactNumArray {
     }
 
     /// Row vector: `n` copies of `fill` (rounded to `p`).
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused array: 1×1, holding `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
+    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
     pub fn filled(p: usize, n: usize, fill: &ExactNum) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::filled_body(p, n, fill)
+    }
+
+    /// Body of [`Self::filled`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn filled_body(p: usize, n: usize, fill: &ExactNum) -> Self {
         let mut v = fill.rounded_to(p, RoundingMode::ToEven);
         if p < crate::defs::MIN_PRECISION {
             v = ExactNum::nan(Some(Error::InvalidArgument));
@@ -705,7 +782,24 @@ impl ExactNumArray {
     }
 
     /// `rows×cols` filled with `fill` (rounded to `p`).
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused array: 1×1, holding `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
+    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
     pub fn filled_2d(p: usize, rows: usize, cols: usize, fill: &ExactNum) -> Option<Self> {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::filled_2d_body(p, rows, cols, fill)
+    }
+
+    /// Body of [`Self::filled_2d`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn filled_2d_body(
+        p: usize,
+        rows: usize,
+        cols: usize,
+        fill: &ExactNum,
+    ) -> Option<Self> {
         let n = rows.checked_mul(cols)?;
         let mut v = fill.rounded_to(p, RoundingMode::ToEven);
         if p < crate::defs::MIN_PRECISION {
@@ -720,7 +814,19 @@ impl ExactNumArray {
     }
 
     /// From values as a row vector; each is rounded to `p`.
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused array: 1×1, holding `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
+    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
     pub fn from_values(p: usize, vals: &[ExactNum]) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::from_values_body(p, vals)
+    }
+
+    /// Body of [`Self::from_values`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn from_values_body(p: usize, vals: &[ExactNum]) -> Self {
         Self {
             p,
             vals: vals
@@ -739,7 +845,24 @@ impl ExactNumArray {
     }
 
     /// Row-major `rows×cols`. Length must be `rows*cols`.
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused array: 1×1, holding `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
+    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
     pub fn from_shape(p: usize, rows: usize, cols: usize, vals: &[ExactNum]) -> Option<Self> {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::from_shape_body(p, rows, cols, vals)
+    }
+
+    /// Body of [`Self::from_shape`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn from_shape_body(
+        p: usize,
+        rows: usize,
+        cols: usize,
+        vals: &[ExactNum],
+    ) -> Option<Self> {
         let n = rows.checked_mul(cols)?;
         if n != vals.len() {
             return None;
@@ -866,13 +989,13 @@ impl ExactNumArray {
     /// Add a scalar to every lane.
     pub fn add_scalar(self, s: &ExactNum) -> Self {
         let p = self.p;
-        self.map_own(p, |x| x.add(s, p, RoundingMode::ToEven))
+        self.map_own(p, |x| x.add_body(s, p, RoundingMode::ToEven))
     }
 
     /// Elementwise mul.
     pub fn mul(&self, rhs: &Self) -> Option<Self> {
         self.zip(rhs, |a, b| {
-            ExactNum::mul_ref(a, b, self.p, RoundingMode::ToEven)
+            ExactNum::mul_ref_body(a, b, self.p, RoundingMode::ToEven)
         })
     }
 
@@ -883,7 +1006,7 @@ impl ExactNumArray {
             vals: self
                 .vals
                 .iter()
-                .map(|x| ExactNum::mul_ref(x, s, self.p, RoundingMode::ToEven))
+                .map(|x| ExactNum::mul_ref_body(x, s, self.p, RoundingMode::ToEven))
                 .collect(),
             rows: self.rows,
             cols: self.cols,
@@ -893,15 +1016,15 @@ impl ExactNumArray {
     /// Elementwise div.
     pub fn div(&self, rhs: &Self) -> Option<Self> {
         self.zip(rhs, |a, b| {
-            ExactNum::div_ref(a, b, self.p, RoundingMode::ToEven)
+            ExactNum::div_ref_body(a, b, self.p, RoundingMode::ToEven)
         })
     }
 
     /// Sequential sum at `p`.
     pub fn sum(&self) -> ExactNum {
-        let mut acc = ExactNum::from_u8(0, self.p);
+        let mut acc = ExactNum::from_u8_body(0, self.p);
         for v in &self.vals {
-            acc = acc.add(v, self.p, RoundingMode::ToEven);
+            acc = acc.add_body(v, self.p, RoundingMode::ToEven);
         }
         acc
     }
@@ -911,10 +1034,10 @@ impl ExactNumArray {
         if self.len() != rhs.len() {
             return None;
         }
-        let mut acc = ExactNum::from_u8(0, self.p);
+        let mut acc = ExactNum::from_u8_body(0, self.p);
         for (a, b) in self.vals.iter().zip(rhs.vals.iter()) {
-            let t = ExactNum::mul_ref(a, b, self.p, RoundingMode::ToEven);
-            acc = acc.add(&t, self.p, RoundingMode::ToEven);
+            let t = ExactNum::mul_ref_body(a, b, self.p, RoundingMode::ToEven);
+            acc = acc.add_body(&t, self.p, RoundingMode::ToEven);
         }
         Some(acc)
     }
@@ -930,15 +1053,15 @@ impl ExactNumArray {
         let mut vals = Vec::with_capacity(m.checked_mul(n)?);
         for i in 0..m {
             for j in 0..n {
-                let mut acc = ExactNum::from_u8(0, self.p);
+                let mut acc = ExactNum::from_u8_body(0, self.p);
                 for t in 0..k {
-                    let prod = ExactNum::mul_ref(
+                    let prod = ExactNum::mul_ref_body(
                         &self.vals[i * k + t],
                         &rhs.vals[t * n + j],
                         self.p,
                         RoundingMode::ToEven,
                     );
-                    acc = acc.add(&prod, self.p, RoundingMode::ToEven);
+                    acc = acc.add_body(&prod, self.p, RoundingMode::ToEven);
                 }
                 vals.push(acc);
             }
@@ -991,66 +1114,111 @@ impl ExactNumArray {
     }
     /// Elementwise reciprocal.
     pub fn reciprocal(&self, p: usize, rm: RoundingMode) -> Self {
-        self.map_at(p, |x| x.reciprocal(p, rm))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.reciprocal_body(p, rm)
+    }
+
+    /// Body of [`Self::reciprocal`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn reciprocal_body(&self, p: usize, rm: RoundingMode) -> Self {
+        self.map_at(p, |x| x.reciprocal_body(p, rm))
     }
     /// Elementwise `nth_root`.
     pub fn nth_root(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
-        self.map_at(p, |x| x.nth_root(n, p, rm))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.nth_root_body(n, p, rm)
+    }
+
+    /// Body of [`Self::nth_root`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn nth_root_body(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
+        self.map_at(p, |x| x.nth_root_body(n, p, rm))
     }
     /// Elementwise `powi`.
     pub fn powi(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
-        self.map_at(p, |x| x.powi(n, p, rm))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.powi_body(n, p, rm)
+    }
+
+    /// Body of [`Self::powi`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn powi_body(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
+        self.map_at(p, |x| x.powi_body(n, p, rm))
     }
     /// Elementwise `powsi`.
     pub fn powsi(&self, n: i64, p: usize, rm: RoundingMode) -> Self {
-        self.map_at(p, |x| x.powsi(n, p, rm))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.powsi_body(n, p, rm)
+    }
+
+    /// Body of [`Self::powsi`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn powsi_body(&self, n: i64, p: usize, rm: RoundingMode) -> Self {
+        self.map_at(p, |x| x.powsi_body(n, p, rm))
     }
 
     exact_arr_p_rm_cc!(
-        sin,
-        cos,
-        tan,
-        asin,
-        acos,
-        atan,
-        sinh,
-        cosh,
-        tanh,
-        asinh,
-        acosh,
-        atanh,
-        exp,
-        exp2,
-        exp10,
-        expm1,
-        ln,
-        log2,
-        log10,
-        log1p,
-        erf,
-        erfc,
-        gamma,
-        ln_gamma,
-        digamma,
-        ei,
-        si,
-        ci,
-        li,
-        fresnel_s,
-        fresnel_c,
-        ai,
-        bi,
-        elliptic_k,
-        elliptic_e_complete,
-        rem_pi,
+        sin => sin_body,
+        cos => cos_body,
+        tan => tan_body,
+        asin => asin_body,
+        acos => acos_body,
+        atan => atan_body,
+        sinh => sinh_body,
+        cosh => cosh_body,
+        tanh => tanh_body,
+        asinh => asinh_body,
+        acosh => acosh_body,
+        atanh => atanh_body,
+        exp => exp_body,
+        exp2 => exp2_body,
+        exp10 => exp10_body,
+        expm1 => expm1_body,
+        ln => ln_body,
+        log2 => log2_body,
+        log10 => log10_body,
+        log1p => log1p_body,
+        erf => erf_body,
+        erfc => erfc_body,
+        gamma => gamma_body,
+        ln_gamma => ln_gamma_body,
+        digamma => digamma_body,
+        ei => ei_body,
+        si => si_body,
+        ci => ci_body,
+        li => li_body,
+        fresnel_s => fresnel_s_body,
+        fresnel_c => fresnel_c_body,
+        ai => ai_body,
+        bi => bi_body,
+        elliptic_k => elliptic_k_body,
+        elliptic_e_complete => elliptic_e_complete_body,
+        rem_pi => rem_pi_body,
     );
 
     /// Elementwise `(sin, cos)` with a shared argument reduction.
     pub fn sin_cos(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> (Self, Self) {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.sin_cos_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::sin_cos`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn sin_cos_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> (Self, Self) {
         let mut s = Vec::with_capacity(self.vals.len());
         let mut c = Vec::with_capacity(self.vals.len());
         for x in &self.vals {
-            let (sv, cv) = x.sin_cos(p, rm, cc);
+            let (sv, cv) = x.sin_cos_body(p, rm, cc);
             s.push(sv);
             c.push(cv);
         }
@@ -1072,10 +1240,24 @@ impl ExactNumArray {
 
     /// Elementwise `(sinh, cosh)` with a shared evaluation.
     pub fn sinh_cosh(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> (Self, Self) {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.sinh_cosh_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::sinh_cosh`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn sinh_cosh_body(
+        &self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> (Self, Self) {
         let mut s = Vec::with_capacity(self.vals.len());
         let mut c = Vec::with_capacity(self.vals.len());
         for x in &self.vals {
-            let (sv, cv) = x.sinh_cosh(p, rm, cc);
+            let (sv, cv) = x.sinh_cosh_body(p, rm, cc);
             s.push(sv);
             c.push(cv);
         }
@@ -1097,47 +1279,152 @@ impl ExactNumArray {
 
     /// Elementwise `sqrt`.
     pub fn sqrt(&self, p: usize, rm: RoundingMode) -> Self {
-        self.map_at(p, |x| x.sqrt(p, rm))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.sqrt_body(p, rm)
+    }
+
+    /// Body of [`Self::sqrt`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn sqrt_body(&self, p: usize, rm: RoundingMode) -> Self {
+        self.map_at(p, |x| x.sqrt_body(p, rm))
     }
 
     /// Elementwise `cbrt`.
     pub fn cbrt(&self, p: usize, rm: RoundingMode) -> Self {
-        self.map_at(p, |x| x.cbrt(p, rm))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.cbrt_body(p, rm)
+    }
+
+    /// Body of [`Self::cbrt`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn cbrt_body(&self, p: usize, rm: RoundingMode) -> Self {
+        self.map_at(p, |x| x.cbrt_body(p, rm))
     }
 
     /// Elementwise `P_n(self)`.
     pub fn legendre_p(&self, n: u32, p: usize, rm: RoundingMode) -> Self {
-        self.map_at(p, |x| x.legendre_p(n, p, rm))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.legendre_p_body(n, p, rm)
+    }
+
+    /// Body of [`Self::legendre_p`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn legendre_p_body(&self, n: u32, p: usize, rm: RoundingMode) -> Self {
+        self.map_at(p, |x| x.legendre_p_body(n, p, rm))
     }
 
     /// Elementwise `P_n^m(self)`.
     pub fn assoc_legendre_p(&self, n: u32, m: i32, p: usize, rm: RoundingMode) -> Self {
-        self.map_at(p, |x| x.assoc_legendre_p(n, m, p, rm))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.assoc_legendre_p_body(n, m, p, rm)
+    }
+
+    /// Body of [`Self::assoc_legendre_p`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn assoc_legendre_p_body(&self, n: u32, m: i32, p: usize, rm: RoundingMode) -> Self {
+        self.map_at(p, |x| x.assoc_legendre_p_body(n, m, p, rm))
     }
 
     /// Elementwise `hypot(self, other)`.
     pub fn hypot(&self, other: &ExactNum, p: usize, rm: RoundingMode) -> Self {
-        self.map_at(p, |x| x.hypot(other, p, rm))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.hypot_body(other, p, rm)
+    }
+
+    /// Body of [`Self::hypot`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn hypot_body(&self, other: &ExactNum, p: usize, rm: RoundingMode) -> Self {
+        self.map_at(p, |x| x.hypot_body(other, p, rm))
     }
 
     /// Elementwise `atan2(self, x)`. `cc` is the constants cache, not a global.
     pub fn atan2(&self, x: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |y| y.atan2(x, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.atan2_body(x, p, rm, cc)
+    }
+
+    /// Body of [`Self::atan2`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn atan2_body(
+        &self,
+        x: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |y| y.atan2_body(x, p, rm, cc))
     }
 
     /// Elementwise `pow(self, n)`.
     pub fn pow(&self, n: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.pow(n, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.pow_body(n, p, rm, cc)
+    }
+
+    /// Body of [`Self::pow`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn pow_body(
+        &self,
+        n: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.pow_body(n, p, rm, cc))
     }
 
     /// Elementwise `log(self, base)`.
     pub fn log(&self, base: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.log(base, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.log_body(base, p, rm, cc)
+    }
+
+    /// Body of [`Self::log`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn log_body(
+        &self,
+        base: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.log_body(base, p, rm, cc))
     }
 
     /// Elementwise `γ(self, x)`.
     pub fn gammainc(&self, x: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |s| s.gammainc(x, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.gammainc_body(x, p, rm, cc)
+    }
+
+    /// Body of [`Self::gammainc`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn gammainc_body(
+        &self,
+        x: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |s| s.gammainc_body(x, p, rm, cc))
     }
 
     /// Elementwise `Γ(self, x)`.
@@ -1148,107 +1435,422 @@ impl ExactNumArray {
         rm: RoundingMode,
         cc: &mut Consts,
     ) -> Self {
-        self.map_at(p, |s| s.gammainc_upper(x, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.gammainc_upper_body(x, p, rm, cc)
+    }
+
+    /// Body of [`Self::gammainc_upper`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn gammainc_upper_body(
+        &self,
+        x: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |s| s.gammainc_upper_body(x, p, rm, cc))
     }
 
     /// Elementwise integer-order `J_n(self)`.
     pub fn bessel_j(&self, n: usize, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.bessel_j(n, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.bessel_j_body(n, p, rm, cc)
+    }
+
+    /// Body of [`Self::bessel_j`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn bessel_j_body(
+        &self,
+        n: usize,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.bessel_j_body(n, p, rm, cc))
     }
 
     /// Elementwise `J_ν(self)`.
     pub fn bessel_j_nu(&self, nu: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.bessel_j_nu(nu, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.bessel_j_nu_body(nu, p, rm, cc)
+    }
+
+    /// Body of [`Self::bessel_j_nu`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn bessel_j_nu_body(
+        &self,
+        nu: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.bessel_j_nu_body(nu, p, rm, cc))
     }
 
     /// Elementwise `Y_ν(self)`.
     pub fn bessel_y(&self, nu: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.bessel_y(nu, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.bessel_y_body(nu, p, rm, cc)
+    }
+
+    /// Body of [`Self::bessel_y`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn bessel_y_body(
+        &self,
+        nu: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.bessel_y_body(nu, p, rm, cc))
     }
 
     /// Elementwise `I_ν(self)`.
     pub fn bessel_i(&self, nu: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.bessel_i(nu, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.bessel_i_body(nu, p, rm, cc)
+    }
+
+    /// Body of [`Self::bessel_i`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn bessel_i_body(
+        &self,
+        nu: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.bessel_i_body(nu, p, rm, cc))
     }
 
     /// Elementwise `K_ν(self)`.
     pub fn bessel_k(&self, nu: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.bessel_k(nu, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.bessel_k_body(nu, p, rm, cc)
+    }
+
+    /// Body of [`Self::bessel_k`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn bessel_k_body(
+        &self,
+        nu: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.bessel_k_body(nu, p, rm, cc))
     }
 
     /// Elementwise `F(self | m)`.
     pub fn elliptic_f(&self, m: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.elliptic_f(m, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.elliptic_f_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::elliptic_f`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn elliptic_f_body(
+        &self,
+        m: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.elliptic_f_body(m, p, rm, cc))
     }
 
     /// Elementwise `sn(self | m)`.
     pub fn jacobi_sn(&self, m: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.jacobi_sn(m, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_sn_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_sn`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_sn_body(
+        &self,
+        m: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.jacobi_sn_body(m, p, rm, cc))
     }
 
     /// Elementwise `cn(self | m)`.
     pub fn jacobi_cn(&self, m: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.jacobi_cn(m, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_cn_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_cn`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_cn_body(
+        &self,
+        m: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.jacobi_cn_body(m, p, rm, cc))
     }
 
     /// Elementwise `dn(self | m)`.
     pub fn jacobi_dn(&self, m: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.jacobi_dn(m, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_dn_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_dn`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_dn_body(
+        &self,
+        m: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.jacobi_dn_body(m, p, rm, cc))
     }
 
     /// Elementwise `am(self | m)`.
     pub fn jacobi_am(&self, m: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.jacobi_am(m, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_am_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_am`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_am_body(
+        &self,
+        m: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.jacobi_am_body(m, p, rm, cc))
     }
 
     /// Elementwise `cd(self | m)`.
     pub fn jacobi_cd(&self, m: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.jacobi_cd(m, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_cd_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_cd`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_cd_body(
+        &self,
+        m: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.jacobi_cd_body(m, p, rm, cc))
     }
 
     /// Elementwise `ns(self | m)`.
     pub fn jacobi_ns(&self, m: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.jacobi_ns(m, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_ns_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_ns`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_ns_body(
+        &self,
+        m: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.jacobi_ns_body(m, p, rm, cc))
     }
 
     /// Elementwise `nc(self | m)`.
     pub fn jacobi_nc(&self, m: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.jacobi_nc(m, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_nc_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_nc`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_nc_body(
+        &self,
+        m: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.jacobi_nc_body(m, p, rm, cc))
     }
 
     /// Elementwise `nd(self | m)`.
     pub fn jacobi_nd(&self, m: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.jacobi_nd(m, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_nd_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_nd`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_nd_body(
+        &self,
+        m: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.jacobi_nd_body(m, p, rm, cc))
     }
 
     /// Elementwise `sc(self | m)`.
     pub fn jacobi_sc(&self, m: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.jacobi_sc(m, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_sc_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_sc`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_sc_body(
+        &self,
+        m: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.jacobi_sc_body(m, p, rm, cc))
     }
 
     /// Elementwise `sd(self | m)`.
     pub fn jacobi_sd(&self, m: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.jacobi_sd(m, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_sd_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_sd`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_sd_body(
+        &self,
+        m: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.jacobi_sd_body(m, p, rm, cc))
     }
 
     /// Elementwise `cs(self | m)`.
     pub fn jacobi_cs(&self, m: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.jacobi_cs(m, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_cs_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_cs`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_cs_body(
+        &self,
+        m: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.jacobi_cs_body(m, p, rm, cc))
     }
 
     /// Elementwise `ds(self | m)`.
     pub fn jacobi_ds(&self, m: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.jacobi_ds(m, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_ds_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_ds`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_ds_body(
+        &self,
+        m: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.jacobi_ds_body(m, p, rm, cc))
     }
 
     /// Elementwise `dc(self | m)`.
     pub fn jacobi_dc(&self, m: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.jacobi_dc(m, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_dc_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::jacobi_dc`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_dc_body(
+        &self,
+        m: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.jacobi_dc_body(m, p, rm, cc))
     }
 
     /// Elementwise incomplete `E(self | m)`.
     pub fn elliptic_e(&self, m: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
-        self.map_at(p, |x| x.elliptic_e(m, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.elliptic_e_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::elliptic_e`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn elliptic_e_body(
+        &self,
+        m: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |x| x.elliptic_e_body(m, p, rm, cc))
     }
 
     /// Elementwise complete `Π(n, m)` with `self = n`.
@@ -1259,7 +1861,22 @@ impl ExactNumArray {
         rm: RoundingMode,
         cc: &mut Consts,
     ) -> Self {
-        self.map_at(p, |n| n.elliptic_pi_complete(m, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.elliptic_pi_complete_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::elliptic_pi_complete`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn elliptic_pi_complete_body(
+        &self,
+        m: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |n| n.elliptic_pi_complete_body(m, p, rm, cc))
     }
 
     /// Elementwise `Π(self; x | m)`.
@@ -1271,7 +1888,23 @@ impl ExactNumArray {
         rm: RoundingMode,
         cc: &mut Consts,
     ) -> Self {
-        self.map_at(p, |n| n.elliptic_pi(x, m, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.elliptic_pi_body(x, m, p, rm, cc)
+    }
+
+    /// Body of [`Self::elliptic_pi`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn elliptic_pi_body(
+        &self,
+        x: &ExactNum,
+        m: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |n| n.elliptic_pi_body(x, m, p, rm, cc))
     }
 
     /// Elementwise `{}_2F_1(self, b; c; z)`.
@@ -1284,7 +1917,24 @@ impl ExactNumArray {
         rm: RoundingMode,
         cc: &mut Consts,
     ) -> Self {
-        self.map_at(p, |a| a.hypergeom_2f1(b, c, z, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.hypergeom_2f1_body(b, c, z, p, rm, cc)
+    }
+
+    /// Body of [`Self::hypergeom_2f1`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn hypergeom_2f1_body(
+        &self,
+        b: &ExactNum,
+        c: &ExactNum,
+        z: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |a| a.hypergeom_2f1_body(b, c, z, p, rm, cc))
     }
 
     /// Elementwise `I_x(self, b)`.
@@ -1296,7 +1946,23 @@ impl ExactNumArray {
         rm: RoundingMode,
         cc: &mut Consts,
     ) -> Self {
-        self.map_at(p, |a| a.betainc(b, x, p, rm, cc))
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.betainc_body(b, x, p, rm, cc)
+    }
+
+    /// Body of [`Self::betainc`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn betainc_body(
+        &self,
+        b: &ExactNum,
+        x: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        self.map_at(p, |a| a.betainc_body(b, x, p, rm, cc))
     }
 
     /// LU with partial pivoting: `(L, U, P)` such that row `i` of `P·A` is
@@ -1305,6 +1971,19 @@ impl ExactNumArray {
     /// `L` is unit lower (`n×n`). `U` is upper (`n×m`). A zero pivot
     /// (singular) or a failed heap reserve (`MemoryAllocation`) returns `None`.
     pub fn lu_decomp(&self, p: usize, rm: RoundingMode) -> Option<(Self, Self, Vec<usize>)> {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.lu_decomp_body(p, rm)
+    }
+
+    /// Body of [`Self::lu_decomp`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn lu_decomp_body(
+        &self,
+        p: usize,
+        rm: RoundingMode,
+    ) -> Option<(Self, Self, Vec<usize>)> {
         if p < crate::defs::MIN_PRECISION {
             return None;
         }
@@ -1316,15 +1995,15 @@ impl ExactNumArray {
         let kmax = n.min(m);
         let mut a = try_clone_vals(&self.vals)?;
         for v in &mut a {
-            let _ = v.set_precision(p, rm);
+            let _ = v.set_precision_body(p, rm);
         }
         let mut perm = try_alloc_vec(n, 0usize)?;
         for (i, slot) in perm.iter_mut().enumerate() {
             *slot = i;
         }
-        let mut lvals = try_alloc_vec(n.checked_mul(n)?, ExactNum::from_u8(0, p))?;
+        let mut lvals = try_alloc_vec(n.checked_mul(n)?, ExactNum::from_u8_body(0, p))?;
         for i in 0..n {
-            lvals[i * n + i] = ExactNum::from_u8(1, p);
+            lvals[i * n + i] = ExactNum::from_u8_body(1, p);
         }
         let ix = |r: usize, c: usize| r * m + c;
         for k in 0..kmax {
@@ -1348,12 +2027,12 @@ impl ExactNumArray {
             }
             let akk = a[ix(k, k)].clone();
             for i in (k + 1)..n {
-                let old = core::mem::replace(&mut a[ix(i, k)], ExactNum::from_u8(0, p));
-                let lik = old.div(&akk, p, rm);
+                let old = core::mem::replace(&mut a[ix(i, k)], ExactNum::from_u8_body(0, p));
+                let lik = old.div_body(&akk, p, rm);
                 lvals[i * n + k] = lik.clone();
                 for j in (k + 1)..m {
-                    let t = ExactNum::mul_ref(&lik, &a[ix(k, j)], p, rm);
-                    a[ix(i, j)] = t.neg().add(&a[ix(i, j)], p, rm);
+                    let t = ExactNum::mul_ref_body(&lik, &a[ix(k, j)], p, rm);
+                    a[ix(i, j)] = t.neg().add_body(&a[ix(i, j)], p, rm);
                 }
             }
         }
@@ -1396,40 +2075,51 @@ impl ExactNumArray {
     /// upper triangular, `k = min(m, n)`. A rank-deficient column is a zero
     /// column of `Q` and a zero diagonal entry of `R` — not a panic.
     pub fn qr_decomp(&self, p: usize, rm: RoundingMode) -> Option<(Self, Self)> {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.qr_decomp_body(p, rm)
+    }
+
+    /// Body of [`Self::qr_decomp`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn qr_decomp_body(&self, p: usize, rm: RoundingMode) -> Option<(Self, Self)> {
         let m = self.rows;
         let n = self.cols;
         if m == 0 || n == 0 {
             return None;
         }
         let k = m.min(n);
-        let mut q = try_alloc_vec(m.checked_mul(k)?, ExactNum::from_u8(0, p))?;
-        let mut r = try_alloc_vec(k.checked_mul(n)?, ExactNum::from_u8(0, p))?;
+        let mut q = try_alloc_vec(m.checked_mul(k)?, ExactNum::from_u8_body(0, p))?;
+        let mut r = try_alloc_vec(k.checked_mul(n)?, ExactNum::from_u8_body(0, p))?;
         let a = |row: usize, col: usize| -> ExactNum { self.vals[row * n + col].rounded_to(p, rm) };
         for j in 0..n {
             let mut v: Vec<ExactNum> = (0..m).map(|i| a(i, j)).collect();
             let jlim = j.min(k);
             for i in 0..jlim {
-                let mut dot = ExactNum::from_u8(0, p);
+                let mut dot = ExactNum::from_u8_body(0, p);
                 for t in 0..m {
                     let qi = q[t * k + i].clone();
-                    dot = dot.add(&qi.mul(&v[t], p, rm), p, rm);
+                    dot = dot.add_body(&qi.mul_body(&v[t], p, rm), p, rm);
                 }
                 r[i * n + j] = dot.clone();
                 for t in 0..m {
                     let qi = q[t * k + i].clone();
-                    v[t] = ExactNum::mul_ref(&dot, &qi, p, rm).neg().add(&v[t], p, rm);
+                    v[t] = ExactNum::mul_ref_body(&dot, &qi, p, rm)
+                        .neg()
+                        .add_body(&v[t], p, rm);
                 }
             }
             if j < k {
-                let mut nrm = ExactNum::from_u8(0, p);
+                let mut nrm = ExactNum::from_u8_body(0, p);
                 for vt in v.iter().take(m) {
-                    nrm = nrm.add(&vt.sqr(p, rm), p, rm);
+                    nrm = nrm.add_body(&vt.sqr_body(p, rm), p, rm);
                 }
-                nrm = nrm.sqrt(p, rm);
+                nrm = nrm.sqrt_body(p, rm);
                 r[j * n + j] = nrm.clone();
                 if !nrm.is_zero() {
                     for (t, vt) in v.into_iter().enumerate().take(m) {
-                        q[t * k + j] = vt.div(&nrm, p, rm);
+                        q[t * k + j] = vt.div_body(&nrm, p, rm);
                     }
                 }
             }
@@ -1458,6 +2148,15 @@ impl ExactNumArray {
     /// Empty input, a NaN/Inf entry, a failed heap reserve, or failure to
     /// stalls when the off-diagonal size stops shrinking returns `None`.
     pub fn svd_decomp(&self, p: usize, rm: RoundingMode) -> Option<(Self, Self, Self)> {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.svd_decomp_body(p, rm)
+    }
+
+    /// Body of [`Self::svd_decomp`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn svd_decomp_body(&self, p: usize, rm: RoundingMode) -> Option<(Self, Self, Self)> {
         let m = self.rows;
         let n = self.cols;
         if m == 0 || n == 0 {
@@ -1469,7 +2168,7 @@ impl ExactNumArray {
             }
         }
         if m < n {
-            let (ut, s, vtt) = self.transpose().svd_decomp(p, rm)?;
+            let (ut, s, vtt) = self.transpose().svd_decomp_body(p, rm)?;
             return Some((vtt.transpose(), s, ut.transpose()));
         }
         svd_decomp_tall(self, p, rm)
@@ -1483,6 +2182,15 @@ impl ExactNumArray {
     /// Non-square, non-symmetric, empty, non-finite, or failure to converge
     /// stalls when the off-diagonal size stops shrinking returns `None`.
     pub fn eigen_decomp(&self, p: usize, rm: RoundingMode) -> Option<(Self, Self)> {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.eigen_decomp_body(p, rm)
+    }
+
+    /// Body of [`Self::eigen_decomp`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn eigen_decomp_body(&self, p: usize, rm: RoundingMode) -> Option<(Self, Self)> {
         let n = self.rows;
         if n == 0 || n != self.cols {
             return None;
@@ -1515,6 +2223,15 @@ impl ExactNumArray {
     /// that final step is skipped, as everywhere in `ExactNum`, and outputs may keep
     /// working-precision guard bits.
     pub fn fft(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Option<Self> {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.fft_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::fft`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn fft_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Option<Self> {
         fft_dit(self, false, FFT_MAX_POINTS, p, rm, cc)
     }
 
@@ -1531,18 +2248,57 @@ impl ExactNumArray {
         rm: RoundingMode,
         cc: &mut Consts,
     ) -> Option<Self> {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.fft_with_max_points_body(max_points, p, rm, cc)
+    }
+
+    /// Body of [`Self::fft_with_max_points`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn fft_with_max_points_body(
+        &self,
+        max_points: usize,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Option<Self> {
         fft_dit(self, false, max_points, p, rm, cc)
     }
 
     /// Inverse radix-2 DFT at `(p, rm, cc)`. Same layout as [`Self::fft`].
     /// The result is divided by `n` (unitary inverse of the unnormalized DFT).
     pub fn ifft(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Option<Self> {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.ifft_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::ifft`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn ifft_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Option<Self> {
         fft_dit(self, true, FFT_MAX_POINTS, p, rm, cc)
     }
 
     /// [`Self::ifft`] with the length cap `max_points` given per call (same rules as
     /// [`Self::fft_with_max_points`]).
     pub fn ifft_with_max_points(
+        &self,
+        max_points: usize,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Option<Self> {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.ifft_with_max_points_body(max_points, p, rm, cc)
+    }
+
+    /// Body of [`Self::ifft_with_max_points`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn ifft_with_max_points_body(
         &self,
         max_points: usize,
         p: usize,
@@ -1620,11 +2376,11 @@ fn try_clone_vals(src: &[ExactNum]) -> Option<Vec<ExactNum>> {
 }
 
 fn svd_zero(p: usize) -> ExactNum {
-    ExactNum::from_u8(0, p)
+    ExactNum::from_u8_body(0, p)
 }
 
 fn svd_one(p: usize) -> ExactNum {
-    ExactNum::from_u8(1, p)
+    ExactNum::from_u8_body(1, p)
 }
 
 fn svd_copy_prec(x: &ExactNum, p: usize, rm: RoundingMode) -> ExactNum {
@@ -1642,7 +2398,7 @@ fn svd_identity(n: usize, p: usize) -> Option<Vec<ExactNum>> {
 fn svd_norm(xs: &[ExactNum], p: usize, rm: RoundingMode) -> ExactNum {
     let mut n = svd_zero(p);
     for x in xs {
-        n = n.hypot(x, p, rm);
+        n = n.hypot_body(x, p, rm);
     }
     n
 }
@@ -1661,15 +2417,15 @@ fn svd_householder(
     }
     let mut v = x.to_vec();
     let signed = if v[0].is_negative() { norm.neg() } else { norm };
-    v[0] = signed.add(&v[0], p, rm);
+    v[0] = signed.add_body(&v[0], p, rm);
     let mut vtv = svd_zero(p);
     for vi in &v {
-        vtv = vtv.add(&vi.sqr(p, rm), p, rm);
+        vtv = vtv.add_body(&vi.sqr_body(p, rm), p, rm);
     }
     if vtv.is_zero() {
         return None;
     }
-    let beta = ExactNum::from_u8(2, p).div(&vtv, p, rm);
+    let beta = ExactNum::from_u8_body(2, p).div_body(&vtv, p, rm);
     Some((v, beta))
 }
 
@@ -1686,17 +2442,17 @@ fn svd_apply_house_left(
     for j in col0..cols {
         let mut s = svd_zero(p);
         for i in 0..vlen {
-            s = s.add(
-                &ExactNum::mul_ref(&v[i], &a[(row0 + i) * cols + j], p, rm),
+            s = s.add_body(
+                &ExactNum::mul_ref_body(&v[i], &a[(row0 + i) * cols + j], p, rm),
                 p,
                 rm,
             );
         }
-        s = s.mul(beta, p, rm);
+        s = s.mul_body(beta, p, rm);
         for (i, vi) in v.iter().enumerate().take(vlen) {
-            let t = ExactNum::mul_ref(&s, vi, p, rm);
+            let t = ExactNum::mul_ref_body(&s, vi, p, rm);
             let idx = (row0 + i) * cols + j;
-            a[idx] = t.neg().add(&a[idx], p, rm);
+            a[idx] = t.neg().add_body(&a[idx], p, rm);
         }
     }
 }
@@ -1714,17 +2470,17 @@ fn svd_apply_house_right(
     for i in row0..rows {
         let mut s = svd_zero(p);
         for t in 0..vlen {
-            s = s.add(
-                &ExactNum::mul_ref(&a[i * cols + col0 + t], &v[t], p, rm),
+            s = s.add_body(
+                &ExactNum::mul_ref_body(&a[i * cols + col0 + t], &v[t], p, rm),
                 p,
                 rm,
             );
         }
-        s = s.mul(beta, p, rm);
+        s = s.mul_body(beta, p, rm);
         for (t, vt) in v.iter().enumerate().take(vlen) {
-            let tt = ExactNum::mul_ref(&s, vt, p, rm);
+            let tt = ExactNum::mul_ref_body(&s, vt, p, rm);
             let idx = i * cols + col0 + t;
-            a[idx] = tt.neg().add(&a[idx], p, rm);
+            a[idx] = tt.neg().add_body(&a[idx], p, rm);
         }
     }
 }
@@ -1735,13 +2491,13 @@ fn svd_rotg(
     p: usize,
     rm: RoundingMode,
 ) -> (ExactNum, ExactNum, ExactNum) {
-    let r = a.hypot(b, p, rm);
+    let r = a.hypot_body(b, p, rm);
     if r.is_zero() {
         return (svd_one(p), svd_zero(p), r);
     }
     (
-        ExactNum::div_ref(a, &r, p, rm),
-        ExactNum::div_ref(b, &r, p, rm),
+        ExactNum::div_ref_body(a, &r, p, rm),
+        ExactNum::div_ref_body(b, &r, p, rm),
         r,
     )
 }
@@ -1757,9 +2513,14 @@ fn svd_apply_givens_cols(
     for i in 0..rows {
         let a = mat[i * cols + j0].clone();
         let b = mat[i * cols + j1].clone();
-        mat[i * cols + j0] =
-            ExactNum::mul_ref(cs, &a, p, rm).add(&ExactNum::mul_ref(sn, &b, p, rm), p, rm);
-        mat[i * cols + j1] = b.mul(cs, p, rm).sub(&a.mul(sn, p, rm), p, rm);
+        mat[i * cols + j0] = ExactNum::mul_ref_body(cs, &a, p, rm).add_body(
+            &ExactNum::mul_ref_body(sn, &b, p, rm),
+            p,
+            rm,
+        );
+        mat[i * cols + j1] = b
+            .mul_body(cs, p, rm)
+            .sub_body(&a.mul_body(sn, p, rm), p, rm);
     }
 }
 
@@ -1772,10 +2533,10 @@ fn svd_negligible(e: &ExactNum, d0: &ExactNum, d1: &ExactNum, p: usize, rm: Roun
     }
     // |d0| + |d1|
     let scale = match (d0.is_negative(), d1.is_negative()) {
-        (false, false) => ExactNum::add_ref(d0, d1, p, rm),
-        (false, true) => ExactNum::sub_ref(d0, d1, p, rm),
-        (true, false) => ExactNum::sub_ref(d1, d0, p, rm),
-        (true, true) => d0.neg_via_mul().sub(d1, p, rm),
+        (false, false) => ExactNum::add_ref_body(d0, d1, p, rm),
+        (false, true) => ExactNum::sub_ref_body(d0, d1, p, rm),
+        (true, false) => ExactNum::sub_ref_body(d1, d0, p, rm),
+        (true, true) => d0.neg_via_mul().sub_body(d1, p, rm),
     };
     if scale.is_zero() {
         return e.is_zero();
@@ -1794,23 +2555,23 @@ fn svd_wilkinson_shift(
     p: usize,
     rm: RoundingMode,
 ) -> ExactNum {
-    let two = ExactNum::from_u8(2, p);
-    let b = ExactNum::add_ref(d_prev, d_last, p, rm)
-        .mul(&ExactNum::sub_ref(d_prev, d_last, p, rm), p, rm)
-        .add(&e_prev.sqr(p, rm), p, rm)
-        .div(&two, p, rm);
-    let t = ExactNum::mul_ref(d_last, e_last, p, rm);
-    let c = t.sqr(p, rm);
+    let two = ExactNum::from_u8_body(2, p);
+    let b = ExactNum::add_ref_body(d_prev, d_last, p, rm)
+        .mul_body(&ExactNum::sub_ref_body(d_prev, d_last, p, rm), p, rm)
+        .add_body(&e_prev.sqr_body(p, rm), p, rm)
+        .div_body(&two, p, rm);
+    let t = ExactNum::mul_ref_body(d_last, e_last, p, rm);
+    let c = t.sqr_body(p, rm);
     if b.is_zero() && c.is_zero() {
         return svd_zero(p);
     }
-    let disc = b.sqr(p, rm).add(&c, p, rm).sqrt(p, rm);
+    let disc = b.sqr_body(p, rm).add_body(&c, p, rm).sqrt_body(p, rm);
     let signed = if b.is_negative() { disc.neg() } else { disc };
-    let denom = b.add(&signed, p, rm);
+    let denom = b.add_body(&signed, p, rm);
     if denom.is_zero() {
         return svd_zero(p);
     }
-    c.div(&denom, p, rm)
+    c.div_body(&denom, p, rm)
 }
 
 fn svd_qr_sweep(
@@ -1825,10 +2586,10 @@ fn svd_qr_sweep(
     let last = q_blk - 1;
     let e_prev = if last >= p_blk + 2 { e[last - 2].clone() } else { svd_zero(p) };
     let shift = svd_wilkinson_shift(&d[last - 1], &d[last], &e_prev, &e[last - 1], p, rm);
-    let mut f = ExactNum::add_ref(&d[p_blk], &d[last], p, rm)
-        .mul(&ExactNum::sub_ref(&d[p_blk], &d[last], p, rm), p, rm)
-        .add(&shift, p, rm);
-    let mut g = ExactNum::mul_ref(&d[p_blk], &e[p_blk], p, rm);
+    let mut f = ExactNum::add_ref_body(&d[p_blk], &d[last], p, rm)
+        .mul_body(&ExactNum::sub_ref_body(&d[p_blk], &d[last], p, rm), p, rm)
+        .add_body(&shift, p, rm);
+    let mut g = ExactNum::mul_ref_body(&d[p_blk], &e[p_blk], p, rm);
     for j in p_blk..last {
         let (cs, sn, r) = svd_rotg(&f, &g, p, rm);
         if j > p_blk {
@@ -1837,22 +2598,34 @@ fn svd_qr_sweep(
         let dj = d[j].clone();
         let ej = e[j].clone();
         let dj1 = d[j + 1].clone();
-        f = ExactNum::mul_ref(&cs, &dj, p, rm).add(&ExactNum::mul_ref(&sn, &ej, p, rm), p, rm);
-        e[j] = ej.mul(&cs, p, rm).sub(&dj.mul(&sn, p, rm), p, rm);
-        g = ExactNum::mul_ref(&sn, &dj1, p, rm);
-        d[j + 1] = dj1.mul(&cs, p, rm);
+        f = ExactNum::mul_ref_body(&cs, &dj, p, rm).add_body(
+            &ExactNum::mul_ref_body(&sn, &ej, p, rm),
+            p,
+            rm,
+        );
+        e[j] = ej
+            .mul_body(&cs, p, rm)
+            .sub_body(&dj.mul_body(&sn, p, rm), p, rm);
+        g = ExactNum::mul_ref_body(&sn, &dj1, p, rm);
+        d[j + 1] = dj1.mul_body(&cs, p, rm);
         svd_apply_givens_cols(v, [n, n], [j, j + 1], [&cs, &sn], p, rm);
 
         let (cs, sn, r) = svd_rotg(&f, &g, p, rm);
         d[j] = r;
         let ej = e[j].clone();
         let dj1 = d[j + 1].clone();
-        f = ExactNum::mul_ref(&cs, &ej, p, rm).add(&ExactNum::mul_ref(&sn, &dj1, p, rm), p, rm);
-        d[j + 1] = dj1.mul(&cs, p, rm).sub(&ej.mul(&sn, p, rm), p, rm);
+        f = ExactNum::mul_ref_body(&cs, &ej, p, rm).add_body(
+            &ExactNum::mul_ref_body(&sn, &dj1, p, rm),
+            p,
+            rm,
+        );
+        d[j + 1] = dj1
+            .mul_body(&cs, p, rm)
+            .sub_body(&ej.mul_body(&sn, p, rm), p, rm);
         if j + 1 < last {
-            g = ExactNum::mul_ref(&sn, &e[j + 1], p, rm);
+            g = ExactNum::mul_ref_body(&sn, &e[j + 1], p, rm);
             let old = core::mem::replace(&mut e[j + 1], svd_zero(p));
-            e[j + 1] = old.mul(&cs, p, rm);
+            e[j + 1] = old.mul_body(&cs, p, rm);
         }
         svd_apply_givens_cols(u, [m, m], [j, j + 1], [&cs, &sn], p, rm);
     }
@@ -1876,8 +2649,8 @@ fn svd_zero_last_super(
         d[j] = t;
         svd_apply_givens_cols(v, [n, n], [j, k], [&cs, &sn], p, rm);
         if j > p_blk {
-            f = sn.neg().mul(&e[j - 1], p, rm);
-            e[j - 1] = cs.mul(&e[j - 1], p, rm);
+            f = sn.neg().mul_body(&e[j - 1], p, rm);
+            e[j - 1] = cs.mul_body(&e[j - 1], p, rm);
         }
     }
 }
@@ -1898,8 +2671,8 @@ fn svd_zero_first_super(
         d[j] = t;
         svd_apply_givens_cols(u, [m, m], [p_blk, j], [&cs, &sn], p, rm);
         if j + 1 < q_blk {
-            f = sn.neg().mul(&e[j], p, rm);
-            e[j] = cs.mul(&e[j], p, rm);
+            f = sn.neg().mul_body(&e[j], p, rm);
+            e[j] = cs.mul_body(&e[j], p, rm);
         }
     }
 }
@@ -2084,22 +2857,25 @@ fn eigen_wilkinson(
     p: usize,
     rm: RoundingMode,
 ) -> ExactNum {
-    let half = svd_one(p).div(&ExactNum::from_u8(2, p), p, rm);
-    let delta = ExactNum::sub_ref(a, c, p, rm).mul(&half, p, rm);
+    let half = svd_one(p).div_body(&ExactNum::from_u8_body(2, p), p, rm);
+    let delta = ExactNum::sub_ref_body(a, c, p, rm).mul_body(&half, p, rm);
     if delta.is_zero() && b.is_zero() {
         return c.clone();
     }
-    let h = delta.hypot(b, p, rm);
+    let h = delta.hypot_body(b, p, rm);
     let signed = if delta.is_negative() { h.neg() } else { h };
-    let denom = delta.add(&signed, p, rm);
+    let denom = delta.add_body(&signed, p, rm);
     if denom.is_zero() {
         return if b.is_negative() {
-            ExactNum::add_ref(c, b, p, rm)
+            ExactNum::add_ref_body(c, b, p, rm)
         } else {
-            ExactNum::sub_ref(c, b, p, rm)
+            ExactNum::sub_ref_body(c, b, p, rm)
         };
     }
-    b.sqr(p, rm).div(&denom, p, rm).neg().add(c, p, rm)
+    b.sqr_body(p, rm)
+        .div_body(&denom, p, rm)
+        .neg()
+        .add_body(c, p, rm)
 }
 
 fn eigen_qr_sweep(
@@ -2113,7 +2889,7 @@ fn eigen_qr_sweep(
 ) {
     let last = q_blk - 1;
     let mu = eigen_wilkinson(&d[last - 1], &e[last - 1], &d[last], p, rm);
-    let mut f = mu.neg().add(&d[p_blk], p, rm);
+    let mut f = mu.neg().add_body(&d[p_blk], p, rm);
     let mut g = e[p_blk].clone();
     for k in p_blk..last {
         let (cs, sn, r) = svd_rotg(&f, &g, p, rm);
@@ -2123,29 +2899,28 @@ fn eigen_qr_sweep(
         let d0 = d[k].clone();
         let ee = e[k].clone();
         let d1 = d[k + 1].clone();
-        let c2 = cs.sqr(p, rm);
-        let s2 = sn.sqr(p, rm);
-        let cs2 = ExactNum::mul_ref(&cs, &sn, p, rm);
-        let two_cse = ExactNum::from_u8(2, p).mul(&ExactNum::mul_ref(&cs2, &ee, p, rm), p, rm);
-        d[k] = ExactNum::mul_ref(&c2, &d0, p, rm).add(&two_cse, p, rm).add(
-            &ExactNum::mul_ref(&s2, &d1, p, rm),
+        let c2 = cs.sqr_body(p, rm);
+        let s2 = sn.sqr_body(p, rm);
+        let cs2 = ExactNum::mul_ref_body(&cs, &sn, p, rm);
+        let two_cse =
+            ExactNum::from_u8_body(2, p).mul_body(&ExactNum::mul_ref_body(&cs2, &ee, p, rm), p, rm);
+        d[k] = ExactNum::mul_ref_body(&c2, &d0, p, rm)
+            .add_body(&two_cse, p, rm)
+            .add_body(&ExactNum::mul_ref_body(&s2, &d1, p, rm), p, rm);
+        d[k + 1] = ExactNum::mul_ref_body(&s2, &d0, p, rm)
+            .sub_body(&two_cse, p, rm)
+            .add_body(&ExactNum::mul_ref_body(&c2, &d1, p, rm), p, rm);
+        e[k] = cs2.mul_body(&d1.sub_body(&d0, p, rm), p, rm).add_body(
+            &c2.sub_body(&s2, p, rm).mul_body(&ee, p, rm),
             p,
             rm,
         );
-        d[k + 1] = ExactNum::mul_ref(&s2, &d0, p, rm).sub(&two_cse, p, rm).add(
-            &ExactNum::mul_ref(&c2, &d1, p, rm),
-            p,
-            rm,
-        );
-        e[k] = cs2
-            .mul(&d1.sub(&d0, p, rm), p, rm)
-            .add(&c2.sub(&s2, p, rm).mul(&ee, p, rm), p, rm);
         svd_apply_givens_cols(q, [n, n], [k, k + 1], [&cs, &sn], p, rm);
         if k + 1 < last {
             let ek1 = e[k + 1].clone();
             f = e[k].clone();
-            g = sn.mul(&ek1, p, rm);
-            e[k + 1] = cs.mul(&ek1, p, rm);
+            g = sn.mul_body(&ek1, p, rm);
+            e[k + 1] = cs.mul_body(&ek1, p, rm);
         }
     }
 }
@@ -2251,7 +3026,7 @@ fn eigen_decomp_sym(
 }
 
 fn fft_from_len(n: usize, p: usize) -> ExactNum {
-    ExactNum::from_word(n as crate::defs::Word, p)
+    ExactNum::from_word_body(n as crate::defs::Word, p)
 }
 
 fn fft_bitrev(mut i: usize, logn: u32) -> usize {
@@ -2384,11 +3159,11 @@ fn fft_core(
             im.swap(i, j);
         }
     }
-    let two_pi = ExactNum::from_u8(2, p).mul(&cc.pi(p, rm), p, rm);
+    let two_pi = ExactNum::from_u8_body(2, p).mul_body(&cc.pi_body(p, rm), p, rm);
     let mut m = 2usize;
     while m <= n {
-        let ang = ExactNum::div_ref(&two_pi, &fft_from_len(m, p), p, rm);
-        let (sn, cs) = ang.sin_cos(p, rm, cc);
+        let ang = ExactNum::div_ref_body(&two_pi, &fft_from_len(m, p), p, rm);
+        let (sn, cs) = ang.sin_cos_body(p, rm, cc);
         let wm_re = cs;
         let wm_im = if inverse { sn } else { sn.neg() };
         let half = m / 2;
@@ -2401,24 +3176,28 @@ fn fft_core(
                 let u = k + j;
                 let rt = core::mem::replace(&mut re[t], svd_zero(p));
                 let it = core::mem::replace(&mut im[t], svd_zero(p));
-                let tr = ExactNum::mul_ref(&w_re, &rt, p, rm).sub(
-                    &ExactNum::mul_ref(&w_im, &it, p, rm),
+                let tr = ExactNum::mul_ref_body(&w_re, &rt, p, rm).sub_body(
+                    &ExactNum::mul_ref_body(&w_im, &it, p, rm),
                     p,
                     rm,
                 );
-                let ti = it.mul(&w_re, p, rm).add(&rt.mul(&w_im, p, rm), p, rm);
+                let ti = it
+                    .mul_body(&w_re, p, rm)
+                    .add_body(&rt.mul_body(&w_im, p, rm), p, rm);
                 let ur = core::mem::replace(&mut re[u], svd_zero(p));
                 let ui = core::mem::replace(&mut im[u], svd_zero(p));
-                re[t] = ExactNum::sub_ref(&ur, &tr, p, rm);
-                im[t] = ExactNum::sub_ref(&ui, &ti, p, rm);
-                re[u] = ur.add(&tr, p, rm);
-                im[u] = ui.add(&ti, p, rm);
-                let nr = ExactNum::mul_ref(&w_re, &wm_re, p, rm).sub(
-                    &ExactNum::mul_ref(&w_im, &wm_im, p, rm),
+                re[t] = ExactNum::sub_ref_body(&ur, &tr, p, rm);
+                im[t] = ExactNum::sub_ref_body(&ui, &ti, p, rm);
+                re[u] = ur.add_body(&tr, p, rm);
+                im[u] = ui.add_body(&ti, p, rm);
+                let nr = ExactNum::mul_ref_body(&w_re, &wm_re, p, rm).sub_body(
+                    &ExactNum::mul_ref_body(&w_im, &wm_im, p, rm),
                     p,
                     rm,
                 );
-                let ni = w_re.mul(&wm_im, p, rm).add(&w_im.mul(&wm_re, p, rm), p, rm);
+                let ni =
+                    w_re.mul_body(&wm_im, p, rm)
+                        .add_body(&w_im.mul_body(&wm_re, p, rm), p, rm);
                 w_re = nr;
                 w_im = ni;
             }
@@ -2427,10 +3206,10 @@ fn fft_core(
         m *= 2;
     }
     if inverse {
-        let inv_n = svd_one(p).div(&fft_from_len(n, p), p, rm);
+        let inv_n = svd_one(p).div_body(&fft_from_len(n, p), p, rm);
         for i in 0..n {
-            re[i] = core::mem::replace(&mut re[i], svd_zero(p)).mul(&inv_n, p, rm);
-            im[i] = core::mem::replace(&mut im[i], svd_zero(p)).mul(&inv_n, p, rm);
+            re[i] = core::mem::replace(&mut re[i], svd_zero(p)).mul_body(&inv_n, p, rm);
+            im[i] = core::mem::replace(&mut im[i], svd_zero(p)).mul_body(&inv_n, p, rm);
         }
     }
     Some((re, im))
@@ -2439,7 +3218,7 @@ fn fft_core(
 /// Round every value to `p` with `rm`, in place.
 fn round_all(v: &mut [ExactNum], p: usize, rm: RoundingMode) {
     for x in v.iter_mut() {
-        let _ = x.set_precision(p, rm);
+        let _ = x.set_precision_body(p, rm);
     }
 }
 
@@ -2501,6 +3280,42 @@ fn fft_dit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Ieee elementwise specials run at the format's fixed, in-range precision (64 / 128) and
+    /// call the `ExactNum` bodies directly. A fixed in-range precision is never refused, so no red
+    /// state exists for this site: the test pins the value against the scalar route.
+    #[test]
+    fn ieee_array_specials_equal_the_scalar_route() -> Result<(), crate::Error> {
+        let mut cc = Consts::new()?;
+        let x = Ieee64::from_i32(2);
+        let arr = Ieee64Array::from_values(&[x]).sin(&mut cc);
+        let want = Ieee64::from_exact(&x.to_exact(128).sin(128, RoundingMode::ToEven, &mut cc));
+        assert_eq!(arr.get(0).map(|v| v.to_bits()), Some(want.to_bits()));
+        Ok(())
+    }
+
+    /// The macro-generated elementwise functions are doors too: above the ceiling they give the
+    /// documented refused array (1×1 NaN(InvalidArgument), p 0) at once, not one NaN per element.
+    #[test]
+    fn macro_elementwise_functions_refuse_above_the_ceiling() -> Result<(), crate::Error> {
+        let mut cc = Consts::new()?;
+        let x = ExactNumArray::from_values(64, &[ExactNum::from(1), ExactNum::from(2)]);
+        let p = crate::defs::MAX_PRECISION + 1;
+        let rm = RoundingMode::ToEven;
+        for (name, r) in [
+            ("sin", x.sin(p, rm, &mut cc)),
+            ("exp", x.exp(p, rm, &mut cc)),
+            ("rem_pi", x.rem_pi(p, rm, &mut cc)),
+        ] {
+            assert_eq!((r.shape(), r.precision()), ((1, 1), 0), "{name}");
+            assert_eq!(
+                r.get(0).and_then(|v| v.err()),
+                Some(crate::Error::InvalidArgument),
+                "{name}"
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn bin64_array_add_dot() -> Result<(), crate::Error> {

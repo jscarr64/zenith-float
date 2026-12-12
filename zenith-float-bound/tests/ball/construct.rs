@@ -194,8 +194,8 @@ fn prec_is_stored_as_requested() -> Result<(), String> {
         64,
         65,
         4096,
-        0xFFFF_FFFF,
-        1 << 32,
+        0xFF_FFFF,
+        zenith_float_bound::MAX_PRECISION - 1,
         zenith_float_bound::MAX_PRECISION,
     ] {
         let b = ok("exact(1, p)", Ball::exact(num(1), p))?;

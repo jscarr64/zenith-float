@@ -66,9 +66,22 @@ fn precision_alias_reports_precisions() {
     );
 }
 
-// Order 3 (2026-11-10, 64-bit only): MAX_PRECISION is the fixed 2^60 - 1, not derived from usize::MAX.
+// Jeff's ruling 2026-12-07: MAX_PRECISION is the fixed library-wide ceiling 2^24 bits (about 2 MiB a number), not derived from
+// usize::MAX. It is a deliberate guardrail that can be raised, not a limit of the arithmetic.
 #[test]
-fn max_precision_is_fixed_2_pow_60_minus_1() {
-    assert_eq!(MAX_PRECISION, 1_152_921_504_606_846_975);
-    assert_eq!(MAX_PRECISION.checked_add(1), Some(1usize << 60));
+fn max_precision_is_fixed_2_pow_24() {
+    assert_eq!(MAX_PRECISION, 16_777_216);
+    assert_eq!(MAX_PRECISION.checked_add(1), Some(1usize << 24 | 1));
 }
+
+#[path = "ceiling/precision_ceiling.rs"]
+mod precision_ceiling;
+
+#[path = "ceiling/contracts.rs"]
+mod ceiling_contracts;
+
+#[path = "ceiling/valid_p_doors.rs"]
+mod valid_p_doors;
+
+#[path = "ceiling/refused_values.rs"]
+mod refused_values;

@@ -28,11 +28,11 @@ fn rm() -> RoundingMode {
 }
 
 fn c_u32(n: u32, p: usize) -> ExactComplex {
-    ExactComplex::from_real(ExactNum::from_u32(n, p), p)
+    ExactComplex::from_real_body(ExactNum::from_u32_body(n, p), p)
 }
 
 fn c_u64(n: u64, p: usize) -> ExactComplex {
-    ExactComplex::from_real(ExactNum::from_u64(n, p), p)
+    ExactComplex::from_real_body(ExactNum::from_u64_body(n, p), p)
 }
 
 fn is_c_zero(z: &ExactComplex) -> bool {
@@ -42,7 +42,7 @@ fn is_c_zero(z: &ExactComplex) -> bool {
 fn is_c_one(z: &ExactComplex, _p: usize) -> bool {
     // Compare against a compact 1: a dest-width `from_u8(1, dest)` would allocate
     // before the exact specials K(1)=∞ and E(1)=1 can return.
-    z.im().is_zero() && z.re().compare(&ExactNum::from_u8(1, WORD_BIT_SIZE)) == Some(0)
+    z.im().is_zero() && z.re().compare(&ExactNum::from_u8_body(1, WORD_BIT_SIZE)) == Some(0)
 }
 
 fn inf_part(neg: bool) -> ExactNum {
@@ -58,7 +58,7 @@ fn is_real_outside_unit(x: &ExactComplex) -> bool {
     x.im().is_zero()
         && x.re()
             .abs_ref()
-            .compare(&ExactNum::from_u8(1, WORD_BIT_SIZE))
+            .compare(&ExactNum::from_u8_body(1, WORD_BIT_SIZE))
             == Some(1)
 }
 
@@ -74,15 +74,15 @@ fn m_one_cut_sides_conflict(x: &ExactComplex, m: &ExactComplex) -> bool {
 /// `K - E` is the sign of `m` (`dK/dm > 0`, `dE/dm < 0`, equal at `m = 0`) and the imaginary part is zero; else the
 /// difference is evaluated with the working precision doubled until both parts are nonzero (at most 4096 bits).
 fn k_minus_e_signs(m: &ExactComplex, cc: &mut Consts) -> (bool, bool) {
-    if m.im().is_zero() && m.re().compare(&ExactNum::from_u8(1, WORD_BIT_SIZE)) == Some(-1) {
+    if m.im().is_zero() && m.re().compare(&ExactNum::from_u8_body(1, WORD_BIT_SIZE)) == Some(-1) {
         return (!m.re().is_negative() && !m.re().is_zero(), false);
     }
     // One evaluation at 1024 bits: K - E vanishes only at m = 0 (real branch above), and the cancellation in K - E
     // costs about log2(1/|m|) bits, so the signs are reliable for |m| > 2^-900 (Cassie H4 uses them only off m = 0).
     let p = 1024;
-    let k = m.elliptic_k(p, RoundingMode::ToEven, cc);
-    let e = m.elliptic_e_complete(p, RoundingMode::ToEven, cc);
-    let d = ExactComplex::sub_ref(&k, &e, p, RoundingMode::ToEven);
+    let k = m.elliptic_k_body(p, RoundingMode::ToEven, cc);
+    let e = m.elliptic_e_complete_body(p, RoundingMode::ToEven, cc);
+    let d = ExactComplex::sub_ref_body(&k, &e, p, RoundingMode::ToEven);
     (!d.re().is_negative(), d.im().is_negative())
 }
 
@@ -101,7 +101,7 @@ fn m_inf_pi_signs(n: &ExactComplex, m: &ExactComplex, cc: &mut Consts) -> (bool,
     // One evaluation at 1024 bits: real n < 1 (Im h = 0) is handled by the caller, and the signs are those of
     // O(1) quantities away from the curve pi/2 = s Im h(n).
     let p = 1024;
-    let q = n.div(&one_minus(n, p), p, rm());
+    let q = n.div_body(&one_minus(n, p), p, rm());
     // Real n (> 1 here): q = n / (1 - n) is real and dq/dn = 1 / (1 - n)^2 > 0, so Im q takes the side of Im n. The
     // complex divide would add the signed zeros (IEEE (+0) - (+0) = +0) and lose it.
     let q = if is_real_c(n) {
@@ -109,15 +109,15 @@ fn m_inf_pi_signs(n: &ExactComplex, m: &ExactComplex, cc: &mut Consts) -> (bool,
     } else {
         q
     };
-    let t = q.sqrt(p, rm(), cc);
-    let h = t.mul(&t.atan(p, rm(), cc), p, rm());
+    let t = q.sqrt_body(p, rm(), cc);
+    let h = t.mul_body(&t.atan_body(p, rm(), cc), p, rm());
     let im_h = h.im();
     if m.re().is_negative() {
         return (false, im_h.is_negative());
     }
-    let half_pi = cc.pi(p, rm()).ldexp_ref(-1, p, rm());
+    let half_pi = cc.pi_body(p, rm()).ldexp_ref_body(-1, p, rm());
     let neg_im_h = im_h.neg_ref();
-    let d = ExactNum::sub_ref(&half_pi, if s_neg { &neg_im_h } else { im_h }, p, rm());
+    let d = ExactNum::sub_ref_body(&half_pi, if s_neg { &neg_im_h } else { im_h }, p, rm());
     (d.is_negative(), s_neg)
 }
 
@@ -149,7 +149,7 @@ fn x_dir(x: &ExactComplex) -> XDir<'_> {
 }
 
 fn signed_one(neg: bool, p: usize) -> ExactNum {
-    let v = ExactNum::from_u8(1, p);
+    let v = ExactNum::from_u8_body(1, p);
     if neg {
         v.neg_ref()
     } else {
@@ -180,7 +180,7 @@ fn m7_args(
     match x_dir(x) {
         XDir::Re { neg, y } => {
             let sig_pos = neg == y.is_negative();
-            let u = ExactComplex::new(signed_one(neg, p), ExactNum::new(p));
+            let u = ExactComplex::new(signed_one(neg, p), ExactNum::new_body(p));
             let a = ExactComplex::new(signed_one(true, p), zero(sig_pos));
             let b = if real_m {
                 ExactComplex::new(m.re().neg_ref(), zero(sig_pos))
@@ -190,23 +190,25 @@ fn m7_args(
             (u, a, b)
         }
         XDir::Im { neg, r } => {
-            let u = ExactComplex::new(ExactNum::new(p), signed_one(neg, p));
+            let u = ExactComplex::new(ExactNum::new_body(p), signed_one(neg, p));
             let b = if real_m {
                 ExactComplex::new(m.re().neg_ref().neg_ref(), zero(m7_b_im_neg(neg, r, m)))
             } else {
                 c_neg(&c_neg(m, p), p)
             };
-            (u, ExactComplex::one(p), b)
+            (u, ExactComplex::one_body(p), b)
         }
         XDir::Diag { re_neg, im_neg } => {
             // u = (+-1 +- i) / sqrt 2, A = -u^2 = -i e1 e2, B = A m = (e1 e2 Im m, -e1 e2 Re m).
-            let h = ExactNum::from_u8(1, p).ldexp_ref(-1, p, rm()).sqrt(p, rm());
+            let h = ExactNum::from_u8_body(1, p)
+                .ldexp_ref_body(-1, p, rm())
+                .sqrt_body(p, rm());
             let u = ExactComplex::new(
                 if re_neg { h.neg_ref() } else { h.neg_ref().neg_ref() },
                 if im_neg { h.neg_ref() } else { h },
             );
             let s_pos = re_neg == im_neg;
-            let a = ExactComplex::new(ExactNum::new(p), signed_one(s_pos, p));
+            let a = ExactComplex::new(ExactNum::new_body(p), signed_one(s_pos, p));
             let b = if s_pos {
                 ExactComplex::new(m.im().neg_ref().neg_ref(), m.re().neg_ref())
             } else {
@@ -219,18 +221,20 @@ fn m7_args(
 
 /// `Re` of `K(z) - E(z)`.
 fn re_k_minus_e(z: &ExactComplex, p: usize, cc: &mut Consts) -> ExactNum {
-    let k = z.elliptic_k(p, rm(), cc);
-    let e = z.elliptic_e_complete(p, rm(), cc);
-    ExactComplex::sub_ref(&k, &e, p, rm()).into_parts().0
+    let k = z.elliptic_k_body(p, rm(), cc);
+    let e = z.elliptic_e_complete_body(p, rm(), cc);
+    ExactComplex::sub_ref_body(&k, &e, p, rm()).into_parts().0
 }
 
 fn ziv_real<F>(dest: usize, rm: RoundingMode, mut f: F) -> ExactNum
 where
     F: FnMut(usize) -> ExactNum,
 {
-    ziv_complex(dest, rm, |pw| ExactComplex::new(f(pw), ExactNum::new(pw)))
-        .into_parts()
-        .0
+    ziv_complex(dest, rm, |pw| {
+        ExactComplex::new(f(pw), ExactNum::new_body(pw))
+    })
+    .into_parts()
+    .0
 }
 
 /// R4 M7: `F(x | m)` at infinite `x`, finite `m` not in `{0, 1}`.
@@ -249,7 +253,7 @@ fn m7_f(
     if real_m && m.re().is_positive() {
         let k = ziv_real(dest, rm, |pw| {
             let k = one_minus(m, pw)
-                .elliptic_k(pw, self::rm(), cc)
+                .elliptic_k_body(pw, self::rm(), cc)
                 .into_parts()
                 .0;
             if x.im().is_negative() {
@@ -267,8 +271,8 @@ fn m7_f(
     }
     ziv_complex(dest, rm, |pw| {
         let (u, a, b) = m7_args(x, m, pw);
-        let rf = carlson_rf(&a, &b, &ExactComplex::zero(pw), pw, cc);
-        flush_cut_bias(u.mul(&rf, pw, self::rm()), dest)
+        let rf = carlson_rf(&a, &b, &ExactComplex::zero_body(pw), pw, cc);
+        flush_cut_bias(u.mul_body(&rf, pw, self::rm()), dest)
     })
 }
 
@@ -297,10 +301,10 @@ fn m7_e(
         }
         let p = 256;
         let (u, a, b) = m7_args(x, m, p);
-        let c1 = b
-            .sqrt(p, self::rm(), cc)
-            .div(&a.sqrt(p, self::rm(), cc), p, self::rm());
-        let d = c1.mul(&u, p, self::rm());
+        let c1 =
+            b.sqrt_body(p, self::rm(), cc)
+                .div_body(&a.sqrt_body(p, self::rm(), cc), p, self::rm());
+        let d = c1.mul_body(&u, p, self::rm());
         return ExactComplex::new(
             inf_part(d.re().is_negative()),
             inf_part(d.im().is_negative()),
@@ -317,19 +321,22 @@ fn m7_e(
                 let v = ziv_real(dest, rm, |pw| {
                     let k = re_k_minus_e(&one_minus(m, pw), pw, cc);
                     let k = if y.is_negative() { k.neg_ref() } else { k };
-                    let sy = m.re().sqrt(pw, self::rm()).mul(y, pw, self::rm());
-                    ExactNum::add_ref(&k, &sy, pw, self::rm())
+                    let sy = m.re().sqrt_body(pw, self::rm()).mul_body(y, pw, self::rm());
+                    ExactNum::add_ref_body(&k, &sy, pw, self::rm())
                 });
                 ExactComplex::new(inf_part(neg), v)
             } else {
                 let v = ziv_real(dest, rm, |pw| {
-                    let e = m.elliptic_e_complete(pw, self::rm(), cc).into_parts().0;
-                    let sy =
-                        m.re()
-                            .neg_ref()
-                            .sqrt(pw, self::rm())
-                            .mul(&y.abs_ref(), pw, self::rm());
-                    let d = ExactNum::sub_ref(&e, &sy, pw, self::rm());
+                    let e = m
+                        .elliptic_e_complete_body(pw, self::rm(), cc)
+                        .into_parts()
+                        .0;
+                    let sy = m.re().neg_ref().sqrt_body(pw, self::rm()).mul_body(
+                        &y.abs_ref(),
+                        pw,
+                        self::rm(),
+                    );
+                    let d = ExactNum::sub_ref_body(&e, &sy, pw, self::rm());
                     if neg {
                         d.neg_ref()
                     } else {
@@ -345,7 +352,7 @@ fn m7_e(
                     zero(r.is_negative())
                 } else {
                     ziv_real(dest, rm, |pw| {
-                        m.re().sqrt(pw, self::rm()).mul(r, pw, self::rm())
+                        m.re().sqrt_body(pw, self::rm()).mul_body(r, pw, self::rm())
                     })
                 };
                 ExactComplex::new(re, inf_part(neg))
@@ -354,9 +361,13 @@ fn m7_e(
                 let v = ziv_real(dest, rm, |pw| {
                     let kap = re_k_minus_e(&one_minus(m, pw), pw, cc);
                     let kap = if neg { kap.neg_ref() } else { kap };
-                    let sr = m.re().neg_ref().sqrt(pw, self::rm()).mul(r, pw, self::rm());
+                    let sr = m
+                        .re()
+                        .neg_ref()
+                        .sqrt_body(pw, self::rm())
+                        .mul_body(r, pw, self::rm());
                     let sr = if b_neg { sr.neg_ref() } else { sr };
-                    ExactNum::add_ref(&sr, &kap, pw, self::rm())
+                    ExactNum::add_ref_body(&sr, &kap, pw, self::rm())
                 });
                 ExactComplex::new(inf_part(b_neg == neg), v)
             }
@@ -367,9 +378,9 @@ fn m7_e(
 /// `Re c(n)` and `Im c(n)` pieces of complete `Pi(n | m)` as `m -> 1` from the left along the real axis:
 /// `Pi = K(m)/(1 - n) + c(n) + o(1)`, `c(n) = -sqrt(n) artanh(sqrt(n)) / (1 - n)` (DLMF 19.6.1 / 19.7.8; Cassie H5).
 fn pi_m1_c(n: &ExactComplex, p: usize, cc: &mut Consts) -> ExactComplex {
-    let s = n.sqrt(p, rm(), cc);
-    let a = s.atanh(p, rm(), cc);
-    let q = s.mul(&a, p, rm()).div(&one_minus(n, p), p, rm());
+    let s = n.sqrt_body(p, rm(), cc);
+    let a = s.atanh_body(p, rm(), cc);
+    let q = s.mul_body(&a, p, rm()).div_body(&one_minus(n, p), p, rm());
     c_neg(&q, p)
 }
 
@@ -389,7 +400,7 @@ fn pi_complete_m1(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> ExactComplex {
-    let one = ExactNum::from_u8(1, WORD_BIT_SIZE);
+    let one = ExactNum::from_u8_body(1, WORD_BIT_SIZE);
     let m_neg = m.im().is_negative();
     let n_im_neg = n.im().is_negative();
     if n.re().is_inf() && n.im().is_zero() {
@@ -421,20 +432,17 @@ fn pi_complete_m1(
         Some(1) if n.im().is_zero() => crate::complex::compact_inf(false, m_neg),
         Some(-1) if n.im().is_zero() => {
             let (_, im) = ziv_complex(dest, rm, |pw| {
-                let s = n.sqrt(pw, self::rm(), cc);
-                let half_pi = ExactComplex::from_real(cc.pi(pw, self::rm()), pw).div(
-                    &c_u32(2, pw),
-                    pw,
-                    self::rm(),
-                );
+                let s = n.sqrt_body(pw, self::rm(), cc);
+                let half_pi = ExactComplex::from_real_body(cc.pi_body(pw, self::rm()), pw)
+                    .div_body(&c_u32(2, pw), pw, self::rm());
                 let nm1 = c_neg(&one_minus(n, pw), pw);
                 let v = half_pi
-                    .mul(&s, pw, self::rm())
-                    .div(&nm1, pw, self::rm())
+                    .mul_body(&s, pw, self::rm())
+                    .div_body(&nm1, pw, self::rm())
                     .into_parts()
                     .0;
                 let signed = if n_im_neg { v.neg_ref() } else { v };
-                ExactComplex::new(ExactNum::new(pw), signed)
+                ExactComplex::new(ExactNum::new_body(pw), signed)
             })
             .into_parts();
             ExactComplex::new(crate::INF_NEG, im)
@@ -449,7 +457,7 @@ fn pi_complete_m1(
 }
 
 fn c_abs(z: &ExactComplex, p: usize) -> ExactNum {
-    z.abs(p, rm())
+    z.abs_body(p, rm())
 }
 
 #[path = "carlson_taylor.rs"]
@@ -470,9 +478,9 @@ fn max_dev3(
     z: &ExactComplex,
     p: usize,
 ) -> ExactNum {
-    let dx = c_abs(&ExactComplex::sub_ref(an, x, p, rm()), p);
-    let dy = c_abs(&ExactComplex::sub_ref(an, y, p, rm()), p);
-    let dz = c_abs(&ExactComplex::sub_ref(an, z, p, rm()), p);
+    let dx = c_abs(&ExactComplex::sub_ref_body(an, x, p, rm()), p);
+    let dy = c_abs(&ExactComplex::sub_ref_body(an, y, p, rm()), p);
+    let dz = c_abs(&ExactComplex::sub_ref_body(an, z, p, rm()), p);
     max_abs(max_abs(dx, dy, p), dz, p)
 }
 
@@ -485,11 +493,11 @@ fn any_nan(args: &[&ExactComplex]) -> bool {
 fn rc_log1p_none(z: &ExactComplex, p: usize, cc: &mut Consts) -> ExactComplex {
     let x = z.re();
     let y = z.im();
-    let two_x = ExactNum::from_u8(2, p).add(x, p, rm());
-    let t = ExactNum::mul_ref(x, &two_x, p, rm()).add(&y.sqr(p, rm()), p, rm());
-    let re = t.log1p(p, rm(), cc).ldexp(-1, p, rm());
-    let one_x = ExactNum::from_u8(1, p).add(x, p, rm());
-    let im = y.atan2(&one_x, p, rm(), cc);
+    let two_x = ExactNum::from_u8_body(2, p).add_body(x, p, rm());
+    let t = ExactNum::mul_ref_body(x, &two_x, p, rm()).add_body(&y.sqr_body(p, rm()), p, rm());
+    let re = t.log1p_body(p, rm(), cc).ldexp_body(-1, p, rm());
+    let one_x = ExactNum::from_u8_body(1, p).add_body(x, p, rm());
+    let im = y.atan2_body(&one_x, p, rm(), cc);
     ExactComplex::new(re, im)
 }
 
@@ -497,12 +505,15 @@ fn rc_log1p_none(z: &ExactComplex, p: usize, cc: &mut Consts) -> ExactComplex {
 /// `atan(z)=(i/2) log1p(2z/(i−z))`. Forming `ln((i+z)/(i−z))` first loses
 /// ~p/6 bits when `z` is small (the late R_J increments, where `1+e_m≈1`).
 fn rc_atan_none(z: &ExactComplex, p: usize, cc: &mut Consts) -> ExactComplex {
-    let i = ExactComplex::new(ExactNum::new(p), ExactNum::from_u8(1, p));
-    let twoz = z.mul(&c_u32(2, p), p, rm());
-    let w = twoz.div(&i.sub(z, p, rm()), p, rm());
+    let i = ExactComplex::new(ExactNum::new_body(p), ExactNum::from_u8_body(1, p));
+    let twoz = z.mul_body(&c_u32(2, p), p, rm());
+    let w = twoz.div_body(&i.sub_body(z, p, rm()), p, rm());
     let ln = rc_log1p_none(&w, p, cc);
-    let half_i = ExactComplex::new(ExactNum::new(p), ExactNum::from_u8(1, p).ldexp(-1, p, rm()));
-    half_i.mul(&ln, p, rm())
+    let half_i = ExactComplex::new(
+        ExactNum::new_body(p),
+        ExactNum::from_u8_body(1, p).ldexp_body(-1, p, rm()),
+    );
+    half_i.mul_body(&ln, p, rm())
 }
 
 /// \(R_C(x,y)=R_F(x,y,y)\).
@@ -518,15 +529,15 @@ fn carlson_rc(x0: &ExactComplex, y0: &ExactComplex, p: usize, cc: &mut Consts) -
     let y = leave_cut(y0, p);
     // Shortcut 1/√x only when |x − y| < 2^-(p+8)|x| (first-order error (y − x)/(3x)); the
     // spread-based `close_enough` test (2^-(p/3+16)) was too loose for R_J's RC terms.
-    let dxy = ExactComplex::sub_ref(&x, &y, p, rm());
-    let rel = c_abs(&x, p).ldexp(-((p as Exponent) + 8), p, rm());
+    let dxy = ExactComplex::sub_ref_body(&x, &y, p, rm());
+    let rel = c_abs(&x, p).ldexp_body(-((p as Exponent) + 8), p, rm());
     if !is_c_zero(&x) && matches!(c_abs(&dxy, p).compare(&rel), Some(o) if o < 0) {
-        return c_u32(1, p).div(&x.sqrt(p, rm(), cc), p, rm());
+        return c_u32(1, p).div_body(&x.sqrt_body(p, rm(), cc), p, rm());
     }
     if is_c_zero(&x) {
         let mut hp = pi_c(p, cc);
-        hp = hp.div(&c_u32(2, p), p, rm());
-        return hp.div(&y.sqrt(p, rm(), cc), p, rm());
+        hp = hp.div_body(&c_u32(2, p), p, rm());
+        return hp.div_body(&y.sqrt_body(p, rm(), cc), p, rm());
     }
     // Proven source: the real `carlson_rc` in ops/special.rs (DLMF 19.2.18–19).
     //   y>x: atan(√((y−x)/x)) / √(y−x)
@@ -541,25 +552,29 @@ fn carlson_rc(x0: &ExactComplex, y0: &ExactComplex, p: usize, cc: &mut Consts) -
     if both_real_pos {
         match y.re().compare(x.re()) {
             Some(1) => {
-                let d = ExactNum::sub_ref(y.re(), x.re(), p, rm());
-                let arg = ExactNum::div_ref(&d, x.re(), p, rm()).sqrt(p, rm());
-                let val = arg.atan(p, rm(), cc).div(&d.sqrt(p, rm()), p, rm());
-                ExactComplex::from_real(val, p)
+                let d = ExactNum::sub_ref_body(y.re(), x.re(), p, rm());
+                let arg = ExactNum::div_ref_body(&d, x.re(), p, rm()).sqrt_body(p, rm());
+                let val = arg
+                    .atan_body(p, rm(), cc)
+                    .div_body(&d.sqrt_body(p, rm()), p, rm());
+                ExactComplex::from_real_body(val, p)
             }
             Some(-1) => {
-                let d = ExactNum::sub_ref(x.re(), y.re(), p, rm());
-                let arg = ExactNum::div_ref(&d, x.re(), p, rm()).sqrt(p, rm());
-                let val = arg.atanh(p, rm(), cc).div(&d.sqrt(p, rm()), p, rm());
-                ExactComplex::from_real(val, p)
+                let d = ExactNum::sub_ref_body(x.re(), y.re(), p, rm());
+                let arg = ExactNum::div_ref_body(&d, x.re(), p, rm()).sqrt_body(p, rm());
+                let val = arg
+                    .atanh_body(p, rm(), cc)
+                    .div_body(&d.sqrt_body(p, rm()), p, rm());
+                ExactComplex::from_real_body(val, p)
             }
-            _ => c_u32(1, p).div(&x.sqrt(p, rm(), cc), p, rm()),
+            _ => c_u32(1, p).div_body(&x.sqrt_body(p, rm(), cc), p, rm()),
         }
     } else {
-        let d = ExactComplex::sub_ref(&y, &x, p, rm());
-        let arg = ExactComplex::sub_ref(&y, &x, p, rm())
-            .div(&x, p, rm())
-            .sqrt(p, rm(), cc);
-        rc_atan_none(&arg, p, cc).div(&d.sqrt(p, rm(), cc), p, rm())
+        let d = ExactComplex::sub_ref_body(&y, &x, p, rm());
+        let arg = ExactComplex::sub_ref_body(&y, &x, p, rm())
+            .div_body(&x, p, rm())
+            .sqrt_body(p, rm(), cc);
+        rc_atan_none(&arg, p, cc).div_body(&d.sqrt_body(p, rm(), cc), p, rm())
     }
 }
 
@@ -586,7 +601,7 @@ fn carlson_scaled(z: &ExactComplex, t: Exponent, p: usize) -> ExactComplex {
         .into_iter()
         .flatten()
         .fold(p, usize::max);
-    z.ldexp(t.saturating_mul(-2), w, rm())
+    z.ldexp_body(t.saturating_mul(-2), w, rm())
 }
 
 /// Symmetric \(R_F(x,y,z)\). At most one argument may be \(0\).
@@ -613,7 +628,7 @@ fn carlson_rf(
             carlson_scaled(y0, t, p),
             carlson_scaled(z0, t, p),
         );
-        return carlson_rf(&xs, &ys, &zs, p, cc).ldexp(t.saturating_neg(), p, rm());
+        return carlson_rf(&xs, &ys, &zs, p, cc).ldexp_body(t.saturating_neg(), p, rm());
     }
     let four = c_u32(4, p);
     let three = c_u32(3, p);
@@ -626,9 +641,9 @@ fn carlson_rf(
     let mut prev_d: Option<ExactNum> = None;
     let mut k = 0usize;
     loop {
-        let an = ExactComplex::add_ref(&x, &y, p, rm())
-            .add(&z, p, rm())
-            .div(&three, p, rm());
+        let an = ExactComplex::add_ref_body(&x, &y, p, rm())
+            .add_body(&z, p, rm())
+            .div_body(&three, p, rm());
         let dmax = max_dev3(&an, &x, &y, &z, p);
         // Quick stop: (dmax/|A|)^order < 2^{-p}. This is zf's rule, not
         // FLINT's: rf.c:241-252 uses max(|x-y|,|x-z|) / (lower bound of |x|)
@@ -642,29 +657,31 @@ fn carlson_rf(
                 .is_some_and(|pd| matches!(dmax.compare(pd), Some(c) if c > 0));
         let forced = no_improve || k >= p;
         if carlson_taylor::rel_pow_below_prec(&dmax, &scale, order, p, p) || forced {
-            let xx = ExactComplex::sub_ref(&an, &x, p, rm()).div(&an, p, rm());
-            let yy = ExactComplex::sub_ref(&an, &y, p, rm()).div(&an, p, rm());
-            let zz = ExactComplex::sub_ref(&an, &z, p, rm()).div(&an, p, rm());
+            let xx = ExactComplex::sub_ref_body(&an, &x, p, rm()).div_body(&an, p, rm());
+            let yy = ExactComplex::sub_ref_body(&an, &y, p, rm()).div_body(&an, p, rm());
+            let zz = ExactComplex::sub_ref_body(&an, &z, p, rm()).div_body(&an, p, rm());
             // FLINT rf.c:285-295 truncation bound; below 2^-p, or keep duplicating.
             let eps = max_abs(max_abs(c_abs(&xx, p), c_abs(&yy, p), p), c_abs(&zz, p), p);
             if forced || carlson_taylor::trunc_bound_below_prec(&eps, order, p) {
-                let e2 = xx.mul(&yy, p, rm()).sub(&zz.mul(&zz, p, rm()), p, rm());
-                let e3 = xx.mul(&yy, p, rm()).mul(&zz, p, rm());
+                let e2 = xx
+                    .mul_body(&yy, p, rm())
+                    .sub_body(&zz.mul_body(&zz, p, rm()), p, rm());
+                let e3 = xx.mul_body(&yy, p, rm()).mul_body(&zz, p, rm());
                 let series = carlson_taylor::rf_taylor_sum(&e2, &e3, order, p);
-                return series.div(&an.sqrt(p, rm(), cc), p, rm());
+                return series.div_body(&an.sqrt_body(p, rm(), cc), p, rm());
             }
         }
         prev_d = Some(dmax);
-        let sx = x.sqrt(p, rm(), cc);
-        let sy = y.sqrt(p, rm(), cc);
-        let sz = z.sqrt(p, rm(), cc);
+        let sx = x.sqrt_body(p, rm(), cc);
+        let sy = y.sqrt_body(p, rm(), cc);
+        let sz = z.sqrt_body(p, rm(), cc);
         let lam = sx
-            .mul(&sy, p, rm())
-            .add(&sy.mul(&sz, p, rm()), p, rm())
-            .add(&sz.mul(&sx, p, rm()), p, rm());
-        x = x.add(&lam, p, rm()).div(&four, p, rm());
-        y = y.add(&lam, p, rm()).div(&four, p, rm());
-        z = z.add(&lam, p, rm()).div(&four, p, rm());
+            .mul_body(&sy, p, rm())
+            .add_body(&sy.mul_body(&sz, p, rm()), p, rm())
+            .add_body(&sz.mul_body(&sx, p, rm()), p, rm());
+        x = x.add_body(&lam, p, rm()).div_body(&four, p, rm());
+        y = y.add_body(&lam, p, rm()).div_body(&four, p, rm());
+        z = z.add_body(&lam, p, rm()).div_body(&four, p, rm());
         k += 1;
     }
 }
@@ -691,7 +708,7 @@ fn carlson_rd(
             carlson_scaled(y0, t, p),
             carlson_scaled(z0, t, p),
         );
-        return carlson_rd(&xs, &ys, &zs, p, cc).ldexp(t.saturating_mul(-3), p, rm());
+        return carlson_rd(&xs, &ys, &zs, p, cc).ldexp_body(t.saturating_mul(-3), p, rm());
     }
     let four = c_u32(4, p);
     let three = c_u32(3, p);
@@ -700,16 +717,16 @@ fn carlson_rd(
     let mut x = leave_cut(x0, p);
     let mut y = leave_cut(y0, p);
     let mut z = leave_cut(z0, p);
-    let mut sum = ExactComplex::zero(p);
+    let mut sum = ExactComplex::zero_body(p);
     let mut fac = c_u32(1, p);
     let real = is_real_c(&x) && is_real_c(&y) && is_real_c(&z);
     let order = carlson_taylor::rd_order(p, real);
     let mut prev_d: Option<ExactNum> = None;
     let mut k = 0usize;
     loop {
-        let an = ExactComplex::add_ref(&x, &y, p, rm())
-            .add(&three.mul(&z, p, rm()), p, rm())
-            .div(&five, p, rm());
+        let an = ExactComplex::add_ref_body(&x, &y, p, rm())
+            .add_body(&three.mul_body(&z, p, rm()), p, rm())
+            .div_body(&five, p, rm());
         let dmax = max_dev3(&an, &x, &y, &z, p);
         // Quick stop: (dmax/|A|)^order < 2^{-p}. This is zf's rule, not
         // FLINT's: rf.c:241-252 uses max(|x-y|,|x-z|) / (lower bound of |x|)
@@ -726,24 +743,26 @@ fn carlson_rd(
             && (forced || rd_trunc_ok(&an, &x, &y, &z, order, p))
         {
             let series = rd_series_arb(&an, &x, &y, &z, order, p, cc);
-            return three
-                .mul(&sum, p, rm())
-                .add(&fac.mul(&series, p, rm()), p, rm());
+            return three.mul_body(&sum, p, rm()).add_body(
+                &fac.mul_body(&series, p, rm()),
+                p,
+                rm(),
+            );
         }
         prev_d = Some(dmax);
-        let sx = x.sqrt(p, rm(), cc);
-        let sy = y.sqrt(p, rm(), cc);
-        let sz = z.sqrt(p, rm(), cc);
+        let sx = x.sqrt_body(p, rm(), cc);
+        let sy = y.sqrt_body(p, rm(), cc);
+        let sz = z.sqrt_body(p, rm(), cc);
         let lam = sx
-            .mul(&sy, p, rm())
-            .add(&sy.mul(&sz, p, rm()), p, rm())
-            .add(&sz.mul(&sx, p, rm()), p, rm());
-        let zl = z.add(&lam, p, rm());
-        sum = sum.add(&fac.div(&sz.mul(&zl, p, rm()), p, rm()), p, rm());
-        fac = fac.div(&four, p, rm());
-        x = x.add(&lam, p, rm()).div(&four, p, rm());
-        y = y.add(&lam, p, rm()).div(&four, p, rm());
-        z = zl.div(&four, p, rm());
+            .mul_body(&sy, p, rm())
+            .add_body(&sy.mul_body(&sz, p, rm()), p, rm())
+            .add_body(&sz.mul_body(&sx, p, rm()), p, rm());
+        let zl = z.add_body(&lam, p, rm());
+        sum = sum.add_body(&fac.div_body(&sz.mul_body(&zl, p, rm()), p, rm()), p, rm());
+        fac = fac.div_body(&four, p, rm());
+        x = x.add_body(&lam, p, rm()).div_body(&four, p, rm());
+        y = y.add_body(&lam, p, rm()).div_body(&four, p, rm());
+        z = zl.div_body(&four, p, rm());
         k += 1;
     }
 }
@@ -758,7 +777,12 @@ fn rd_trunc_ok(
     order: usize,
     p: usize,
 ) -> bool {
-    let dev = |v: &ExactComplex| c_abs(&ExactComplex::sub_ref(an, v, p, rm()).div(an, p, rm()), p);
+    let dev = |v: &ExactComplex| {
+        c_abs(
+            &ExactComplex::sub_ref_body(an, v, p, rm()).div_body(an, p, rm()),
+            p,
+        )
+    };
     let eps = max_abs(max_abs(dev(x), dev(y), p), dev(z), p);
     carlson_taylor::trunc_bound_below_prec(&eps, order, p)
 }
@@ -775,34 +799,44 @@ fn rd_series_arb(
 ) -> ExactComplex {
     let two = c_u32(2, p);
     let four = c_u32(4, p);
-    let xx = ExactComplex::sub_ref(an, x, p, rm()).div(an, p, rm());
-    let yy = ExactComplex::sub_ref(an, y, p, rm()).div(an, p, rm());
-    let zz = ExactComplex::sub_ref(an, z, p, rm()).div(an, p, rm());
+    let xx = ExactComplex::sub_ref_body(an, x, p, rm()).div_body(an, p, rm());
+    let yy = ExactComplex::sub_ref_body(an, y, p, rm()).div_body(an, p, rm());
+    let zz = ExactComplex::sub_ref_body(an, z, p, rm()).div_body(an, p, rm());
     // P = Z here.
     let pp = &zz;
     let e2 = xx
-        .mul(&yy, p, rm())
-        .add(&xx.mul(&zz, p, rm()), p, rm())
-        .add(&yy.mul(&zz, p, rm()), p, rm())
-        .sub(&c_u32(3, p).mul(&pp.mul(pp, p, rm()), p, rm()), p, rm());
-    let xyz = xx.mul(&yy, p, rm()).mul(&zz, p, rm());
-    let e3 = ExactComplex::add_ref(&xyz, &two.mul(&e2, p, rm()).mul(pp, p, rm()), p, rm()).add(
-        &four.mul(&pp.mul(pp, p, rm()).mul(pp, p, rm()), p, rm()),
+        .mul_body(&yy, p, rm())
+        .add_body(&xx.mul_body(&zz, p, rm()), p, rm())
+        .add_body(&yy.mul_body(&zz, p, rm()), p, rm())
+        .sub_body(
+            &c_u32(3, p).mul_body(&pp.mul_body(pp, p, rm()), p, rm()),
+            p,
+            rm(),
+        );
+    let xyz = xx.mul_body(&yy, p, rm()).mul_body(&zz, p, rm());
+    let e3 = ExactComplex::add_ref_body(
+        &xyz,
+        &two.mul_body(&e2, p, rm()).mul_body(pp, p, rm()),
+        p,
+        rm(),
+    )
+    .add_body(
+        &four.mul_body(&pp.mul_body(pp, p, rm()).mul_body(pp, p, rm()), p, rm()),
         p,
         rm(),
     );
     let e4 = two
-        .mul(&xyz, p, rm())
-        .add(&e2.mul(pp, p, rm()), p, rm())
-        .add(
-            &c_u32(3, p).mul(&pp.mul(pp, p, rm()).mul(pp, p, rm()), p, rm()),
+        .mul_body(&xyz, p, rm())
+        .add_body(&e2.mul_body(pp, p, rm()), p, rm())
+        .add_body(
+            &c_u32(3, p).mul_body(&pp.mul_body(pp, p, rm()).mul_body(pp, p, rm()), p, rm()),
             p,
             rm(),
         )
-        .mul(pp, p, rm());
-    let e5 = xyz.mul(&pp.mul(pp, p, rm()), p, rm());
+        .mul_body(pp, p, rm());
+    let e5 = xyz.mul_body(&pp.mul_body(pp, p, rm()), p, rm());
     let series = carlson_taylor::rj_taylor_sum(&e2, &e3, &e4, &e5, order, p);
-    series.div(&an.mul(&an.sqrt(p, rm(), cc), p, rm()), p, rm())
+    series.div_body(&an.mul_body(&an.sqrt_body(p, rm(), cc), p, rm()), p, rm())
 }
 
 fn is_real_c(z: &ExactComplex) -> bool {
@@ -813,7 +847,7 @@ fn is_real_c(z: &ExactComplex) -> bool {
 /// `(+0) - (+0) = +0`, so a plain subtract would lose the C99 side of a
 /// real argument on a cut.
 fn one_minus(w: &ExactComplex, p: usize) -> ExactComplex {
-    let d = ExactComplex::one(p).sub(w, p, rm());
+    let d = ExactComplex::one_body(p).sub_body(w, p, rm());
     if !is_real_c(w) {
         return d;
     }
@@ -830,7 +864,8 @@ fn one_minus(w: &ExactComplex, p: usize) -> ExactComplex {
 /// destination precision, not the Ziv work width.
 fn leave_cut(z: &ExactComplex, dest: usize) -> ExactComplex {
     if is_real_c(z) && z.re().is_negative() {
-        let mut eps = ExactNum::from_u8(1, dest).ldexp(-((dest as Exponent) + 16), dest, rm());
+        let mut eps =
+            ExactNum::from_u8_body(1, dest).ldexp_body(-((dest as Exponent) + 16), dest, rm());
         if z.im().is_negative() {
             eps.set_sign(Sign::Neg);
         }
@@ -846,7 +881,8 @@ fn leave_cut(z: &ExactComplex, dest: usize) -> ExactComplex {
 /// (IEEE `(−0)+(+0)=+0`), putting \(1-mx^2\) on the wrong side of the cut.
 fn bump_real(z: &ExactComplex, dest: usize) -> ExactComplex {
     if is_real_c(z) {
-        let mut eps = ExactNum::from_u8(1, dest).ldexp(-((dest as Exponent) + 16), dest, rm());
+        let mut eps =
+            ExactNum::from_u8_body(1, dest).ldexp_body(-((dest as Exponent) + 16), dest, rm());
         if z.im().is_negative() {
             eps.set_sign(Sign::Neg);
         }
@@ -871,10 +907,10 @@ fn rj_cut_work(dest: usize, pw: usize) -> usize {
 /// a leftover \(2^{-(\mathrm{dest}+16)}\) part is representable at dest
 /// precision but is not part of the limit (Π(1+i, 2) is real).
 fn flush_cut_bias(z: ExactComplex, dest: usize) -> ExactComplex {
-    let thresh = ExactNum::from_u8(1, dest).ldexp(-((dest as Exponent) + 8), dest, rm());
+    let thresh = ExactNum::from_u8_body(1, dest).ldexp_body(-((dest as Exponent) + 8), dest, rm());
     let flush = |c: ExactNum| {
         if matches!(c.abs_ref().compare(&thresh), Some(o) if o < 0) {
-            ExactNum::new(dest)
+            ExactNum::new_body(dest)
         } else {
             c
         }
@@ -901,7 +937,7 @@ fn min_ref<'a>(a: &'a ExactNum, b: &'a ExactNum) -> &'a ExactNum {
 }
 
 fn c_neg(z: &ExactComplex, p: usize) -> ExactComplex {
-    ExactComplex::zero(p).sub(z, p, rm())
+    ExactComplex::zero_body(p).sub_body(z, p, rm())
 }
 
 /// Distance from `w` to the ray \((-\infty,0]\).
@@ -922,10 +958,10 @@ fn rj_sing_dist(
     pv: &ExactComplex,
     p: usize,
 ) -> ExactNum {
-    let tx = ExactComplex::add_ref(t, x, p, rm());
-    let ty = ExactComplex::add_ref(t, y, p, rm());
-    let tz = ExactComplex::add_ref(t, z, p, rm());
-    let tp = ExactComplex::add_ref(t, pv, p, rm());
+    let tx = ExactComplex::add_ref_body(t, x, p, rm());
+    let ty = ExactComplex::add_ref_body(t, y, p, rm());
+    let tz = ExactComplex::add_ref_body(t, z, p, rm());
+    let tp = ExactComplex::add_ref_body(t, pv, p, rm());
     min_num(
         min_num(dist_to_neg_ray(&tx, p), dist_to_neg_ray(&ty, p)),
         min_num(dist_to_neg_ray(&tz, p), c_abs(&tp, p)),
@@ -953,7 +989,7 @@ fn seg_hits_neg_ray(start: &ExactComplex, step: &ExactComplex, p: usize) -> bool
         // parallel to the cut at a tiny Im (leave-cut ε). Those must
         // detour; a crawl of step 2^{-(dest+16)} along the cut hangs.
         let a = start.re();
-        let b = ExactNum::add_ref(start.re(), step.re(), p, rm());
+        let b = ExactNum::add_ref_body(start.re(), step.re(), p, rm());
         let (lo, hi) = if matches!(a.compare(&b), Some(c) if c <= 0) { (a, &b) } else { (&b, a) };
         // A mere touch of 0 at one endpoint (integrable 1/√t) is not a hit
         // provided the rest of the segment has Re > 0.
@@ -963,12 +999,14 @@ fn seg_hits_neg_ray(start: &ExactComplex, step: &ExactComplex, p: usize) -> bool
         !lo.is_positive()
     } else {
         // Im(start) + s Im(step) = 0 ⇒ s = −Im(start)/Im(step).
-        let s_num = ExactNum::new(p).sub(start.im(), p, rm());
+        let s_num = ExactNum::new_body(p).sub_body(start.im(), p, rm());
         if s_num.is_zero() || !ratio_in_unit(&s_num, step.im()) {
             return false;
         }
-        let s_re = s_num.mul(step.re(), p, rm()).div(step.im(), p, rm());
-        let re = ExactNum::add_ref(start.re(), &s_re, p, rm());
+        let s_re = s_num
+            .mul_body(step.re(), p, rm())
+            .div_body(step.im(), p, rm());
+        let re = ExactNum::add_ref_body(start.re(), &s_re, p, rm());
         !re.is_positive()
     }
 }
@@ -984,9 +1022,9 @@ fn path_hits_sings(
 ) -> bool {
     // (t + w) walks [w+from, w+from+step] and must miss (−∞,0] for w in {x,y,z};
     // t must miss the pole −p, i.e. (from + s step + p) ≠ 0 for s in (0,1].
-    let wx = ExactComplex::add_ref(from, x, p, rm());
-    let wy = ExactComplex::add_ref(from, y, p, rm());
-    let wz = ExactComplex::add_ref(from, z, p, rm());
+    let wx = ExactComplex::add_ref_body(from, x, p, rm());
+    let wy = ExactComplex::add_ref_body(from, y, p, rm());
+    let wz = ExactComplex::add_ref_body(from, z, p, rm());
     if seg_hits_neg_ray(&wx, step, p)
         || seg_hits_neg_ray(&wy, step, p)
         || seg_hits_neg_ray(&wz, step, p)
@@ -994,12 +1032,12 @@ fn path_hits_sings(
         return true;
     }
     // Pole: from + s step + p = 0 ⇒ s step = −(from+p). s = −(from+p)/step in (0,1].
-    let fp = ExactComplex::add_ref(from, pv, p, rm());
+    let fp = ExactComplex::add_ref_body(from, pv, p, rm());
     if is_c_zero(step) {
         return is_c_zero(&fp);
     }
-    let s = c_neg(&fp, p).div(step, p, rm());
-    is_real_c(&s) && s.re().is_positive() && ratio_in_unit(s.re(), &ExactNum::from_u8(1, p))
+    let s = c_neg(&fp, p).div_body(step, p, rm());
+    is_real_c(&s) && s.re().is_positive() && ratio_in_unit(s.re(), &ExactNum::from_u8_body(1, p))
         || is_c_zero(&s)
 }
 
@@ -1011,15 +1049,15 @@ fn shift_n(
     p: usize,
 ) -> (ExactComplex, Option<ExactComplex>) {
     // N_re = 1 + max(0, −Re of each argument), so Re(arg+N) ≥ 1.
-    let zero = ExactNum::new(p);
-    let one = ExactNum::from_u8(1, p);
+    let zero = ExactNum::new_body(p);
+    let one = ExactNum::from_u8_body(1, p);
     let rx = min_ref(min_ref(x.re(), y.re()), min_ref(z.re(), pv.re()));
-    let n_re = if rx.is_negative() { one.sub(rx, p, rm()) } else { one };
-    let n_real = ExactComplex::from_real(n_re, p);
-    let half_im = ExactComplex::new(zero, ExactNum::from_u8(1, p).ldexp(-1, p, rm()));
-    let n_up = ExactComplex::add_ref(&n_real, &half_im, p, rm());
-    let n_dn = ExactComplex::sub_ref(&n_real, &half_im, p, rm());
-    let origin = ExactComplex::zero(p);
+    let n_re = if rx.is_negative() { one.sub_body(rx, p, rm()) } else { one };
+    let n_real = ExactComplex::from_real_body(n_re, p);
+    let half_im = ExactComplex::new(zero, ExactNum::from_u8_body(1, p).ldexp_body(-1, p, rm()));
+    let n_up = ExactComplex::add_ref_body(&n_real, &half_im, p, rm());
+    let n_dn = ExactComplex::sub_ref_body(&n_real, &half_im, p, rm());
+    let origin = ExactComplex::zero_body(p);
     if !path_hits_sings(&origin, &n_real, x, y, z, pv, p) {
         (n_real, None)
     } else if !path_hits_sings(&origin, &n_up, x, y, z, pv, p) {
@@ -1046,22 +1084,22 @@ fn inv_sqrt_series(
     kmax: usize,
 ) -> Vec<ExactComplex> {
     let mut s = Vec::with_capacity(kmax);
-    s.push(c_u32(1, p).div(&shift.sqrt(p, rm(), cc), p, rm()));
+    s.push(c_u32(1, p).div_body(&shift.sqrt_body(p, rm(), cc), p, rm()));
     for k in 0..kmax.saturating_sub(1) {
         // a_{k+1} = a_k * (−(2k+1)/2) / ((k+1) shift)
         let odd = c_u64((k as u64).saturating_mul(2).saturating_add(1), p);
-        let num = c_neg(&odd.div(&c_u32(2, p), p, rm()), p);
-        let den = c_u64((k as u64).saturating_add(1), p).mul(shift, p, rm());
-        s.push(s[k].mul(&num, p, rm()).div(&den, p, rm()));
+        let num = c_neg(&odd.div_body(&c_u32(2, p), p, rm()), p);
+        let den = c_u64((k as u64).saturating_add(1), p).mul_body(shift, p, rm());
+        s.push(s[k].mul_body(&num, p, rm()).div_body(&den, p, rm()));
     }
     s
 }
 
 fn inv_series(shift: &ExactComplex, p: usize, kmax: usize) -> Vec<ExactComplex> {
     let mut s = Vec::with_capacity(kmax);
-    s.push(c_u32(1, p).div(shift, p, rm()));
+    s.push(c_u32(1, p).div_body(shift, p, rm()));
     for k in 0..kmax.saturating_sub(1) {
-        s.push(c_neg(&s[k], p).div(shift, p, rm()));
+        s.push(c_neg(&s[k], p).div_body(shift, p, rm()));
     }
     s
 }
@@ -1070,9 +1108,9 @@ fn conv_series(a: &[ExactComplex], b: &[ExactComplex], p: usize) -> Vec<ExactCom
     let n = a.len().min(b.len());
     let mut c = Vec::with_capacity(n);
     for k in 0..n {
-        let mut acc = ExactComplex::zero(p);
+        let mut acc = ExactComplex::zero_body(p);
         for i in 0..=k {
-            acc = acc.add(&a[i].mul(&b[k - i], p, rm()), p, rm());
+            acc = acc.add_body(&a[i].mul_body(&b[k - i], p, rm()), p, rm());
         }
         c.push(acc);
     }
@@ -1084,18 +1122,18 @@ fn conv_series(a: &[ExactComplex], b: &[ExactComplex], p: usize) -> Vec<ExactCom
 /// is not strictly below 1.
 fn rj_panel_kmax(wabs: &ExactNum, rho: &ExactNum, p: usize) -> usize {
     let cap = (p + 32).max(16);
-    let den = ExactNum::from_u8(9, p)
-        .div(&ExactNum::from_u8(10, p), p, rm())
-        .mul(rho, p, rm());
+    let den = ExactNum::from_u8_body(9, p)
+        .div_body(&ExactNum::from_u8_body(10, p), p, rm())
+        .mul_body(rho, p, rm());
     if den.is_zero() {
         return cap;
     }
-    let r = ExactNum::div_ref(wabs, &den, p, rm());
-    let one = ExactNum::from_u8(1, p);
+    let r = ExactNum::div_ref_body(wabs, &den, p, rm());
+    let one = ExactNum::from_u8_body(1, p);
     if r.is_zero() || r.is_negative() || matches!(r.compare(&one), Some(c) if c >= 0) {
         return cap;
     }
-    let thresh = ExactNum::from_u8(1, p).ldexp(-((p as Exponent) + 8), p, rm());
+    let thresh = ExactNum::from_u8_body(1, p).ldexp_body(-((p as Exponent) + 8), p, rm());
     // r^k; `None` while k = 1 (r read in place).
     let mut uk_slot: Option<ExactNum> = None;
     let mut k = 1usize;
@@ -1106,7 +1144,7 @@ fn rj_panel_kmax(wabs: &ExactNum, rho: &ExactNum, p: usize) -> usize {
                 if k >= cap {
                     return cap;
                 }
-                uk_slot = Some(ExactNum::mul_ref(uk, &r, p, rm()));
+                uk_slot = Some(ExactNum::mul_ref_body(uk, &r, p, rm()));
                 k += 1;
             }
             Some(_) => break,
@@ -1125,33 +1163,32 @@ fn rj_panel(
     cc: &mut Consts,
 ) -> ExactComplex {
     // Midpoint c = a + h/2. Expand f(c+s), integrate s from −h/2 to h/2.
-    let half = h.div(&c_u32(2, p), p, rm());
-    let c = ExactComplex::add_ref(a, &half, p, rm());
+    let half = h.div_body(&c_u32(2, p), p, rm());
+    let c = ExactComplex::add_ref_body(a, &half, p, rm());
     let rho = rj_sing_dist(&c, x, y, z, pv, p);
     let wabs = c_abs(&half, p);
     // r = |h/2| / (9/10 ρ); the caller should have |h/2| ≤ ρ/2 so r ≤ 5/9.
     // Take only enough terms that r^k < 2^{-(p+8)} (proven remainder).
     let kmax = rj_panel_kmax(&wabs, &rho, p);
-    let sx = inv_sqrt_series(&ExactComplex::add_ref(&c, x, p, rm()), p, cc, kmax);
-    let sy = inv_sqrt_series(&ExactComplex::add_ref(&c, y, p, rm()), p, cc, kmax);
-    let sz = inv_sqrt_series(&ExactComplex::add_ref(&c, z, p, rm()), p, cc, kmax);
-    let ip = inv_series(&ExactComplex::add_ref(&c, pv, p, rm()), p, kmax);
+    let sx = inv_sqrt_series(&ExactComplex::add_ref_body(&c, x, p, rm()), p, cc, kmax);
+    let sy = inv_sqrt_series(&ExactComplex::add_ref_body(&c, y, p, rm()), p, cc, kmax);
+    let sz = inv_sqrt_series(&ExactComplex::add_ref_body(&c, z, p, rm()), p, cc, kmax);
+    let ip = inv_series(&ExactComplex::add_ref_body(&c, pv, p, rm()), p, kmax);
     let f = conv_series(&conv_series(&conv_series(&sx, &sy, p), &sz, p), &ip, p);
     // ∫_{-w}^{w} s^k ds = 0 (k odd), 2 w^{k+1}/(k+1) (k even).
-    let mut acc = ExactComplex::zero(p);
+    let mut acc = ExactComplex::zero_body(p);
     // w^{k+1}; `None` at k = 0 (half read in place).
     let mut wpow_slot: Option<ExactComplex> = None;
     for (k, fk) in f.iter().enumerate() {
         let wpow = wpow_slot.as_ref().unwrap_or(&half);
         if k % 2 == 0 {
-            let term = fk.mul(&c_u32(2, p), p, rm()).mul(wpow, p, rm()).div(
-                &c_u64((k as u64).saturating_add(1), p),
-                p,
-                rm(),
-            );
-            acc = acc.add(&term, p, rm());
+            let term = fk
+                .mul_body(&c_u32(2, p), p, rm())
+                .mul_body(wpow, p, rm())
+                .div_body(&c_u64((k as u64).saturating_add(1), p), p, rm());
+            acc = acc.add_body(&term, p, rm());
         }
-        wpow_slot = Some(wpow.mul(&half, p, rm()));
+        wpow_slot = Some(wpow.mul_body(&half, p, rm()));
     }
     acc
 }
@@ -1163,16 +1200,20 @@ fn series_coeff<'a>(w: &'a [ExactComplex], k: usize, zero: &'a ExactComplex) -> 
 
 /// Coefficients of 1/w(s) up to s^{kmax-1}.
 fn inv_of_series(w: &[ExactComplex], p: usize, kmax: usize) -> Vec<ExactComplex> {
-    let zero = ExactComplex::zero(p);
+    let zero = ExactComplex::zero_body(p);
     let w0 = series_coeff(w, 0, &zero);
     let mut r = Vec::with_capacity(kmax);
-    r.push(c_u32(1, p).div(w0, p, rm()));
+    r.push(c_u32(1, p).div_body(w0, p, rm()));
     for n in 1..kmax {
-        let mut s = ExactComplex::zero(p);
+        let mut s = ExactComplex::zero_body(p);
         for (i, ri) in r.iter().enumerate() {
-            s = s.add(&ri.mul(series_coeff(w, n - i, &zero), p, rm()), p, rm());
+            s = s.add_body(
+                &ri.mul_body(series_coeff(w, n - i, &zero), p, rm()),
+                p,
+                rm(),
+            );
         }
-        r.push(c_neg(&s, p).div(w0, p, rm()));
+        r.push(c_neg(&s, p).div_body(w0, p, rm()));
     }
     r
 }
@@ -1184,30 +1225,34 @@ fn inv_sqrt_of_series(
     cc: &mut Consts,
     kmax: usize,
 ) -> Vec<ExactComplex> {
-    let zero = ExactComplex::zero(p);
+    let zero = ExactComplex::zero_body(p);
     let w0 = series_coeff(w, 0, &zero);
     let mut r = Vec::with_capacity(kmax);
-    r.push(c_u32(1, p).div(&w0.sqrt(p, rm(), cc), p, rm()));
+    r.push(c_u32(1, p).div_body(&w0.sqrt_body(p, rm(), cc), p, rm()));
     // Cache r*r so each new coefficient is O(n), not O(n²).
     let mut rr = Vec::with_capacity(kmax);
-    rr.push(r[0].mul(&r[0], p, rm()));
+    rr.push(r[0].mul_body(&r[0], p, rm()));
     for n in 1..kmax {
-        let mut known = ExactComplex::zero(p);
+        let mut known = ExactComplex::zero_body(p);
         for (i, rri) in rr.iter().enumerate() {
-            known = known.add(&rri.mul(series_coeff(w, n - i, &zero), p, rm()), p, rm());
+            known = known.add_body(
+                &rri.mul_body(series_coeff(w, n - i, &zero), p, rm()),
+                p,
+                rm(),
+            );
         }
         // rr_n = 2 r0 r_n + Q, Q = sum_{j=1}^{n-1} r_j r_{n-j}.
         // (rr w)_n = (2 r0 r_n + Q) w0 + known = 0.
-        let mut q = ExactComplex::zero(p);
+        let mut q = ExactComplex::zero_body(p);
         for j in 1..n {
-            q = q.add(&r[j].mul(&r[n - j], p, rm()), p, rm());
+            q = q.add_body(&r[j].mul_body(&r[n - j], p, rm()), p, rm());
         }
-        let rhs = known.add(&q.mul(w0, p, rm()), p, rm());
-        let coef = c_u32(2, p).mul(&r[0], p, rm()).mul(w0, p, rm());
-        r.push(c_neg(&rhs, p).div(&coef, p, rm()));
-        let mut rrn = ExactComplex::zero(p);
+        let rhs = known.add_body(&q.mul_body(w0, p, rm()), p, rm());
+        let coef = c_u32(2, p).mul_body(&r[0], p, rm()).mul_body(w0, p, rm());
+        r.push(c_neg(&rhs, p).div_body(&coef, p, rm()));
+        let mut rrn = ExactComplex::zero_body(p);
         for j in 0..=n {
-            rrn = rrn.add(&r[j].mul(&r[n - j], p, rm()), p, rm());
+            rrn = rrn.add_body(&r[j].mul_body(&r[n - j], p, rm()), p, rm());
         }
         rr.push(rrn);
     }
@@ -1221,9 +1266,9 @@ fn quad_shift_series(
     c: &ExactComplex,
     p: usize,
 ) -> [ExactComplex; 3] {
-    let c2 = c.mul(c, p, rm());
-    let w0 = ExactComplex::add_ref(val, &lam.mul(&c2, p, rm()), p, rm());
-    let w1 = c_u32(2, p).mul(lam, p, rm()).mul(c, p, rm());
+    let c2 = c.mul_body(c, p, rm());
+    let w0 = ExactComplex::add_ref_body(val, &lam.mul_body(&c2, p, rm()), p, rm());
+    let w1 = c_u32(2, p).mul_body(lam, p, rm()).mul_body(c, p, rm());
     [w0, w1, lam.clone()]
 }
 
@@ -1240,22 +1285,26 @@ fn rj_u2_rho(
     p: usize,
     cc: &mut Consts,
 ) -> ExactNum {
-    let t = lam.mul(&u.mul(u, p, rm()), p, rm());
+    let t = lam.mul_body(&u.mul_body(u, p, rm()), p, rm());
     let rho_t = min_num(
         min_num(
-            dist_to_neg_ray(&ExactComplex::add_ref(&t, y, p, rm()), p),
-            dist_to_neg_ray(&ExactComplex::add_ref(&t, z, p, rm()), p),
+            dist_to_neg_ray(&ExactComplex::add_ref_body(&t, y, p, rm()), p),
+            dist_to_neg_ray(&ExactComplex::add_ref_body(&t, z, p, rm()), p),
         ),
-        c_abs(&ExactComplex::add_ref(&t, pv, p, rm()), p),
+        c_abs(&ExactComplex::add_ref_body(&t, pv, p, rm()), p),
     );
     let uabs = c_abs(u, p);
     let labs = c_abs(lam, p);
     if labs.is_zero() || rho_t.is_zero() || rho_t.is_negative() {
-        return ExactNum::new(p);
+        return ExactNum::new_body(p);
     }
-    let disc = ExactNum::mul_ref(&uabs, &uabs, p, rm()).add(&rho_t.div(&labs, p, rm()), p, rm());
-    let sqrt_disc = ExactComplex::from_real(disc, p).sqrt(p, rm(), cc);
-    ExactNum::sub_ref(sqrt_disc.re(), &uabs, p, rm())
+    let disc = ExactNum::mul_ref_body(&uabs, &uabs, p, rm()).add_body(
+        &rho_t.div_body(&labs, p, rm()),
+        p,
+        rm(),
+    );
+    let sqrt_disc = ExactComplex::from_real_body(disc, p).sqrt_body(p, rm(), cc);
+    ExactNum::sub_ref_body(sqrt_disc.re(), &uabs, p, rm())
 }
 
 fn rj_u2_panel(
@@ -1267,8 +1316,8 @@ fn rj_u2_panel(
     p: usize,
     cc: &mut Consts,
 ) -> ExactComplex {
-    let half = h.div(&c_u32(2, p), p, rm());
-    let c = ExactComplex::add_ref(u0, &half, p, rm());
+    let half = h.div_body(&c_u32(2, p), p, rm());
+    let c = ExactComplex::add_ref_body(u0, &half, p, rm());
     let rho = rj_u2_rho(&c, lam, y, z, pv, p, cc);
     let wabs = c_abs(&half, p);
     let kmax = rj_panel_kmax(&wabs, &rho, p);
@@ -1279,20 +1328,20 @@ fn rj_u2_panel(
     let sz = inv_sqrt_of_series(&wz, p, cc, kmax);
     let ip = inv_of_series(&wp, p, kmax);
     let f = conv_series(&conv_series(&sy, &sz, p), &ip, p);
-    let mut acc = ExactComplex::zero(p);
+    let mut acc = ExactComplex::zero_body(p);
     // w^{k+1}; `None` at k = 0 (half read in place).
     let mut wpow_slot: Option<ExactComplex> = None;
     for (k, fk) in f.iter().enumerate() {
         let wpow = wpow_slot.as_ref().unwrap_or(&half);
         if k % 2 == 0 {
             let term = two_sl
-                .mul(fk, p, rm())
-                .mul(&c_u32(2, p), p, rm())
-                .mul(wpow, p, rm())
-                .div(&c_u64((k as u64).saturating_add(1), p), p, rm());
-            acc = acc.add(&term, p, rm());
+                .mul_body(fk, p, rm())
+                .mul_body(&c_u32(2, p), p, rm())
+                .mul_body(wpow, p, rm())
+                .div_body(&c_u64((k as u64).saturating_add(1), p), p, rm());
+            acc = acc.add_body(&term, p, rm());
         }
-        wpow_slot = Some(wpow.mul(&half, p, rm()));
+        wpow_slot = Some(wpow.mul_body(&half, p, rm()));
     }
     acc
 }
@@ -1322,21 +1371,21 @@ fn rj_u2_segment(
     };
     let to_abs = c_abs(to, p);
     if is_c_zero(to) || to_abs.is_zero() {
-        return ExactComplex::zero(p);
+        return ExactComplex::zero_body(p);
     }
-    let lam = to.div(&ExactComplex::from_real(to_abs.clone(), p), p, rm());
-    let sqrt_lam = lam.sqrt(p, rm(), cc);
+    let lam = to.div_body(&ExactComplex::from_real_body(to_abs.clone(), p), p, rm());
+    let sqrt_lam = lam.sqrt_body(p, rm(), cc);
     if sqrt_lam.is_nan() {
         return nan_pair(Error::InvalidArgument);
     }
-    let two_sl = c_u32(2, p).mul(&sqrt_lam, p, rm());
-    let u_end = ExactComplex::from_real(to_abs, p).sqrt(p, rm(), cc);
-    let mut u = ExactComplex::zero(p);
-    let mut acc = ExactComplex::zero(p);
-    let tiny = ExactNum::from_u8(1, p).ldexp(-((p as Exponent) + 16), p, rm());
+    let two_sl = c_u32(2, p).mul_body(&sqrt_lam, p, rm());
+    let u_end = ExactComplex::from_real_body(to_abs, p).sqrt_body(p, rm(), cc);
+    let mut u = ExactComplex::zero_body(p);
+    let mut acc = ExactComplex::zero_body(p);
+    let tiny = ExactNum::from_u8_body(1, p).ldexp_body(-((p as Exponent) + 16), p, rm());
     let mut prev_abs: Option<ExactNum> = None;
     loop {
-        let rem = ExactComplex::sub_ref(&u_end, &u, p, rm());
+        let rem = ExactComplex::sub_ref_body(&u_end, &u, p, rm());
         let rem_abs = c_abs(&rem, p);
         if matches!(rem_abs.compare(&tiny), Some(c) if c < 0) {
             return acc;
@@ -1348,24 +1397,21 @@ fn rj_u2_segment(
         }
         prev_abs = Some(rem_abs.clone());
         let rho = rj_u2_rho(&u, &lam, aa, bb, cc_p, p, cc);
-        let half_rho = rho.ldexp_ref(-1, p, rm());
+        let half_rho = rho.ldexp_ref_body(-1, p, rm());
         let h = if rho.is_zero() || rho.is_negative() || rem_abs.is_zero() {
             return nan_pair(Error::InvalidArgument);
         } else if matches!(rem_abs.compare(&half_rho), Some(c) if c <= 0) {
             rem
         } else {
-            rem.mul(&ExactComplex::from_real(half_rho, p), p, rm()).div(
-                &ExactComplex::from_real(rem_abs, p),
-                p,
-                rm(),
-            )
+            rem.mul_body(&ExactComplex::from_real_body(half_rho, p), p, rm())
+                .div_body(&ExactComplex::from_real_body(rem_abs, p), p, rm())
         };
-        acc = acc.add(
+        acc = acc.add_body(
             &rj_u2_panel(&u, &h, [&lam, &two_sl], [aa, bb], cc_p, p, cc),
             p,
             rm(),
         );
-        u = u.add(&h, p, rm());
+        u = u.add_body(&h, p, rm());
     }
 }
 
@@ -1379,7 +1425,7 @@ fn rj_line_integral(
 ) -> ExactComplex {
     // The panel start; `None` while it is still `from`.
     let mut a_slot: Option<ExactComplex> = None;
-    let mut acc = ExactComplex::zero(p);
+    let mut acc = ExactComplex::zero_body(p);
     // Integrable 1/√t at t=0: do the whole 0→to segment in the u²
     // coordinate so panels are O(1) instead of crawling out of 2^{-Θ(p)}.
     if is_c_zero(from) {
@@ -1388,11 +1434,11 @@ fn rj_line_integral(
             return rj_u2_segment(to, x, y, z, pv, p, cc);
         }
     }
-    let tiny = ExactNum::from_u8(1, p).ldexp(-((p as Exponent) + 16), p, rm());
+    let tiny = ExactNum::from_u8_body(1, p).ldexp_body(-((p as Exponent) + 16), p, rm());
     let mut prev_abs: Option<ExactNum> = None;
     loop {
         let a = a_slot.as_ref().unwrap_or(from);
-        let rem = ExactComplex::sub_ref(to, a, p, rm());
+        let rem = ExactComplex::sub_ref_body(to, a, p, rm());
         let rem_abs = c_abs(&rem, p);
         if matches!(rem_abs.compare(&tiny), Some(c) if c < 0) {
             return acc;
@@ -1409,20 +1455,17 @@ fn rj_line_integral(
         // singularity (t ≈ −y when y ≈ −1). |h| ≤ ρ(a)/2 keeps the
         // expansion disk inside the region of analyticity.
         let rho = rj_sing_dist(a, x, y, z, pv, p);
-        let half_rho = rho.ldexp_ref(-1, p, rm());
+        let half_rho = rho.ldexp_ref_body(-1, p, rm());
         let h = if rho.is_zero() || rho.is_negative() || rem_abs.is_zero() {
             return nan_pair(Error::InvalidArgument);
         } else if matches!(rem_abs.compare(&half_rho), Some(c) if c <= 0) {
             rem
         } else {
-            rem.mul(&ExactComplex::from_real(half_rho, p), p, rm()).div(
-                &ExactComplex::from_real(rem_abs, p),
-                p,
-                rm(),
-            )
+            rem.mul_body(&ExactComplex::from_real_body(half_rho, p), p, rm())
+                .div_body(&ExactComplex::from_real_body(rem_abs, p), p, rm())
         };
-        acc = acc.add(&rj_panel(a, &h, [x, y, z], pv, p, cc), p, rm());
-        a_slot = Some(ExactComplex::add_ref(a, &h, p, rm()));
+        acc = acc.add_body(&rj_panel(a, &h, [x, y, z], pv, p, cc), p, rm());
+        a_slot = Some(ExactComplex::add_ref_body(a, &h, p, rm()));
     }
 }
 
@@ -1442,15 +1485,15 @@ fn carlson_rj_dupe(
     let five = c_u32(5, p);
     let four = c_u32(4, p);
     let six = c_u32(6, p);
-    let a0 = ExactComplex::add_ref(&x, &y, p, rm())
-        .add(&z, p, rm())
-        .add(&two.mul(&pv, p, rm()), p, rm())
-        .div(&five, p, rm());
-    let delta = ExactComplex::sub_ref(&pv, &x, p, rm())
-        .mul(&ExactComplex::sub_ref(&pv, &y, p, rm()), p, rm())
-        .mul(&ExactComplex::sub_ref(&pv, &z, p, rm()), p, rm());
+    let a0 = ExactComplex::add_ref_body(&x, &y, p, rm())
+        .add_body(&z, p, rm())
+        .add_body(&two.mul_body(&pv, p, rm()), p, rm())
+        .div_body(&five, p, rm());
+    let delta = ExactComplex::sub_ref_body(&pv, &x, p, rm())
+        .mul_body(&ExactComplex::sub_ref_body(&pv, &y, p, rm()), p, rm())
+        .mul_body(&ExactComplex::sub_ref_body(&pv, &z, p, rm()), p, rm());
     let mut am = a0.clone();
-    let mut sum = ExactComplex::zero(p);
+    let mut sum = ExactComplex::zero_body(p);
     let mut fac = c_u32(1, p);
     let mut pow4_cubed = c_u32(1, p); // 4^{-3m}
     let real = is_real_c(&x) && is_real_c(&y) && is_real_c(&z) && is_real_c(&pv);
@@ -1460,7 +1503,7 @@ fn carlson_rj_dupe(
     loop {
         let dmax = max_abs(
             max_dev3(&am, &x, &y, &z, p),
-            c_abs(&ExactComplex::sub_ref(&am, &pv, p, rm()), p),
+            c_abs(&ExactComplex::sub_ref_body(&am, &pv, p, rm()), p),
             p,
         );
         // Quick stop: (dmax/|A|)^order < 2^{-p}. This is zf's rule, not
@@ -1477,15 +1520,15 @@ fn carlson_rj_dupe(
         let stop_hint = carlson_taylor::rel_pow_below_prec(&dmax, &scale, order, p, p) || forced;
         let stop = stop_hint
             .then(|| {
-                let t = fac.div(&am, p, rm());
-                let xx = ExactComplex::sub_ref(&a0, x0, p, rm()).mul(&t, p, rm());
-                let yy = ExactComplex::sub_ref(&a0, y0, p, rm()).mul(&t, p, rm());
-                let zz = ExactComplex::sub_ref(&a0, z0, p, rm()).mul(&t, p, rm());
+                let t = fac.div_body(&am, p, rm());
+                let xx = ExactComplex::sub_ref_body(&a0, x0, p, rm()).mul_body(&t, p, rm());
+                let yy = ExactComplex::sub_ref_body(&a0, y0, p, rm()).mul_body(&t, p, rm());
+                let zz = ExactComplex::sub_ref_body(&a0, z0, p, rm()).mul_body(&t, p, rm());
                 let pp = c_neg(
-                    &ExactComplex::add_ref(&xx, &yy, p, rm()).add(&zz, p, rm()),
+                    &ExactComplex::add_ref_body(&xx, &yy, p, rm()).add_body(&zz, p, rm()),
                     p,
                 )
-                .div(&two, p, rm());
+                .div_body(&two, p, rm());
                 (xx, yy, zz, pp)
             })
             .filter(|(xx, yy, zz, pp)| {
@@ -1499,63 +1542,75 @@ fn carlson_rj_dupe(
             });
         if let Some((xx, yy, zz, pp)) = stop {
             let e2 = xx
-                .mul(&yy, p, rm())
-                .add(&xx.mul(&zz, p, rm()), p, rm())
-                .add(&yy.mul(&zz, p, rm()), p, rm())
-                .sub(&c_u32(3, p).mul(&pp.mul(&pp, p, rm()), p, rm()), p, rm());
-            let xyz = xx.mul(&yy, p, rm()).mul(&zz, p, rm());
-            let e3 = ExactComplex::add_ref(&xyz, &two.mul(&e2, p, rm()).mul(&pp, p, rm()), p, rm())
-                .add(
-                    &four.mul(&pp.mul(&pp, p, rm()).mul(&pp, p, rm()), p, rm()),
+                .mul_body(&yy, p, rm())
+                .add_body(&xx.mul_body(&zz, p, rm()), p, rm())
+                .add_body(&yy.mul_body(&zz, p, rm()), p, rm())
+                .sub_body(
+                    &c_u32(3, p).mul_body(&pp.mul_body(&pp, p, rm()), p, rm()),
                     p,
                     rm(),
                 );
-            let e4 = two
-                .mul(&xyz, p, rm())
-                .add(&e2.mul(&pp, p, rm()), p, rm())
-                .add(
-                    &c_u32(3, p).mul(&pp.mul(&pp, p, rm()).mul(&pp, p, rm()), p, rm()),
-                    p,
-                    rm(),
-                )
-                .mul(&pp, p, rm());
-            let e5 = xyz.mul(&pp.mul(&pp, p, rm()), p, rm());
-            let series = carlson_taylor::rj_taylor_sum(&e2, &e3, &e4, &e5, order, p);
-            // 4^{-n} A_n^{-3/2} series + 6 sum
-            let ams = am.mul(&am.sqrt(p, rm(), cc), p, rm());
-            return fac.mul(&series, p, rm()).div(&ams, p, rm()).add(
-                &six.mul(&sum, p, rm()),
+            let xyz = xx.mul_body(&yy, p, rm()).mul_body(&zz, p, rm());
+            let e3 = ExactComplex::add_ref_body(
+                &xyz,
+                &two.mul_body(&e2, p, rm()).mul_body(&pp, p, rm()),
+                p,
+                rm(),
+            )
+            .add_body(
+                &four.mul_body(&pp.mul_body(&pp, p, rm()).mul_body(&pp, p, rm()), p, rm()),
                 p,
                 rm(),
             );
+            let e4 = two
+                .mul_body(&xyz, p, rm())
+                .add_body(&e2.mul_body(&pp, p, rm()), p, rm())
+                .add_body(
+                    &c_u32(3, p).mul_body(
+                        &pp.mul_body(&pp, p, rm()).mul_body(&pp, p, rm()),
+                        p,
+                        rm(),
+                    ),
+                    p,
+                    rm(),
+                )
+                .mul_body(&pp, p, rm());
+            let e5 = xyz.mul_body(&pp.mul_body(&pp, p, rm()), p, rm());
+            let series = carlson_taylor::rj_taylor_sum(&e2, &e3, &e4, &e5, order, p);
+            // 4^{-n} A_n^{-3/2} series + 6 sum
+            let ams = am.mul_body(&am.sqrt_body(p, rm(), cc), p, rm());
+            return fac
+                .mul_body(&series, p, rm())
+                .div_body(&ams, p, rm())
+                .add_body(&six.mul_body(&sum, p, rm()), p, rm());
         }
         prev_d = Some(dmax);
-        let sx = x.sqrt(p, rm(), cc);
-        let sy = y.sqrt(p, rm(), cc);
-        let sz = z.sqrt(p, rm(), cc);
-        let sp = pv.sqrt(p, rm(), cc);
+        let sx = x.sqrt_body(p, rm(), cc);
+        let sy = y.sqrt_body(p, rm(), cc);
+        let sz = z.sqrt_body(p, rm(), cc);
+        let sp = pv.sqrt_body(p, rm(), cc);
         let lam = sx
-            .mul(&sy, p, rm())
-            .add(&sx.mul(&sz, p, rm()), p, rm())
-            .add(&sy.mul(&sz, p, rm()), p, rm());
-        let dm = ExactComplex::add_ref(&sp, &sx, p, rm())
-            .mul(&ExactComplex::add_ref(&sp, &sy, p, rm()), p, rm())
-            .mul(&ExactComplex::add_ref(&sp, &sz, p, rm()), p, rm());
+            .mul_body(&sy, p, rm())
+            .add_body(&sx.mul_body(&sz, p, rm()), p, rm())
+            .add_body(&sy.mul_body(&sz, p, rm()), p, rm());
+        let dm = ExactComplex::add_ref_body(&sp, &sx, p, rm())
+            .mul_body(&ExactComplex::add_ref_body(&sp, &sy, p, rm()), p, rm())
+            .mul_body(&ExactComplex::add_ref_body(&sp, &sz, p, rm()), p, rm());
         if is_c_zero(&dm) {
             return nan_pair(Error::InvalidArgument);
         }
         let em = delta
-            .mul(&pow4_cubed, p, rm())
-            .div(&dm.mul(&dm, p, rm()), p, rm());
-        let rc = carlson_rc(&c_u32(1, p), &c_u32(1, p).add(&em, p, rm()), p, cc);
-        sum = sum.add(&fac.div(&dm, p, rm()).mul(&rc, p, rm()), p, rm());
-        fac = fac.div(&four, p, rm());
-        pow4_cubed = pow4_cubed.div(&c_u32(64, p), p, rm()); // 4^{-3(m+1)} / 4^{-3m} = 4^{-3} = 1/64
-        let xp = x.add(&lam, p, rm()).div(&four, p, rm());
-        let yp = y.add(&lam, p, rm()).div(&four, p, rm());
-        let zp = z.add(&lam, p, rm()).div(&four, p, rm());
-        let pp = pv.add(&lam, p, rm()).div(&four, p, rm());
-        am = am.add(&lam, p, rm()).div(&four, p, rm());
+            .mul_body(&pow4_cubed, p, rm())
+            .div_body(&dm.mul_body(&dm, p, rm()), p, rm());
+        let rc = carlson_rc(&c_u32(1, p), &c_u32(1, p).add_body(&em, p, rm()), p, cc);
+        sum = sum.add_body(&fac.div_body(&dm, p, rm()).mul_body(&rc, p, rm()), p, rm());
+        fac = fac.div_body(&four, p, rm());
+        pow4_cubed = pow4_cubed.div_body(&c_u32(64, p), p, rm()); // 4^{-3(m+1)} / 4^{-3m} = 4^{-3} = 1/64
+        let xp = x.add_body(&lam, p, rm()).div_body(&four, p, rm());
+        let yp = y.add_body(&lam, p, rm()).div_body(&four, p, rm());
+        let zp = z.add_body(&lam, p, rm()).div_body(&four, p, rm());
+        let pp = pv.add_body(&lam, p, rm()).div_body(&four, p, rm());
+        am = am.add_body(&lam, p, rm()).div_body(&four, p, rm());
         x = xp;
         y = yp;
         z = zp;
@@ -1589,7 +1644,7 @@ fn carlson_rj(
         // R_J(4^t x, 4^t y, 4^t z, 4^t p) = 2^-3t R_J(x, y, z, p)
         let (xs, ys) = (carlson_scaled(x0, t, p), carlson_scaled(y0, t, p));
         let (zs, ps) = (carlson_scaled(z0, t, p), carlson_scaled(p0, t, p));
-        return carlson_rj(&xs, &ys, &zs, &ps, p, cc).ldexp(t.saturating_mul(-3), p, rm());
+        return carlson_rj(&xs, &ys, &zs, &ps, p, cc).ldexp_body(t.saturating_mul(-3), p, rm());
     }
     let x = leave_cut(x0, p);
     let y = leave_cut(y0, p);
@@ -1612,21 +1667,23 @@ fn carlson_rj(
         return dupe;
     }
     let (n_end, mid) = shift_n(&x, &y, &z, &pv, p);
-    let three_halves = c_u32(3, p).div(&c_u32(2, p), p, rm());
-    let origin = ExactComplex::zero(p);
+    let three_halves = c_u32(3, p).div_body(&c_u32(2, p), p, rm());
+    let origin = ExactComplex::zero_body(p);
     let integ = if let Some(m) = mid {
         let i1 = rj_line_integral(&origin, &m, [&x, &y, &z], &pv, p, cc);
         let i2 = rj_line_integral(&m, &n_end, [&x, &y, &z], &pv, p, cc);
-        i1.add(&i2, p, rm())
+        i1.add_body(&i2, p, rm())
     } else {
         rj_line_integral(&origin, &n_end, [&x, &y, &z], &pv, p, cc)
     };
-    let xs = x.add(&n_end, p, rm());
-    let ys = y.add(&n_end, p, rm());
-    let zs = z.add(&n_end, p, rm());
-    let ps = pv.add(&n_end, p, rm());
+    let xs = x.add_body(&n_end, p, rm());
+    let ys = y.add_body(&n_end, p, rm());
+    let zs = z.add_body(&n_end, p, rm());
+    let ps = pv.add_body(&n_end, p, rm());
     let rest = carlson_rj_dupe(&xs, &ys, &zs, &ps, p, cc);
-    three_halves.mul(&integ, p, rm()).add(&rest, p, rm())
+    three_halves
+        .mul_body(&integ, p, rm())
+        .add_body(&rest, p, rm())
 }
 
 /// Move a real negative argument off the cut by a bump that is visible at
@@ -1636,7 +1693,7 @@ fn carlson_rj(
 fn leave_cut_visible(z: &ExactComplex, p: usize, force_lower: bool) -> ExactComplex {
     if is_real_c(z) && z.re().is_negative() {
         let shift = if p > 32 { (p as Exponent) - 16 } else { (p as Exponent) / 2 + 2 };
-        let mut eps = ExactNum::from_u8(1, p).ldexp(-shift, p, rm());
+        let mut eps = ExactNum::from_u8_body(1, p).ldexp_body(-shift, p, rm());
         // Lower side of the m-cut is Im(m)→0−, so Im(1-m)→0+.
         if !force_lower && z.im().is_negative() {
             eps.set_sign(Sign::Neg);
@@ -1662,7 +1719,7 @@ fn on_legendre_cut(z: &ExactComplex, p: usize) -> bool {
     if !is_real_c(z) || z.re().is_negative() {
         return false;
     }
-    matches!(z.re().compare(&ExactNum::from_u8(1, p)), Some(c) if c >= 0)
+    matches!(z.re().compare(&ExactNum::from_u8_body(1, p)), Some(c) if c >= 0)
 }
 
 /// Sufficient domain for the principal-sqrt DLMF 19.8.7–19.8.8 AGM,
@@ -1688,7 +1745,7 @@ fn pi_complete_agm_applicable(n: &ExactComplex, m: &ExactComplex, p: usize) -> b
     if on_legendre_cut(n, p) || on_legendre_cut(m, p) {
         return false;
     }
-    matches!(n.re().compare(&ExactNum::from_u8(1, p)), Some(c) if c <= 0)
+    matches!(n.re().compare(&ExactNum::from_u8_body(1, p)), Some(c) if c <= 0)
 }
 
 /// DLMF 19.8.7–19.8.8, principal square roots.
@@ -1704,39 +1761,39 @@ fn pi_complete_agm(
     cc: &mut Consts,
 ) -> ExactComplex {
     let two = c_u32(2, p);
-    let mut a = ExactComplex::one(p);
+    let mut a = ExactComplex::one_body(p);
     let om = one_minus(m, p);
     let on = one_minus(n, p);
     if is_c_zero(&on) {
         return nan_pair(Error::InvalidArgument);
     }
-    let mut g = om.sqrt(p, rm(), cc);
-    let mut pn = on.sqrt(p, rm(), cc);
+    let mut g = om.sqrt_body(p, rm(), cc);
+    let mut pn = on.sqrt_body(p, rm(), cc);
     if is_c_zero(&pn) || g.is_nan() || pn.is_nan() {
         return nan_pair(Error::InvalidArgument);
     }
-    let mut q = ExactComplex::one(p);
-    let mut qsum = ExactComplex::one(p);
-    let thresh = ExactNum::from_u8(1, p).ldexp(-((p as Exponent) + 32), p, rm());
+    let mut q = ExactComplex::one_body(p);
+    let mut qsum = ExactComplex::one_body(p);
+    let thresh = ExactNum::from_u8_body(1, p).ldexp_body(-((p as Exponent) + 32), p, rm());
     // Quadratic AGM: about log2(p) iterations.
     for _ in 0..=p {
-        let ag = a.mul(&g, p, rm());
-        let pn2 = pn.mul(&pn, p, rm());
-        let den = ExactComplex::add_ref(&pn2, &ag, p, rm());
+        let ag = a.mul_body(&g, p, rm());
+        let pn2 = pn.mul_body(&pn, p, rm());
+        let den = ExactComplex::add_ref_body(&pn2, &ag, p, rm());
         if is_c_zero(&den) {
             return nan_pair(Error::InvalidArgument);
         }
-        let eps = pn2.sub(&ag, p, rm()).div(&den, p, rm());
-        q = eps.mul(&q, p, rm()).div(&two, p, rm());
-        qsum = qsum.add(&q, p, rm());
-        let an = a.add(&g, p, rm()).div(&two, p, rm());
-        g = ag.sqrt(p, rm(), cc);
+        let eps = pn2.sub_body(&ag, p, rm()).div_body(&den, p, rm());
+        q = eps.mul_body(&q, p, rm()).div_body(&two, p, rm());
+        qsum = qsum.add_body(&q, p, rm());
+        let an = a.add_body(&g, p, rm()).div_body(&two, p, rm());
+        g = ag.sqrt_body(p, rm(), cc);
         if is_c_zero(&pn) {
             return nan_pair(Error::InvalidArgument);
         }
-        pn = den.div(&two, p, rm()).div(&pn, p, rm());
+        pn = den.div_body(&two, p, rm()).div_body(&pn, p, rm());
         a = an;
-        let spread = c_abs(&ExactComplex::sub_ref(&a, &g, p, rm()), p);
+        let spread = c_abs(&ExactComplex::sub_ref_body(&a, &g, p, rm()), p);
         let qabs = c_abs(&q, p);
         if matches!(spread.compare(&thresh), Some(c) if c < 0)
             && matches!(qabs.compare(&thresh), Some(c) if c < 0)
@@ -1746,13 +1803,13 @@ fn pi_complete_agm(
     }
     // M = a; Π = π/(4M) * (2 + n/(1−n) * qsum)
     let four = c_u32(4, p);
-    let pi = ExactComplex::from_real(cc.pi(p, rm()), p);
-    let pref = pi.div(&four, p, rm()).div(&a, p, rm());
-    let n_over = n.div(&on, p, rm());
-    let inner = two.add(&n_over.mul(&qsum, p, rm()), p, rm());
-    let val = pref.mul(&inner, p, rm());
+    let pi = ExactComplex::from_real_body(cc.pi_body(p, rm()), p);
+    let pref = pi.div_body(&four, p, rm()).div_body(&a, p, rm());
+    let n_over = n.div_body(&on, p, rm());
+    let inner = two.add_body(&n_over.mul_body(&qsum, p, rm()), p, rm());
+    let val = pref.mul_body(&inner, p, rm());
     if is_real_c(n) && is_real_c(m) {
-        return ExactComplex::from_real(val.into_parts().0, p);
+        return ExactComplex::from_real_body(val.into_parts().0, p);
     }
     val
 }
@@ -1763,39 +1820,39 @@ fn pi_complete_via_rd(
     p: usize,
     cc: &mut Consts,
 ) -> ExactComplex {
-    let zero = ExactComplex::zero(p);
+    let zero = ExactComplex::zero_body(p);
     let three = c_u32(3, p);
     // leave_cut's bump 2^{-(dest+16)} is below the ulp at work width p≈dest,
     // so principal-sqrt R_F(0,1-m,1) landed on the upper side of K(2)
     // (1.311+1.311i). Use a bump visible at width p; Ziv tightens the rest.
     // Real m≥1, including m=2+0i, is forced onto the lower side (Jeff / 3b5e5bd).
     let y = leave_cut_visible(&one_minus(m, p), p, is_real_c(m) && !m.re().is_negative());
-    let z = ExactComplex::one(p);
+    let z = ExactComplex::one_body(p);
     let pv = leave_cut_visible(&one_minus(n, p), p, false);
-    let yz = ExactComplex::sub_ref(&y, &z, p, rm());
+    let yz = ExactComplex::sub_ref_body(&y, &z, p, rm());
     if is_c_zero(&yz) {
         return nan_pair(Error::InvalidArgument);
     }
-    let r = ExactComplex::sub_ref(&y, &pv, p, rm()).div(&yz, p, rm());
+    let r = ExactComplex::sub_ref_body(&y, &pv, p, rm()).div_body(&yz, p, rm());
     let fac = r
-        .sqrt(p, rm(), cc)
-        .mul(&pv.sqrt(p, rm(), cc), p, rm())
-        .div(&z, p, rm());
+        .sqrt_body(p, rm(), cc)
+        .mul_body(&pv.sqrt_body(p, rm(), cc), p, rm())
+        .div_body(&z, p, rm());
     if is_c_zero(&fac) || fac.is_nan() {
         return nan_pair(Error::InvalidArgument);
     }
     let rf0 = carlson_rf(&zero, &y, &z, p, cc);
     let rd0 = carlson_rd(&zero, &y, &z, p, cc);
-    let rz = r.mul(&z, p, rm());
+    let rz = r.mul_body(&z, p, rm());
     let rd1 = carlson_rd(&pv, &rz, &z, p, cc);
     let rf1 = carlson_rf(&pv, &rz, &z, p, cc);
     let right = r
-        .sub(&z, p, rm())
-        .mul(&rf0, p, rm())
-        .mul(&rd1, p, rm())
-        .add(&rd0.mul(&rf1, p, rm()), p, rm());
-    let rj = right.div(&fac, p, rm());
-    rf0.add(&n.div(&three, p, rm()).mul(&rj, p, rm()), p, rm())
+        .sub_body(&z, p, rm())
+        .mul_body(&rf0, p, rm())
+        .mul_body(&rd1, p, rm())
+        .add_body(&rd0.mul_body(&rf1, p, rm()), p, rm());
+    let rj = right.div_body(&fac, p, rm());
+    rf0.add_body(&n.div_body(&three, p, rm()).mul_body(&rj, p, rm()), p, rm())
 }
 
 fn pi_complete_via_rf_rj(
@@ -1807,14 +1864,18 @@ fn pi_complete_via_rf_rj(
     on_cut: bool,
 ) -> ExactComplex {
     let wp = if on_cut { rj_cut_work(dest, p) } else { p };
-    let zero = ExactComplex::zero(wp);
-    let one = ExactComplex::one(wp);
+    let zero = ExactComplex::zero_body(wp);
+    let one = ExactComplex::one_body(wp);
     let three = c_u32(3, wp);
     let om = leave_cut(&one_minus(m, wp), dest);
     let on = leave_cut(&one_minus(n, wp), dest);
     let rf = carlson_rf(&zero, &om, &one, wp, cc);
     let rj = carlson_rj(&zero, &om, &one, &on, wp, cc);
-    let v = rf.add(&n.div(&three, wp, rm()).mul(&rj, wp, rm()), wp, rm());
+    let v = rf.add_body(
+        &n.div_body(&three, wp, rm()).mul_body(&rj, wp, rm()),
+        wp,
+        rm(),
+    );
     if on_cut {
         flush_cut_bias(v, dest)
     } else {
@@ -1833,6 +1894,15 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn elliptic_k(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.elliptic_k_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::elliptic_k`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn elliptic_k_body(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.elliptic_k_word(p, rm, cc))
@@ -1861,8 +1931,8 @@ impl ExactComplex {
         if is_c_zero(self) {
             // π/2 + 0i: π rounded once at (dest, rm), halved exactly. Rounding π at dest and
             // then dividing at rm rounded twice (K(0) Up was 1 ulp low, ZF-18).
-            let hp = cc.pi(dest, rm).ldexp(-1, dest, rm);
-            return ExactComplex::from_real(hp, dest);
+            let hp = cc.pi_body(dest, rm).ldexp_body(-1, dest, rm);
+            return ExactComplex::from_real_body(hp, dest);
         }
         ziv_complex(dest, rm, |pw| self.elliptic_k_at(pw, dest, cc))
     }
@@ -1872,8 +1942,8 @@ impl ExactComplex {
         let on_cut = is_real_c(&om_tmp) && om_tmp.re().is_negative();
         // R_F / R_D only: no R_C(1,1+e_m) cancellation, so no extra work.
         let wp = p;
-        let zero = ExactComplex::zero(wp);
-        let one = ExactComplex::one(wp);
+        let zero = ExactComplex::zero_body(wp);
+        let one = ExactComplex::one_body(wp);
         let om = leave_cut(&one_minus(self, wp), dest);
         let v = carlson_rf(&zero, &om, &one, wp, cc);
         if on_cut {
@@ -1896,6 +1966,20 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn elliptic_e_complete(&self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.elliptic_e_complete_body(p, rm, cc)
+    }
+
+    /// Body of [`Self::elliptic_e_complete`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn elliptic_e_complete_body(
+        &self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy();
         let inputs = self.inexact_accumulated();
         Self::per_op(inputs, this.elliptic_e_complete_word(p, rm, cc))
@@ -1936,8 +2020,8 @@ impl ExactComplex {
         if is_c_zero(self) {
             // π/2 + 0i: π rounded once at (dest, rm), halved exactly. Rounding π at dest and
             // then dividing at rm rounded twice (K(0) Up was 1 ulp low, ZF-18).
-            let hp = cc.pi(dest, rm).ldexp(-1, dest, rm);
-            return ExactComplex::from_real(hp, dest);
+            let hp = cc.pi_body(dest, rm).ldexp_body(-1, dest, rm);
+            return ExactComplex::from_real_body(hp, dest);
         }
         ziv_complex(dest, rm, |pw| self.elliptic_e_complete_at(pw, dest, cc))
     }
@@ -1947,13 +2031,17 @@ impl ExactComplex {
         let on_cut = is_real_c(&om_tmp) && om_tmp.re().is_negative();
         // R_F / R_D only: no R_C(1,1+e_m) cancellation, so no extra work.
         let wp = p;
-        let zero = ExactComplex::zero(wp);
-        let one = ExactComplex::one(wp);
+        let zero = ExactComplex::zero_body(wp);
+        let one = ExactComplex::one_body(wp);
         let three = c_u32(3, wp);
         let om = leave_cut(&one_minus(self, wp), dest);
         let rf = carlson_rf(&zero, &om, &one, wp, cc);
         let rd = carlson_rd(&zero, &om, &one, wp, cc);
-        let v = rf.sub(&self.div(&three, wp, rm()).mul(&rd, wp, rm()), wp, rm());
+        let v = rf.sub_body(
+            &self.div_body(&three, wp, rm()).mul_body(&rd, wp, rm()),
+            wp,
+            rm(),
+        );
         if on_cut {
             flush_cut_bias(v, dest)
         } else {
@@ -1974,6 +2062,21 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn elliptic_f(&self, m: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.elliptic_f_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::elliptic_f`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn elliptic_f_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy();
         let m_c = m.exact_copy();
         let inputs = self.inexact_accumulated() || m.inexact_accumulated();
@@ -1987,16 +2090,16 @@ impl ExactComplex {
         }
         let dest = round_p(p);
         if is_c_zero(self) {
-            return ExactComplex::zero(dest);
+            return ExactComplex::zero_body(dest);
         }
         if is_c_zero(m) {
-            return self.asin(dest, rm, cc);
+            return self.asin_body(dest, rm, cc);
         }
         if is_c_one(m, dest) {
             if m_one_cut_sides_conflict(self, m) {
                 return nan_pair(Error::InvalidArgument);
             }
-            return self.atanh(dest, rm, cc);
+            return self.atanh_body(dest, rm, cc);
         }
         if (self.re().is_inf() || self.im().is_inf()) && !m.re().is_inf() && !m.im().is_inf() {
             return m7_f(self, m, dest, rm, cc);
@@ -2005,9 +2108,9 @@ impl ExactComplex {
     }
 
     fn elliptic_f_at(&self, m: &Self, p: usize, dest: usize, cc: &mut Consts) -> Self {
-        let x2_tmp = self.mul(self, p, rm());
+        let x2_tmp = self.mul_body(self, p, rm());
         let a_tmp = one_minus(&x2_tmp, p);
-        let b_tmp = one_minus(&m.mul(&x2_tmp, p, rm()), p);
+        let b_tmp = one_minus(&m.mul_body(&x2_tmp, p, rm()), p);
         let cut_a = on_nonpos_real(&a_tmp);
         let cut_b = on_nonpos_real(&b_tmp);
         let on_cut = cut_a || cut_b;
@@ -2031,12 +2134,12 @@ impl ExactComplex {
         } else {
             m
         };
-        let one = ExactComplex::one(wp);
-        let x2 = x.mul(x, wp, rm());
+        let one = ExactComplex::one_body(wp);
+        let x2 = x.mul_body(x, wp, rm());
         let a = leave_cut(&one_minus(&x2, wp), dest);
-        let b = leave_cut(&one_minus(&mm.mul(&x2, wp, rm()), wp), dest);
+        let b = leave_cut(&one_minus(&mm.mul_body(&x2, wp, rm()), wp), dest);
         let rf = carlson_rf(&a, &b, &one, wp, cc);
-        let v = self.mul(&rf, wp, rm());
+        let v = self.mul_body(&rf, wp, rm());
         if on_cut {
             flush_cut_bias(v, dest)
         } else {
@@ -2056,6 +2159,21 @@ impl ExactComplex {
     ///
     /// Accuracy: correctly-rounded
     pub fn elliptic_e(&self, m: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.elliptic_e_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::elliptic_e`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn elliptic_e_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         let this = self.exact_copy();
         let m_c = m.exact_copy();
         let inputs = self.inexact_accumulated() || m.inexact_accumulated();
@@ -2069,10 +2187,10 @@ impl ExactComplex {
         }
         let dest = round_p(p);
         if is_c_zero(self) {
-            return ExactComplex::zero(dest);
+            return ExactComplex::zero_body(dest);
         }
         if is_c_zero(m) {
-            return self.asin(dest, rm, cc);
+            return self.asin_body(dest, rm, cc);
         }
         if is_c_one(m, dest) {
             if m_one_cut_sides_conflict(self, m) {
@@ -2087,9 +2205,9 @@ impl ExactComplex {
     }
 
     fn elliptic_e_at(&self, m: &Self, p: usize, dest: usize, cc: &mut Consts) -> Self {
-        let x2_tmp = self.mul(self, p, rm());
+        let x2_tmp = self.mul_body(self, p, rm());
         let a_tmp = one_minus(&x2_tmp, p);
-        let b_tmp = one_minus(&m.mul(&x2_tmp, p, rm()), p);
+        let b_tmp = one_minus(&m.mul_body(&x2_tmp, p, rm()), p);
         let cut_a = on_nonpos_real(&a_tmp);
         let cut_b = on_nonpos_real(&b_tmp);
         let on_cut = cut_a || cut_b;
@@ -2109,21 +2227,21 @@ impl ExactComplex {
         } else {
             m
         };
-        let one = ExactComplex::one(wp);
+        let one = ExactComplex::one_body(wp);
         let three = c_u32(3, wp);
-        let x2 = x.mul(x, wp, rm());
+        let x2 = x.mul_body(x, wp, rm());
         let a = leave_cut(&one_minus(&x2, wp), dest);
-        let b = leave_cut(&one_minus(&mm.mul(&x2, wp, rm()), wp), dest);
+        let b = leave_cut(&one_minus(&mm.mul_body(&x2, wp, rm()), wp), dest);
         let rf = carlson_rf(&a, &b, &one, wp, cc);
         let rd = carlson_rd(&a, &b, &one, wp, cc);
         // Prefactors use the original (unbumped) x and m; only the Carlson
         // arguments need the first-order imag.
-        let x2_pref = self.mul(self, wp, rm());
-        let v = self.mul(&rf, wp, rm()).sub(
-            &m.mul(self, wp, rm())
-                .mul(&x2_pref, wp, rm())
-                .div(&three, wp, rm())
-                .mul(&rd, wp, rm()),
+        let x2_pref = self.mul_body(self, wp, rm());
+        let v = self.mul_body(&rf, wp, rm()).sub_body(
+            &m.mul_body(self, wp, rm())
+                .mul_body(&x2_pref, wp, rm())
+                .div_body(&three, wp, rm())
+                .mul_body(&rd, wp, rm()),
             wp,
             rm(),
         );
@@ -2149,6 +2267,21 @@ impl ExactComplex {
         rm: RoundingMode,
         cc: &mut Consts,
     ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.elliptic_pi_complete_body(m, p, rm, cc)
+    }
+
+    /// Body of [`Self::elliptic_pi_complete`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn elliptic_pi_complete_body(
+        &self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         if self.is_nan() || m.is_nan() {
             return nan_pair(Error::InvalidArgument);
         }
@@ -2157,7 +2290,7 @@ impl ExactComplex {
             return nan_pair(Error::InvalidArgument);
         }
         if is_c_zero(self) {
-            return m.elliptic_k(dest, rm, cc);
+            return m.elliptic_k_body(dest, rm, cc);
         }
         // Audit c-ruling R4 (Cassie): m = 1 +- 0i is tested before n = inf (rows 5a-5f).
         if is_c_one(m, dest) {
@@ -2169,10 +2302,10 @@ impl ExactComplex {
         // n and m both infinite: the joint limit is 0 with unordered zero signs, convention (+0, +0).
         if m_inf {
             if n_inf {
-                return ExactComplex::zero(dest);
+                return ExactComplex::zero_body(dest);
             }
             if self.im().is_zero()
-                && self.re().compare(&ExactNum::from_u8(1, WORD_BIT_SIZE)) == Some(-1)
+                && self.re().compare(&ExactNum::from_u8_body(1, WORD_BIT_SIZE)) == Some(-1)
             {
                 return ExactComplex::new(
                     crate::complex::compact_signed_zero(false),
@@ -2196,7 +2329,7 @@ impl ExactComplex {
                 let n_im_neg = self.im().is_negative();
                 return if self.re().is_negative() {
                     let real_below_one = m.im().is_zero()
-                        && m.re().compare(&ExactNum::from_u8(1, WORD_BIT_SIZE)) == Some(-1);
+                        && m.re().compare(&ExactNum::from_u8_body(1, WORD_BIT_SIZE)) == Some(-1);
                     ExactComplex::new(
                         crate::complex::compact_signed_zero(false),
                         crate::complex::compact_signed_zero(if real_below_one {
@@ -2224,12 +2357,16 @@ impl ExactComplex {
         // DLMF 19.6.3 / 19.2.8: Π(n, 0) = π / (2 √(1−n)).
         if is_c_zero(m) {
             let on = one_minus(self, p);
-            let s = on.sqrt(p, rm(), cc);
+            let s = on.sqrt_body(p, rm(), cc);
             if s.is_nan() || is_c_zero(&s) {
                 return nan_pair(Error::InvalidArgument);
             }
-            let half_pi = ExactComplex::from_real(cc.pi(p, rm()), p).div(&c_u32(2, p), p, rm());
-            return half_pi.div(&s, p, rm());
+            let half_pi = ExactComplex::from_real_body(cc.pi_body(p, rm()), p).div_body(
+                &c_u32(2, p),
+                p,
+                rm(),
+            );
+            return half_pi.div_body(&s, p, rm());
         }
         // DLMF 19.8.7–19.8.8 AGM, principal square roots, in the
         // sufficient complex domain pinned against Arb (see
@@ -2274,24 +2411,40 @@ impl ExactComplex {
         rm: RoundingMode,
         cc: &mut Consts,
     ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.elliptic_pi_body(x, m, p, rm, cc)
+    }
+
+    /// Body of [`Self::elliptic_pi`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn elliptic_pi_body(
+        &self,
+        x: &Self,
+        m: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         if self.is_nan() || x.is_nan() || m.is_nan() {
             return nan_pair(Error::InvalidArgument);
         }
         let dest = round_p(p);
         if is_c_zero(x) {
-            return ExactComplex::zero(dest);
+            return ExactComplex::zero_body(dest);
         }
         if is_c_zero(self) {
-            return x.elliptic_f(m, dest, rm, cc);
+            return x.elliptic_f_body(m, dest, rm, cc);
         }
         ziv_complex(dest, rm, |pw| self.elliptic_pi_at(x, m, pw, dest, cc))
     }
 
     fn elliptic_pi_at(&self, x: &Self, m: &Self, p: usize, dest: usize, cc: &mut Consts) -> Self {
-        let x2_tmp = x.mul(x, p, rm());
+        let x2_tmp = x.mul_body(x, p, rm());
         let a_tmp = one_minus(&x2_tmp, p);
-        let b_tmp = one_minus(&m.mul(&x2_tmp, p, rm()), p);
-        let pv_tmp = one_minus(&self.mul(&x2_tmp, p, rm()), p);
+        let b_tmp = one_minus(&m.mul_body(&x2_tmp, p, rm()), p);
+        let pv_tmp = one_minus(&self.mul_body(&x2_tmp, p, rm()), p);
         let cut_a = on_nonpos_real(&a_tmp);
         let cut_b = on_nonpos_real(&b_tmp);
         let cut_n = on_nonpos_real(&pv_tmp);
@@ -2318,21 +2471,21 @@ impl ExactComplex {
         } else {
             self
         };
-        let one = ExactComplex::one(wp);
+        let one = ExactComplex::one_body(wp);
         let three = c_u32(3, wp);
-        let x2 = xb.mul(xb, wp, rm());
+        let x2 = xb.mul_body(xb, wp, rm());
         let a = leave_cut(&one_minus(&x2, wp), dest);
-        let b = leave_cut(&one_minus(&mm.mul(&x2, wp, rm()), wp), dest);
-        let pv = leave_cut(&one_minus(&nn.mul(&x2, wp, rm()), wp), dest);
+        let b = leave_cut(&one_minus(&mm.mul_body(&x2, wp, rm()), wp), dest);
+        let pv = leave_cut(&one_minus(&nn.mul_body(&x2, wp, rm()), wp), dest);
         let rf = carlson_rf(&a, &b, &one, wp, cc);
         let rj = carlson_rj(&a, &b, &one, &pv, wp, cc);
-        let x2_pref = x.mul(x, wp, rm());
-        let v = x.mul(&rf, wp, rm()).add(
+        let x2_pref = x.mul_body(x, wp, rm());
+        let v = x.mul_body(&rf, wp, rm()).add_body(
             &self
-                .mul(x, wp, rm())
-                .mul(&x2_pref, wp, rm())
-                .div(&three, wp, rm())
-                .mul(&rj, wp, rm()),
+                .mul_body(x, wp, rm())
+                .mul_body(&x2_pref, wp, rm())
+                .div_body(&three, wp, rm())
+                .mul_body(&rj, wp, rm()),
             wp,
             rm(),
         );
@@ -3327,44 +3480,56 @@ mod tests {
         Ok(())
     }
 
-    fn assert_dest_oom_fast(name: &str, z: ExactComplex, start: std::time::Instant) {
+    fn assert_refused_fast(name: &str, z: ExactComplex, start: std::time::Instant) {
         assert!(
             crate::test_time::within(start.elapsed(), std::time::Duration::from_secs(2)),
-            "{name} at dest 2^59 took {:?}",
+            "{name} above the ceiling took {:?}",
             start.elapsed()
         );
         assert!(z.is_nan(), "{name} not NaN: {z:?}");
         assert_eq!(
             z.re().err(),
-            Some(Error::MemoryAllocation),
+            Some(Error::InvalidArgument),
             "{name} re err {:?}",
             z.re().err()
         );
         assert_eq!(
             z.im().err(),
-            Some(Error::MemoryAllocation),
+            Some(Error::InvalidArgument),
             "{name} im err {:?}",
             z.im().err()
         );
     }
 
     #[test]
-    fn zf_elliptic_k_e_dest_2_59_fail_fast_memory_allocation() -> Result<(), String> {
-        let p = 1usize << 59;
+    fn zf_elliptic_k_e_dest_above_the_ceiling_refused_fast() -> Result<(), String> {
+        for p in [crate::defs::MAX_PRECISION + 1, (1usize << 32) - 1, 1usize << 32, usize::MAX] {
+            let rm = RoundingMode::ToEven;
+            let mut cc = Consts::new().must("Consts")?;
+            let z0 = ExactComplex::new(
+                crate::complex::compact_signed_zero(false),
+                crate::complex::compact_signed_zero(true),
+            );
+            let t0 = std::time::Instant::now();
+            let k = z0.elliptic_k(p, rm, &mut cc);
+            assert_refused_fast("K(0-0i)", k, t0);
+            let t1 = std::time::Instant::now();
+            let e = z0.elliptic_e_complete(p, rm, &mut cc);
+            assert_refused_fast("E(0-0i)", e, t1);
+
+            // Above the ceiling even the exact specials are refused: the check comes first.
+            let one = crate::complex::compact_one();
+            let t2 = std::time::Instant::now();
+            let k1 = one.elliptic_k(p, rm, &mut cc);
+            assert_refused_fast("K(1)", k1, t2);
+            let t3 = std::time::Instant::now();
+            let e1 = one.elliptic_e_complete(p, rm, &mut cc);
+            assert_refused_fast("E(1)", e1, t3);
+        }
+        // At the ceiling the exact specials still return first (no dest allocation).
+        let p = crate::defs::MAX_PRECISION;
         let rm = RoundingMode::ToEven;
         let mut cc = Consts::new().must("Consts")?;
-        let z0 = ExactComplex::new(
-            crate::complex::compact_signed_zero(false),
-            crate::complex::compact_signed_zero(true),
-        );
-        let t0 = std::time::Instant::now();
-        let k = z0.elliptic_k(p, rm, &mut cc);
-        assert_dest_oom_fast("K(0-0i)", k, t0);
-        let t1 = std::time::Instant::now();
-        let e = z0.elliptic_e_complete(p, rm, &mut cc);
-        assert_dest_oom_fast("E(0-0i)", e, t1);
-
-        // Exact specials still return first (no dest allocation).
         let one = crate::complex::compact_one();
         let t2 = std::time::Instant::now();
         let k1 = one.elliptic_k(p, rm, &mut cc);

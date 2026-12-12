@@ -99,8 +99,8 @@ fn addmul_int(s: ExactComplex, term: &ExactComplex, c: &ExactInt, p: usize) -> E
     if c.is_zero() {
         return s;
     }
-    let cf = ExactComplex::from_real(c.to_exact_num(p, rm()), p);
-    s.add(&term.mul(&cf, p, rm()), p, rm())
+    let cf = ExactComplex::from_real_body(c.to_exact_num_body(p, rm()), p);
+    s.add_body(&term.mul_body(&cf, p, rm()), p, rm())
 }
 
 // FLINT computes each order as a `double` expression (`2.1 * pow(prec, 0.4)` and so on) and truncates.
@@ -155,16 +155,13 @@ pub(super) fn trunc_bound_below_prec(eps: &ExactNum, order: usize, prec: usize) 
     if eps.is_zero() {
         return true;
     }
-    let q = ExactNum::mul_ref(eps, &ExactNum::from_u8(9, 64), 64, RoundingMode::Up).ldexp(
-        -3,
-        64,
-        RoundingMode::Up,
-    );
-    let one = ExactNum::from_u8(1, 64);
+    let q = ExactNum::mul_ref_body(eps, &ExactNum::from_u8_body(9, 64), 64, RoundingMode::Up)
+        .ldexp_body(-3, 64, RoundingMode::Up);
+    let one = ExactNum::from_u8_body(1, 64);
     if !matches!(q.compare(&one), Some(c) if c < 0) {
         return false;
     }
-    let om = one.sub(&q, 64, RoundingMode::Down);
+    let om = one.sub_body(&q, 64, RoundingMode::Down);
     let (Some(lq), Some(lom)) = (fixlog::log2_abs_up(&q), fixlog::log2_abs_down(&om)) else {
         return false;
     };
@@ -188,7 +185,7 @@ pub(super) fn rel_pow_below_prec(
     }
     let order = order.max(1);
     let shift = prec.div_ceil(order) as Exponent;
-    let thresh = scale.ldexp_ref(-shift, p, rm());
+    let thresh = scale.ldexp_ref_body(-shift, p, rm());
     matches!(dmax.compare(&thresh), Some(c) if c < 0)
 }
 
@@ -218,9 +215,9 @@ fn rf_taylor_sum_checked(
     let mut owned: Vec<ExactComplex> = Vec::with_capacity(xmax);
     owned.push(c_u32(1, p));
     if xmax >= 2 {
-        owned.push(e2.mul(e2, p, rm()));
+        owned.push(e2.mul_body(e2, p, rm()));
         for i in 3..=xmax {
-            let next = owned[i - 2].mul(e2, p, rm());
+            let next = owned[i - 2].mul_body(e2, p, rm());
             owned.push(next);
         }
     }
@@ -236,7 +233,7 @@ fn rf_taylor_sum_checked(
         let c1 = mul_u(c_owned.as_ref().unwrap_or(&den), (2 * y + 1) as u64);
         c_owned = Some(try_divexact_u(&c1, (2 * y + 2) as u64)?);
     }
-    let mut res = ExactComplex::zero(p);
+    let mut res = ExactComplex::zero_body(p);
     for y in (0..=ymax).rev() {
         if y != ymax {
             let c1 = mul_u(c_owned.as_ref().unwrap_or(&den), (2 * y + 2) as u64);
@@ -245,7 +242,7 @@ fn rf_taylor_sum_checked(
         let c = c_owned.as_ref().unwrap_or(&den);
         // `None` while d is still c.
         let mut d_owned: Option<ExactInt> = None;
-        let mut s = ExactComplex::zero(p);
+        let mut s = ExactComplex::zero_body(p);
         for (x, &e2x) in e2pow.iter().enumerate() {
             let n = 2 * x + 3 * y;
             if n <= nmax {
@@ -272,10 +269,13 @@ fn rf_taylor_sum_checked(
                 }
             }
         }
-        res = res.mul(e3, p, rm()).add(&s, p, rm());
+        res = res.mul_body(e3, p, rm()).add_body(&s, p, rm());
     }
-    let den_c = ExactComplex::from_real(den.to_exact_num(p, rm()), p);
-    Some(res.div(&den_c, p, rm()).add(&c_u32(1, p), p, rm()))
+    let den_c = ExactComplex::from_real_body(den.to_exact_num_body(p, rm()), p);
+    Some(
+        res.div_body(&den_c, p, rm())
+            .add_body(&c_u32(1, p), p, rm()),
+    )
 }
 
 /// `powtab[i]` = E2^{m2} E3^{m3} at `i = m3 * m2dim + m2`; the two single
@@ -345,11 +345,11 @@ fn rj_taylor_sum_checked(
                 if m2 + m3 == 1 {
                     continue;
                 }
-                powtab[i] = if m2 == 0 { c_u32(1, p) } else { e2.mul(e3, p, rm()) };
+                powtab[i] = if m2 == 0 { c_u32(1, p) } else { e2.mul_body(e3, p, rm()) };
             } else {
                 let j = (m3 / 2) * m2dim + (m2 / 2);
                 let k = (m3 - m3 / 2) * m2dim + (m2 - m2 / 2);
-                let v = pow_at(&powtab, j, m2dim, e2, e3).mul(
+                let v = pow_at(&powtab, j, m2dim, e2, e3).mul_body(
                     pow_at(&powtab, k, m2dim, e2, e3),
                     p,
                     rm(),
@@ -364,7 +364,7 @@ fn rj_taylor_sum_checked(
         c5 = mul_u(&c5, (2 * m5 + 1) as u64);
         c5 = try_divexact_u(&c5, (2 * m5 + 2) as u64)?;
     }
-    let mut s5 = ExactComplex::zero(p);
+    let mut s5 = ExactComplex::zero_body(p);
     for m5 in (0..=m5start).rev() {
         let m4start = rj_fdiv(nmax - 5 * m5 as i32, 4);
         if m5 != m5start {
@@ -382,7 +382,7 @@ fn rj_taylor_sum_checked(
                 c4_owned = Some(try_divexact_u(&t, (2 * m4 + 2) as u64)?);
             }
         }
-        let mut s4 = ExactComplex::zero(p);
+        let mut s4 = ExactComplex::zero_body(p);
         let m4_hi = if m4start < 0 { 0 } else { m4start as usize };
         // If m4start is -1, the inner loop should not run. Arb uses m4start = rj_fdiv which can be -1.
         if m4start >= 0 {
@@ -395,7 +395,7 @@ fn rj_taylor_sum_checked(
                 let c4 = c4_owned.as_ref().unwrap_or(&c5);
                 // `None` while c3 is still c4.
                 let mut c3_owned: Option<ExactInt> = None;
-                let mut s3 = ExactComplex::zero(p);
+                let mut s3 = ExactComplex::zero_body(p);
                 if m3start >= 0 {
                     for m3 in 0..=m3start as usize {
                         let m2start =
@@ -432,13 +432,13 @@ fn rj_taylor_sum_checked(
                         }
                     }
                 }
-                s4 = s4.mul(e4, p, rm()).add(&s3, p, rm());
+                s4 = s4.mul_body(e4, p, rm()).add_body(&s3, p, rm());
             }
         }
-        s5 = s5.mul(e5, p, rm()).add(&s4, p, rm());
+        s5 = s5.mul_body(e5, p, rm()).add_body(&s4, p, rm());
     }
-    let den_c = ExactComplex::from_real(den.to_exact_num(p, rm()), p);
-    Some(s5.div(&den_c, p, rm()))
+    let den_c = ExactComplex::from_real_body(den.to_exact_num_body(p, rm()), p);
+    Some(s5.div_body(&den_c, p, rm()))
 }
 
 #[cfg(test)]

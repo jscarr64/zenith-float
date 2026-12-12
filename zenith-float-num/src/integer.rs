@@ -494,6 +494,15 @@ impl ExactInt {
     /// previous limb-by-limb `ldexp`/`add` walk was quadratic in the limb
     /// count and dominated bit-burst `exp` at dest widths past ~2^16.
     pub fn to_exact_num(&self, p: usize, rm: RoundingMode) -> ExactNum {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.to_exact_num_body(p, rm)
+    }
+
+    /// Body of [`Self::to_exact_num`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn to_exact_num_body(&self, p: usize, rm: RoundingMode) -> ExactNum {
         match self.to_exact_num_number(p, rm) {
             Ok(n) => ExactNum::from(n),
             Err(_) => self.to_exact_num_accum(p, rm),
@@ -522,18 +531,22 @@ impl ExactInt {
     /// Slow limb-by-limb walk; fallback if the packed conversion cannot allocate.
     fn to_exact_num_accum(&self, p: usize, rm: RoundingMode) -> ExactNum {
         if self.is_zero() {
-            return ExactNum::from_u8(0, p);
+            return ExactNum::from_u8_body(0, p);
         }
         let work = p.max(self.bit_length()).saturating_add(WORD_BIT_SIZE);
-        let mut acc = ExactNum::from_u8(0, work);
+        let mut acc = ExactNum::from_u8_body(0, work);
         for &limb in self.limbs.iter().rev() {
-            acc = acc.ldexp(WORD_BIT_SIZE as Exponent, work, RoundingMode::None);
-            acc = acc.add(&ExactNum::from_word(limb, work), work, RoundingMode::None);
+            acc = acc.ldexp_body(WORD_BIT_SIZE as Exponent, work, RoundingMode::None);
+            acc = acc.add_body(
+                &ExactNum::from_word_body(limb, work),
+                work,
+                RoundingMode::None,
+            );
         }
         if self.sign == Sign::Neg {
             acc = acc.neg();
         }
-        let _ = acc.set_precision(p, rm);
+        let _ = acc.set_precision_body(p, rm);
         acc
     }
 
@@ -590,7 +603,11 @@ impl ExactInt {
             return Some(Self::zero());
         }
         let p = x.precision().unwrap_or(DEFAULT_P).max(WORD_BIT_SIZE + 8);
-        let two_w = ExactNum::from_u8(1, p).ldexp(WORD_BIT_SIZE as Exponent, p, RoundingMode::None);
+        let two_w = ExactNum::from_u8_body(1, p).ldexp_body(
+            WORD_BIT_SIZE as Exponent,
+            p,
+            RoundingMode::None,
+        );
         let sign = if x.is_negative() { Sign::Neg } else { Sign::Pos };
         // The lowest limb is the integer part of `x mod 2^w` (the remainder keeps the sign of `x`, and the
         // limb is read from its magnitude); the rest comes from the truncated quotient.
@@ -635,13 +652,13 @@ impl ExactInt {
 fn truncated_limbs(x: &ExactNum, two_w: &ExactNum, p: usize) -> Option<Vec<Word>> {
     let n_limbs = usize::try_from(x.exponent()?).ok()?.div_ceil(WORD_BIT_SIZE);
     let mut limbs = vec![exact_word_lt_base(&x.rem(two_w))];
-    let mut cur = ExactNum::div_ref(x, two_w, p, RoundingMode::ToZero)
+    let mut cur = ExactNum::div_ref_body(x, two_w, p, RoundingMode::ToZero)
         .int()
         .abs();
     for _ in 1..n_limbs {
         let r = cur.rem(two_w);
         limbs.push(exact_word_lt_base(&r));
-        cur = cur.div(two_w, p, RoundingMode::ToZero).int();
+        cur = cur.div_body(two_w, p, RoundingMode::ToZero).int();
     }
     if !cur.is_zero() {
         return None;

@@ -107,11 +107,11 @@ pub fn compute_added_err(algo: ErrAlgo<'_>) -> usize {
                     } else {
                         let err = match fun {
                             TrigFun::Sin => {
-                                let pi = cc.pi(p, RoundingMode::None);
+                                let pi = cc.pi_body(p, RoundingMode::None);
                                 let mut argrem = arg.rem(&pi);
                                 argrem.set_sign(Sign::Pos);
                                 if argrem.exponent().unwrap_or(0) > 1 {
-                                    argrem = argrem.sub(&pi, p, RoundingMode::None);
+                                    argrem = argrem.sub_body(&pi, p, RoundingMode::None);
                                 }
                                 if argrem.is_zero() {
                                     if p > emin.unsigned_abs() as usize {
@@ -130,12 +130,12 @@ pub fn compute_added_err(algo: ErrAlgo<'_>) -> usize {
                                 }
                             }
                             TrigFun::Cos => {
-                                let mut pi = cc.pi(p, RoundingMode::None);
+                                let mut pi = cc.pi_body(p, RoundingMode::None);
                                 let mut argrem = arg.rem(&pi);
                                 if argrem.exponent().unwrap_or(0) == 1 {
                                     argrem.set_sign(Sign::Pos);
                                     pi.set_exponent(1);
-                                    argrem = argrem.sub(&pi, p, RoundingMode::None);
+                                    argrem = argrem.sub_body(&pi, p, RoundingMode::None);
                                     if argrem.is_zero() {
                                         if p > emin.unsigned_abs() as usize {
                                             0
@@ -156,12 +156,12 @@ pub fn compute_added_err(algo: ErrAlgo<'_>) -> usize {
                                 }
                             }
                             TrigFun::Tan => {
-                                let mut pi = cc.pi(p, RoundingMode::None);
+                                let mut pi = cc.pi_body(p, RoundingMode::None);
                                 pi.set_exponent(1);
                                 let mut argrem = arg.rem(&pi);
                                 argrem.set_sign(Sign::Pos);
                                 if argrem.exponent().unwrap_or(0) > 0 {
-                                    argrem = argrem.sub(&pi, p, RoundingMode::None);
+                                    argrem = argrem.sub_body(&pi, p, RoundingMode::None);
                                 }
                                 if argrem.is_zero() {
                                     if p > emin.unsigned_abs() as usize {
@@ -225,6 +225,28 @@ pub fn compute_added_err(algo: ErrAlgo<'_>) -> usize {
     }
 }
 
+/// The working precision of `expr!` / `cexpr!`: the context precision `p` plus one word of guard bits plus the summed error
+/// budget `errs` of the expression's leaves.
+///
+/// `p` is the caller's precision: outside `MIN_PRECISION..=MAX_PRECISION` it is `InvalidArgument`. The expansion runs in the
+/// caller's crate and calls the public operations at this width, which accept at most `MAX_PRECISION`; a narrower width than
+/// the budget asks for would break correct rounding, so a width above `MAX_PRECISION` (or a sum that overflows) is
+/// [`Error::PrecisionRetryExhausted`] and nothing is computed. The effective limit of the macros is therefore
+/// `p <= MAX_PRECISION - WORD_BIT_SIZE - budget`; `p = MAX_PRECISION` itself is `PrecisionRetryExhausted`.
+///
+/// # Errors
+///
+/// `InvalidArgument` or `PrecisionRetryExhausted` as above.
+pub fn working_precision(p: usize, errs: &[usize]) -> Result<usize, crate::Error> {
+    if !crate::defs::precision_in_range(p) {
+        return Err(crate::Error::InvalidArgument);
+    }
+    p.checked_add(crate::WORD_BIT_SIZE)
+        .and_then(|w| errs.iter().try_fold(w, |acc, e| acc.checked_add(*e)))
+        .filter(|w| *w <= crate::defs::MAX_PRECISION)
+        .ok_or(crate::Error::PrecisionRetryExhausted)
+}
+
 /// Checks if the number's exponent is in the given exponent range.
 /// Returns Inf if the exponent of `n` is larger than `emax`.
 /// The sign of the infinity is determined by the sign of `n`.
@@ -240,7 +262,7 @@ pub fn check_exponent_range(n: ExactNum, emin: Exponent, emax: Exponent) -> Exac
                 INF_NEG
             }
         } else if e < emin {
-            ExactNum::new(n.mantissa_max_bit_len().unwrap_or(DEFAULT_P))
+            ExactNum::new_body(n.mantissa_max_bit_len().unwrap_or(DEFAULT_P))
         } else {
             n
         }
@@ -893,5 +915,50 @@ mod tests {
             "imaginary part should report cancellation"
         );
         Ok(())
+    }
+
+    #[test]
+    fn working_precision_checks_the_caller_precision_and_the_width_public_ops_accept() {
+        use super::working_precision;
+        use crate::defs::MAX_PRECISION;
+        use crate::Error;
+        assert_eq!(working_precision(0, &[]), Err(Error::InvalidArgument));
+        assert_eq!(
+            working_precision(MAX_PRECISION + 1, &[]),
+            Err(Error::InvalidArgument)
+        );
+        assert_eq!(
+            working_precision(usize::MAX, &[]),
+            Err(Error::InvalidArgument)
+        );
+        assert_eq!(working_precision(1, &[]), Ok(1 + WORD_BIT_SIZE));
+        assert_eq!(working_precision(1, &[3, 4]), Ok(1 + WORD_BIT_SIZE + 7));
+        // The highest p that fits, exactly at MAX_PRECISION, and one above it.
+        let top = MAX_PRECISION - WORD_BIT_SIZE - 7;
+        assert_eq!(working_precision(top, &[3, 4]), Ok(MAX_PRECISION));
+        assert_eq!(
+            working_precision(top + 1, &[3, 4]),
+            Err(Error::PrecisionRetryExhausted)
+        );
+        assert_eq!(
+            working_precision(MAX_PRECISION - WORD_BIT_SIZE, &[]),
+            Ok(MAX_PRECISION)
+        );
+        assert_eq!(
+            working_precision(MAX_PRECISION - WORD_BIT_SIZE + 1, &[]),
+            Err(Error::PrecisionRetryExhausted)
+        );
+        assert_eq!(
+            working_precision(MAX_PRECISION, &[]),
+            Err(Error::PrecisionRetryExhausted)
+        );
+        assert_eq!(
+            working_precision(1, &[usize::MAX]),
+            Err(Error::PrecisionRetryExhausted)
+        );
+        assert_eq!(
+            working_precision(1, &[usize::MAX, 1]),
+            Err(Error::PrecisionRetryExhausted)
+        );
     }
 }

@@ -71,7 +71,7 @@
 //! // and exponent range from -100000 to 100000.
 //! let mut ctx = Context::new(1024, RoundingMode::ToEven,
 //!     Consts::new().expect("Constants cache initialized"),
-//!     -100000, 100000);
+//!     -100000, 100000).expect("precision in range");
 //!
 //! // Compute pi: pi = 6*arctan(1/sqrt(3))
 //! let pi = expr!(6 * atan(1 / sqrt(3)), &mut ctx);
@@ -287,7 +287,7 @@ compile_error!("zenith-float requires a 64-bit target (target_pointer_width = 64
 /// let emax = 10000;
 ///
 /// // Create a context.
-/// let mut ctx = Context::new(p, rm, cc, emin, emax);
+/// let mut ctx = Context::new(p, rm, cc, emin, emax).expect("precision in range");
 ///
 /// let x = 1;
 /// let y = 4;

@@ -21,7 +21,7 @@ pub(super) fn encode_exact_num(n: &ExactNum) -> String {
 pub(super) fn decode_exact_num(s: &str) -> Result<ExactNum, String> {
     let (body, p) = split_prec(s);
     let mut cc = Consts::new().map_err(|e| alloc::format!("{e:?}"))?;
-    let n = ExactNum::parse(body, Radix::Dec, p, RoundingMode::ToEven, &mut cc);
+    let n = ExactNum::parse_body(body, Radix::Dec, p, RoundingMode::ToEven, &mut cc);
     if n.is_nan() && !body.eq_ignore_ascii_case("nan") && !body.eq_ignore_ascii_case("err") {
         return Err(alloc::format!("invalid exact decimal: {body}"));
     }

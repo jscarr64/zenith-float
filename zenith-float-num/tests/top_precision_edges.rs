@@ -184,7 +184,6 @@ fn binary_ops_at_the_top_of_the_precision_range_are_never_invalid() -> Result<()
 
 #[test]
 fn sqr_div_exact_and_siblings_at_the_top_are_never_invalid() -> Result<(), String> {
-    let mut cc = Consts::new().map_err(|e| format!("{e:?}"))?;
     for p in top_precisions()? {
         let d = MAX_PRECISION.checked_sub(p).ok_or("d")?;
         for rm in MODES {
@@ -218,11 +217,6 @@ fn sqr_div_exact_and_siblings_at_the_top_are_never_invalid() -> Result<(), Strin
                 &n(-4).reciprocal(p, rm),
                 &n(-1).div(&n(4), WORD_BIT_SIZE, RoundingMode::ToEven),
             )?;
-            valid(
-                &format!("log_2(8) {at}"),
-                &n(8).log(&n(2), p, rm, &mut cc),
-                &n(3),
-            )?;
         }
         for (a, b) in SIGNED {
             let what = format!("div_exact({a}, {b}) p=MAX-{d}");
@@ -242,6 +236,45 @@ fn sqr_div_exact_and_siblings_at_the_top_are_never_invalid() -> Result<(), Strin
         }
         valid(&format!("new p=MAX-{d}"), &ExactNum::new(p), &n(0))?;
     }
+    Ok(())
+}
+
+/// `log_2(8)` at the top precisions: 10 precisions x 7 rounding modes = 70 calls, each a full `log` at about 2^24 bits.
+/// The log constants at that size cost minutes per call, so this is heavy and ignored by default; set `ZF_TOP_LOG_HEAVY`
+/// (any non-empty value) to run all 70 calls. Unset or empty, this ignored test skips with a visible SKIP line and runs
+/// nothing, as `la3_qr_hilbert_256_contains_by_heavy_tier` does for `ZB_QR_HEAVY_DIR`.
+#[test]
+#[ignore = "heavy: 70 log_2(8) calls at about 2^24 bits; set ZF_TOP_LOG_HEAVY=1 and run under popslot with a large --mem"]
+fn log_2_at_the_top_is_never_invalid() -> Result<(), String> {
+    match std::env::var("ZF_TOP_LOG_HEAVY") {
+        Ok(v) if !v.is_empty() => {}
+        Ok(_) | Err(std::env::VarError::NotPresent) => {
+            println!("SKIP log_2_at_the_top_is_never_invalid: ZF_TOP_LOG_HEAVY unset, 0 of 70 log_2(8) calls run");
+            return Ok(());
+        }
+        Err(std::env::VarError::NotUnicode(v)) => {
+            return Err(format!("ZF_TOP_LOG_HEAVY is not unicode: {v:?}"))
+        }
+    }
+    let mut cc = Consts::new().map_err(|e| format!("{e:?}"))?;
+    let mut calls = 0usize;
+    for p in top_precisions()? {
+        let d = MAX_PRECISION.checked_sub(p).ok_or("d")?;
+        for rm in MODES {
+            let at = format!("p=MAX-{d} {rm:?}");
+            let lg = n(8).log(&n(2), p, rm, &mut cc);
+            // P4a: at MAX an exact log result is not flagged. Checked before the value so a wrong value does not hide
+            // the flag.
+            if p == MAX_PRECISION && !lg.is_nan() && lg.inexact() {
+                return Err(format!(
+                    "log_2(8) {at}: the exact result 3 is flagged inexact"
+                ));
+            }
+            valid(&format!("log_2(8) {at}"), &lg, &n(3))?;
+            calls += 1;
+        }
+    }
+    println!("TOPLOG log_2(8) calls={calls}");
     Ok(())
 }
 

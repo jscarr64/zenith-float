@@ -70,13 +70,15 @@ fn to_exact(bits: u16, f: Layout, p: usize) -> ExactNum {
     let mag = match f.kind(bits) {
         FpCategory::Nan => return crate::NAN,
         FpCategory::Infinite => return if neg { crate::INF_NEG } else { crate::INF_POS },
-        FpCategory::Zero => ExactNum::from_u8(0, p),
+        FpCategory::Zero => ExactNum::from_u8_body(0, p),
         // (-1)^s * m * 2^(1 - bias - frac)
-        FpCategory::Subnormal => {
-            ExactNum::from_u64(u64::from(m), p).ldexp(1 - f.bias - fr, p, RoundingMode::None)
-        }
+        FpCategory::Subnormal => ExactNum::from_u64_body(u64::from(m), p).ldexp_body(
+            1 - f.bias - fr,
+            p,
+            RoundingMode::None,
+        ),
         // (-1)^s * (2^frac + m) * 2^(e - bias - frac)
-        FpCategory::Normal => ExactNum::from_u64(u64::from(m | f.hidden()), p).ldexp(
+        FpCategory::Normal => ExactNum::from_u64_body(u64::from(m | f.hidden()), p).ldexp_body(
             Exponent::from(e) - f.bias - fr,
             p,
             RoundingMode::None,
@@ -306,6 +308,15 @@ macro_rules! impl_half {
             /// the word size). Exact for every finite pattern, subnormals included; \(-0\) keeps its
             /// sign; \(\pm\infty\) maps to `INF_POS` / `INF_NEG`; every NaN maps to `NAN`.
             pub fn to_exact(self, p: usize) -> ExactNum {
+                if !crate::defs::precision_in_range(p) {
+                    return crate::defs::Refuse::refused();
+                }
+                self.to_exact_body(p)
+            }
+
+            /// Body of [`Self::to_exact`]: the same computation without the ceiling check, for the
+            /// kernels at working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+            pub(crate) fn to_exact_body(self, p: usize) -> ExactNum {
                 to_exact(self.0, $fmt, p)
             }
 

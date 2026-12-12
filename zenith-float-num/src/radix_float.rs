@@ -58,9 +58,24 @@ impl RadixFloat {
         rm: RoundingMode,
         cc: &mut Consts,
     ) -> Result<Self, Error> {
+        if p != usize::MAX && !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::parse_body(s, radix, p, rm, cc)
+    }
+
+    /// Body of [`Self::parse`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn parse_body(
+        s: &str,
+        radix: Radix,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Result<Self, Error> {
         Radix::try_new(radix.value())?;
         Ok(Self {
-            value: ExactNum::parse(s, radix, p, rm, cc),
+            value: ExactNum::parse_body(s, radix, p, rm, cc),
             radix,
         })
     }

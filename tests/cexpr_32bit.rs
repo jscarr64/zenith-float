@@ -23,7 +23,7 @@ fn cexpr_unrepresentable_cancellation_is_an_error() -> Result<(), Box<dyn std::e
         Consts::new()?,
         EXPONENT_MIN,
         EXPONENT_MAX,
-    );
+    )?;
     let x = ExactComplex::new(
         ExactNum::from_u8(1, 64).ldexp(k, 64, RoundingMode::None),
         ExactNum::new(64),

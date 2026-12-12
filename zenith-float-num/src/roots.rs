@@ -36,7 +36,16 @@ fn below_tol(x: &ExactNum, tol: &ExactNum) -> bool {
 
 /// Suggested absolute tolerance `2^{ROOT_DEFAULT_TOL}` at precision `p`.
 pub fn root_default_tol(p: usize, rm: RoundingMode) -> ExactNum {
-    ExactNum::from_u8(1, p).ldexp(Exponent::from(ROOT_DEFAULT_TOL), p, rm)
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    root_default_tol_body(p, rm)
+}
+
+/// Body of [`root_default_tol`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn root_default_tol_body(p: usize, rm: RoundingMode) -> ExactNum {
+    ExactNum::from_u8_body(1, p).ldexp_body(Exponent::from(ROOT_DEFAULT_TOL), p, rm)
 }
 
 fn bisect_counted<F>(
@@ -60,16 +69,19 @@ where
     if !opposite_signs(&fa, &fb) {
         return None;
     }
-    let two = ExactNum::from_u8(2, wrk);
+    let two = ExactNum::from_u8_body(2, wrk);
     let mut k = 0usize;
     loop {
         k += 1;
-        let mid =
-            ExactNum::add_ref(&a, &b, wrk, RoundingMode::None).div(&two, wrk, RoundingMode::None);
+        let mid = ExactNum::add_ref_body(&a, &b, wrk, RoundingMode::None).div_body(
+            &two,
+            wrk,
+            RoundingMode::None,
+        );
         if !strictly_inside(&mid, &a, &b) {
             // The bracket is two adjacent working-precision values: `tol` is below resolution.
             let mut out = mid;
-            let _ = out.set_precision(p, rm);
+            let _ = out.set_precision_body(p, rm);
             return Some((out, k));
         }
         let fm = f(&mid, wrk, RoundingMode::None, cc);
@@ -85,12 +97,12 @@ where
         }
         if fm.is_zero()
             || below_tol(
-                &ExactNum::sub_ref(&b, &a, wrk, RoundingMode::None).abs(),
+                &ExactNum::sub_ref_body(&b, &a, wrk, RoundingMode::None).abs(),
                 tol,
             )
         {
             let mut out = mid;
-            let _ = out.set_precision(p, rm);
+            let _ = out.set_precision_body(p, rm);
             return Some((out, k));
         }
         let _ = fb;
@@ -99,6 +111,26 @@ where
 
 /// Bisection on `[a, b]`. `None` if `f(a)` and `f(b)` do not have opposite signs.
 pub fn bisect<F>(
+    f: F,
+    a: &ExactNum,
+    b: &ExactNum,
+    tol: &ExactNum,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNum>
+where
+    F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
+{
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    bisect_body(f, a, b, tol, p, rm, cc)
+}
+
+/// Body of [`bisect`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn bisect_body<F>(
     f: F,
     a: &ExactNum,
     b: &ExactNum,
@@ -148,8 +180,8 @@ where
             return None;
         }
         let y_zero = y.is_zero();
-        let step = y.div(&d, wrk, RoundingMode::None);
-        x = x.sub(&step, wrk, RoundingMode::None);
+        let step = y.div_body(&d, wrk, RoundingMode::None);
+        x = x.sub_body(&step, wrk, RoundingMode::None);
         if !finite(&x) {
             return None;
         }
@@ -160,7 +192,7 @@ where
                 i128::from(es) + i128::try_from(p).unwrap_or(i128::MAX) + 8 <= i128::from(ex)
             });
         if y_zero || at_resolution || below_tol(&step.abs(), tol) {
-            let _ = x.set_precision(p, rm);
+            let _ = x.set_precision_body(p, rm);
             return Some((x, k));
         }
     }
@@ -169,6 +201,27 @@ where
 
 /// Newton–Raphson from `x0` with exact derivative `df`.
 pub fn newton<F, D>(
+    f: F,
+    df: D,
+    x0: &ExactNum,
+    arg3: NewtonOptions<'_>,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNum>
+where
+    F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
+    D: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
+{
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    newton_body(f, df, x0, arg3, p, rm, cc)
+}
+
+/// Body of [`newton`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn newton_body<F, D>(
     f: F,
     df: D,
     x0: &ExactNum,
@@ -209,7 +262,7 @@ where
         return None;
     }
     let wrk = work_p(p);
-    let two = ExactNum::from_u8(2, wrk);
+    let two = ExactNum::from_u8_body(2, wrk);
     let mut fa = f(&a, wrk, RoundingMode::None, cc);
     let mut fb = f(&b, wrk, RoundingMode::None, cc);
     if !opposite_signs(&fa, &fb) {
@@ -218,21 +271,21 @@ where
     let mut k = 0usize;
     loop {
         k += 1;
-        let den = ExactNum::sub_ref(&fb, &fa, wrk, RoundingMode::None);
+        let den = ExactNum::sub_ref_body(&fb, &fa, wrk, RoundingMode::None);
         if den.is_zero() {
             return None;
         }
-        let c = ExactNum::mul_ref(&a, &fb, wrk, RoundingMode::None)
-            .sub(
-                &ExactNum::mul_ref(&b, &fa, wrk, RoundingMode::None),
+        let c = ExactNum::mul_ref_body(&a, &fb, wrk, RoundingMode::None)
+            .sub_body(
+                &ExactNum::mul_ref_body(&b, &fa, wrk, RoundingMode::None),
                 wrk,
                 RoundingMode::None,
             )
-            .div(&den, wrk, RoundingMode::None);
+            .div_body(&den, wrk, RoundingMode::None);
         if finite(&c) && !strictly_inside(&c, &a, &b) {
             // The secant point hit an endpoint: the bracket is at working resolution.
             let mut out = c;
-            let _ = out.set_precision(p, rm);
+            let _ = out.set_precision_body(p, rm);
             return Some((out, k));
         }
         let fc = f(&c, wrk, RoundingMode::None, cc);
@@ -241,28 +294,48 @@ where
         }
         if fc.is_zero()
             || below_tol(
-                &ExactNum::sub_ref(&b, &a, wrk, RoundingMode::None).abs(),
+                &ExactNum::sub_ref_body(&b, &a, wrk, RoundingMode::None).abs(),
                 tol,
             )
         {
             let mut out = c;
-            let _ = out.set_precision(p, rm);
+            let _ = out.set_precision_body(p, rm);
             return Some((out, k));
         }
         if opposite_signs(&fa, &fc) {
             b = c;
             fb = fc;
-            fa = fa.div(&two, wrk, RoundingMode::None);
+            fa = fa.div_body(&two, wrk, RoundingMode::None);
         } else {
             a = c;
             fa = fc;
-            fb = fb.div(&two, wrk, RoundingMode::None);
+            fb = fb.div_body(&two, wrk, RoundingMode::None);
         }
     }
 }
 
 /// Illinois (modified regula falsi) on `[a, b]`.
 pub fn illinois<F>(
+    f: F,
+    a: &ExactNum,
+    b: &ExactNum,
+    tol: &ExactNum,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNum>
+where
+    F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
+{
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    illinois_body(f, a, b, tol, p, rm, cc)
+}
+
+/// Body of [`illinois`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn illinois_body<F>(
     f: F,
     a: &ExactNum,
     b: &ExactNum,
@@ -316,14 +389,14 @@ where
     }
     let wrk = work_p(p);
     let none = RoundingMode::None;
-    let one = ExactNum::from_u8(1, wrk);
-    let two = ExactNum::from_u8(2, wrk);
+    let one = ExactNum::from_u8_body(1, wrk);
+    let two = ExactNum::from_u8_body(2, wrk);
     let half_tol = if tol.is_negative() {
-        tol.neg_via_mul().div(&two, wrk, none)
+        tol.neg_via_mul().div_body(&two, wrk, none)
     } else {
-        ExactNum::div_ref(tol, &two, wrk, none)
+        ExactNum::div_ref_body(tol, &two, wrk, none)
     };
-    let eps2 = ExactNum::from_u8(1, wrk).ldexp(1 - wrk as Exponent, wrk, none);
+    let eps2 = ExactNum::from_u8_body(1, wrk).ldexp_body(1 - wrk as Exponent, wrk, none);
     let mut fa = f(&a, wrk, none, cc);
     let mut fb = f(&b, wrk, none, cc);
     if !opposite_signs(&fa, &fb) {
@@ -331,7 +404,7 @@ where
     }
     let mut c = a.clone();
     let mut fc = fa.clone();
-    let mut d = ExactNum::sub_ref(&b, &a, wrk, none);
+    let mut d = ExactNum::sub_ref_body(&b, &a, wrk, none);
     let mut e = d.clone();
     let mut k = 0usize;
     loop {
@@ -339,7 +412,7 @@ where
         if same_sign(&fb, &fc) {
             c = a.clone();
             fc = fa.clone();
-            d = ExactNum::sub_ref(&b, &a, wrk, none);
+            d = ExactNum::sub_ref_body(&b, &a, wrk, none);
             e = d.clone();
         }
         if abs_lt(&fc, &fb) {
@@ -351,32 +424,35 @@ where
             fc = fa.clone();
         }
         let tol1 = if b.is_negative() {
-            b.neg_via_mul().mul(&eps2, wrk, none)
+            b.neg_via_mul().mul_body(&eps2, wrk, none)
         } else {
-            ExactNum::mul_ref(&eps2, &b, wrk, none)
+            ExactNum::mul_ref_body(&eps2, &b, wrk, none)
         }
-        .add(&half_tol, wrk, none);
-        let m = ExactNum::sub_ref(&c, &b, wrk, none).div(&two, wrk, none);
+        .add_body(&half_tol, wrk, none);
+        let m = ExactNum::sub_ref_body(&c, &b, wrk, none).div_body(&two, wrk, none);
         if fb.is_zero() || !abs_lt(&tol1, &m) {
             let mut out = b;
-            let _ = out.set_precision(p, rm);
+            let _ = out.set_precision_body(p, rm);
             return Some((out, k));
         }
         if !abs_lt(&e, &tol1) && abs_lt(&fb, &fa) {
             // Secant (a == c) or inverse quadratic interpolation, as the correction p/q.
-            let s = ExactNum::div_ref(&fb, &fa, wrk, none);
-            let two_m = ExactNum::from_u8(2, wrk).mul(&m, wrk, none);
+            let s = ExactNum::div_ref_body(&fb, &fa, wrk, none);
+            let two_m = ExactNum::from_u8_body(2, wrk).mul_body(&m, wrk, none);
             let (mut pn, mut q) = if a.compare(&c) == Some(0) {
-                (two_m.mul(&s, wrk, none), s.neg().add(&one, wrk, none))
+                (
+                    two_m.mul_body(&s, wrk, none),
+                    s.neg().add_body(&one, wrk, none),
+                )
             } else {
-                let qa = fa.div(&fc, wrk, none);
-                let r = ExactNum::div_ref(&fb, &fc, wrk, none);
+                let qa = fa.div_body(&fc, wrk, none);
+                let r = ExactNum::div_ref_body(&fb, &fc, wrk, none);
                 let inner = two_m
-                    .mul(&qa, wrk, none)
-                    .mul(&ExactNum::sub_ref(&qa, &r, wrk, none), wrk, none)
-                    .sub(
-                        &a.neg().add(&b, wrk, none).mul(
-                            &ExactNum::from_u8(1, wrk).neg().add(&r, wrk, none),
+                    .mul_body(&qa, wrk, none)
+                    .mul_body(&ExactNum::sub_ref_body(&qa, &r, wrk, none), wrk, none)
+                    .sub_body(
+                        &a.neg().add_body(&b, wrk, none).mul_body(
+                            &ExactNum::from_u8_body(1, wrk).neg().add_body(&r, wrk, none),
                             wrk,
                             none,
                         ),
@@ -384,29 +460,36 @@ where
                         none,
                     );
                 let den = qa
-                    .sub(&one, wrk, none)
-                    .mul(&r.sub(&one, wrk, none), wrk, none)
-                    .mul(
-                        &ExactNum::from_u8(1, wrk).neg().add(&s, wrk, none),
+                    .sub_body(&one, wrk, none)
+                    .mul_body(&r.sub_body(&one, wrk, none), wrk, none)
+                    .mul_body(
+                        &ExactNum::from_u8_body(1, wrk).neg().add_body(&s, wrk, none),
                         wrk,
                         none,
                     );
-                (s.mul(&inner, wrk, none), den)
+                (s.mul_body(&inner, wrk, none), den)
             };
             if pn.is_positive() {
                 q = q.neg();
             } else {
                 pn = pn.neg();
             }
-            let lim1 = ExactNum::from_u8(3, wrk)
-                .mul(&m, wrk, none)
-                .mul(&q, wrk, none)
-                .sub(&ExactNum::mul_ref(&tol1, &q, wrk, none).abs(), wrk, none);
-            let lim2 = e.mul(&q, wrk, none).abs();
+            let lim1 = ExactNum::from_u8_body(3, wrk)
+                .mul_body(&m, wrk, none)
+                .mul_body(&q, wrk, none)
+                .sub_body(
+                    &ExactNum::mul_ref_body(&tol1, &q, wrk, none).abs(),
+                    wrk,
+                    none,
+                );
+            let lim2 = e.mul_body(&q, wrk, none).abs();
             let lim = if lt(&lim1, &lim2) { lim1 } else { lim2 };
-            if lt(&ExactNum::from_u8(2, wrk).mul(&pn, wrk, none), &lim) {
+            if lt(
+                &ExactNum::from_u8_body(2, wrk).mul_body(&pn, wrk, none),
+                &lim,
+            ) {
                 e = d;
-                d = pn.div(&q, wrk, none);
+                d = pn.div_body(&q, wrk, none);
             } else {
                 d = m.clone();
                 e = m.clone();
@@ -418,11 +501,11 @@ where
         a = b.clone();
         fa = fb;
         b = if abs_lt(&tol1, &d) {
-            b.add(&d, wrk, none)
+            b.add_body(&d, wrk, none)
         } else if m.is_positive() {
-            b.add(&tol1, wrk, none)
+            b.add_body(&tol1, wrk, none)
         } else {
-            b.sub(&tol1, wrk, none)
+            b.sub_body(&tol1, wrk, none)
         };
         fb = f(&b, wrk, none, cc);
         if !finite(&fb) {
@@ -433,6 +516,26 @@ where
 
 /// Brent's method (bisection + secant + inverse quadratic) on `[a, b]`.
 pub fn brent<F>(
+    f: F,
+    a: &ExactNum,
+    b: &ExactNum,
+    tol: &ExactNum,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNum>
+where
+    F: FnMut(&ExactNum, usize, RoundingMode, &mut Consts) -> ExactNum,
+{
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    brent_body(f, a, b, tol, p, rm, cc)
+}
+
+/// Body of [`brent`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn brent_body<F>(
     f: F,
     a: &ExactNum,
     b: &ExactNum,

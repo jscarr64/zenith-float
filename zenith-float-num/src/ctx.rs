@@ -3,6 +3,7 @@
 //! Context is used in expressions returning `ExactNum`.
 
 use crate::Consts;
+use crate::Error;
 use crate::ExactNum;
 use crate::Exponent;
 use crate::RoundingMode;
@@ -23,14 +24,26 @@ impl Context {
     /// Create a new context.
     /// The value of `emin` will be clamped to a range between EXPONENT_MIN and 0.
     /// The value of `emax` will be clamped to a range between 0 and EXPONENT_MAX.
-    pub fn new(p: usize, rm: RoundingMode, cc: Consts, emin: Exponent, emax: Exponent) -> Self {
-        Context {
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns `Err(Error::InvalidArgument)`, so no
+    /// `Context` ever holds a precision above the ceiling.
+    pub fn new(
+        p: usize,
+        rm: RoundingMode,
+        cc: Consts,
+        emin: Exponent,
+        emax: Exponent,
+    ) -> Result<Self, Error> {
+        if !crate::defs::precision_in_range(p) {
+            return Err(Error::InvalidArgument);
+        }
+        Ok(Context {
             cc,
             p,
             rm,
             emin: emin.clamp(EXPONENT_MIN, 0),
             emax: emax.clamp(0, EXPONENT_MAX),
-        }
+        })
     }
 
     /// Destructures the context and returns its parts: target precision, rounding mode,
@@ -47,8 +60,15 @@ impl Context {
     }
 
     /// Sets the precision of the context.
-    pub fn set_precision(&mut self, p: usize) {
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns `Err(Error::InvalidArgument)` and
+    /// leaves the precision unchanged.
+    pub fn set_precision(&mut self, p: usize) -> Result<(), Error> {
+        if !crate::defs::precision_in_range(p) {
+            return Err(Error::InvalidArgument);
+        }
         self.p = p;
+        Ok(())
     }
 
     /// Sets the rounding mode of the context.
@@ -359,7 +379,7 @@ mod tests {
 
     #[test]
     fn with_rounding_mode_restores() -> Result<(), crate::Error> {
-        let mut ctx = Context::new(128, RoundingMode::ToEven, Consts::new()?, -1000, 1000);
+        let mut ctx = Context::new(128, RoundingMode::ToEven, Consts::new()?, -1000, 1000)?;
         let inner = ctx.with_rounding_mode(RoundingMode::Down, |c| c.rounding_mode());
         assert_eq!(inner, RoundingMode::Down);
         assert_eq!(ctx.rounding_mode(), RoundingMode::ToEven);

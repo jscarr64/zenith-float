@@ -33,7 +33,13 @@ pub struct ExactNumPoly {
 
 impl ExactNumPoly {
     /// Zero polynomial at `(p, rm)`.
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused polynomial: one
+    /// coefficient, `NaN(InvalidArgument)`, with stored precision 0.
     pub fn zero(p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
         Self {
             coeffs: Vec::new(),
             p,
@@ -42,13 +48,37 @@ impl ExactNumPoly {
     }
 
     /// Constant `1` at `(p, rm)`.
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused polynomial: one coefficient, `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
+    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
     pub fn one(p: usize, rm: RoundingMode) -> Self {
-        Self::from_coeffs(p, rm, &[ExactNum::from_u8(1, p)])
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::one_body(p, rm)
+    }
+
+    /// Body of [`Self::one`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn one_body(p: usize, rm: RoundingMode) -> Self {
+        Self::from_coeffs_body(p, rm, &[ExactNum::from_u8_body(1, p)])
     }
 
     /// Build from coefficients, lowest degree first. Each coefficient is
     /// rounded to `(p, rm)`. Leading zeros are stripped.
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused polynomial: one coefficient, `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
+    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
     pub fn from_coeffs(p: usize, rm: RoundingMode, coeffs: &[ExactNum]) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::from_coeffs_body(p, rm, coeffs)
+    }
+
+    /// Body of [`Self::from_coeffs`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn from_coeffs_body(p: usize, rm: RoundingMode, coeffs: &[ExactNum]) -> Self {
         let mut out = Vec::with_capacity(coeffs.len());
         for c in coeffs {
             let y = c.rounded_to(p, rm);
@@ -60,9 +90,24 @@ impl ExactNumPoly {
     }
 
     /// Coefficients from `i64` values, lowest degree first.
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused polynomial: one coefficient, `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
+    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
     pub fn from_i64_coeffs(p: usize, rm: RoundingMode, coeffs: &[i64]) -> Self {
-        let xs: Vec<ExactNum> = coeffs.iter().map(|&k| ExactNum::from_i64(k, p)).collect();
-        Self::from_coeffs(p, rm, &xs)
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::from_i64_coeffs_body(p, rm, coeffs)
+    }
+
+    /// Body of [`Self::from_i64_coeffs`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn from_i64_coeffs_body(p: usize, rm: RoundingMode, coeffs: &[i64]) -> Self {
+        let xs: Vec<ExactNum> = coeffs
+            .iter()
+            .map(|&k| ExactNum::from_i64_body(k, p))
+            .collect();
+        Self::from_coeffs_body(p, rm, &xs)
     }
 
     /// Stored construction precision.
@@ -99,14 +144,14 @@ impl ExactNumPoly {
         self.coeffs
             .get(k)
             .cloned()
-            .unwrap_or_else(|| ExactNum::new(self.p))
+            .unwrap_or_else(|| ExactNum::new_body(self.p))
     }
 
     fn leading(&self) -> ExactNum {
         self.coeffs
             .last()
             .cloned()
-            .unwrap_or_else(|| ExactNum::new(self.p))
+            .unwrap_or_else(|| ExactNum::new_body(self.p))
     }
 
     fn all_finite(&self) -> bool {
@@ -128,53 +173,109 @@ impl ExactNumPoly {
     /// `cc` is accepted for signature uniformity with other numeric methods;
     /// Horner uses only add and fused multiply-add.
     pub fn eval(&self, x: &ExactNum, p: usize, rm: RoundingMode, _cc: &mut Consts) -> ExactNum {
-        ExactNum::polyval(&self.coeffs, x, p, rm)
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.eval_body(x, p, rm, _cc)
+    }
+
+    /// Body of [`Self::eval`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn eval_body(
+        &self,
+        x: &ExactNum,
+        p: usize,
+        rm: RoundingMode,
+        _cc: &mut Consts,
+    ) -> ExactNum {
+        ExactNum::polyval_body(&self.coeffs, x, p, rm)
     }
 
     /// Coefficient-wise sum at precision `p`.
     pub fn add(&self, rhs: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.add_body(rhs, p, rm)
+    }
+
+    /// Body of [`Self::add`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn add_body(&self, rhs: &Self, p: usize, rm: RoundingMode) -> Self {
         let n = self.coeffs.len().max(rhs.coeffs.len());
         let mut out = Vec::with_capacity(n);
         for i in 0..n {
             let a = self.coeff(i);
             let b = rhs.coeff(i);
-            out.push(a.add(&b, p, rm));
+            out.push(a.add_body(&b, p, rm));
         }
-        Self::from_coeffs(p, rm, &out)
+        Self::from_coeffs_body(p, rm, &out)
     }
 
     /// Coefficient-wise difference at precision `p`.
     pub fn sub(&self, rhs: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.sub_body(rhs, p, rm)
+    }
+
+    /// Body of [`Self::sub`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn sub_body(&self, rhs: &Self, p: usize, rm: RoundingMode) -> Self {
         let n = self.coeffs.len().max(rhs.coeffs.len());
         let mut out = Vec::with_capacity(n);
         for i in 0..n {
             let a = self.coeff(i);
             let b = rhs.coeff(i);
-            out.push(a.sub(&b, p, rm));
+            out.push(a.sub_body(&b, p, rm));
         }
-        Self::from_coeffs(p, rm, &out)
+        Self::from_coeffs_body(p, rm, &out)
     }
 
     /// Schoolbook product at precision `p`.
     pub fn mul(&self, rhs: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.mul_body(rhs, p, rm)
+    }
+
+    /// Body of [`Self::mul`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn mul_body(&self, rhs: &Self, p: usize, rm: RoundingMode) -> Self {
         if self.is_zero() || rhs.is_zero() {
             return Self::zero(p, rm);
         }
         let n = self.coeffs.len() + rhs.coeffs.len() - 1;
-        let mut out = vec![ExactNum::new(p); n];
+        let mut out = vec![ExactNum::new_body(p); n];
         for (i, a) in self.coeffs.iter().enumerate() {
             for (j, b) in rhs.coeffs.iter().enumerate() {
-                let t = ExactNum::mul_ref(a, b, p, rm);
-                out[i + j] = t.add(&out[i + j], p, rm);
+                let t = ExactNum::mul_ref_body(a, b, p, rm);
+                out[i + j] = t.add_body(&out[i + j], p, rm);
             }
         }
-        Self::from_coeffs(p, rm, &out)
+        Self::from_coeffs_body(p, rm, &out)
     }
 
     /// Polynomial division: `self = q·g + r` with `deg r < deg g`.
     ///
     /// `None` if `g` is the zero polynomial or a coefficient is non-finite.
     pub fn div_rem(&self, g: &Self, p: usize, rm: RoundingMode) -> Option<(Self, Self)> {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.div_rem_body(g, p, rm)
+    }
+
+    /// Body of [`Self::div_rem`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn div_rem_body(
+        &self,
+        g: &Self,
+        p: usize,
+        rm: RoundingMode,
+    ) -> Option<(Self, Self)> {
         if g.is_zero() || !self.all_finite() || !g.all_finite() {
             return None;
         }
@@ -185,7 +286,7 @@ impl ExactNumPoly {
         }
         let mut r = self.coeffs.clone();
         for c in &mut r {
-            let _ = c.set_precision(p, rm);
+            let _ = c.set_precision_body(p, rm);
         }
         while r.last().is_some_and(|c| c.is_zero()) {
             r.pop();
@@ -195,26 +296,29 @@ impl ExactNumPoly {
         }
         let deg_f = r.len() - 1;
         let mut q = if deg_f >= deg_g {
-            vec![ExactNum::new(p); deg_f - deg_g + 1]
+            vec![ExactNum::new_body(p); deg_f - deg_g + 1]
         } else {
             Vec::new()
         };
         while r.len() > deg_g {
             let deg_r = r.len() - 1;
             let shift = deg_r - deg_g;
-            let t = ExactNum::div_ref(&r[deg_r], &lc_g, p, rm);
-            let slot = core::mem::replace(&mut q[shift], ExactNum::new(p));
-            q[shift] = slot.add(&t, p, rm);
+            let t = ExactNum::div_ref_body(&r[deg_r], &lc_g, p, rm);
+            let slot = core::mem::replace(&mut q[shift], ExactNum::new_body(p));
+            q[shift] = slot.add_body(&t, p, rm);
             for i in 0..=deg_g {
-                let term = g.coeff(i).mul(&t, p, rm);
+                let term = g.coeff(i).mul_body(&t, p, rm);
                 let idx = i + shift;
-                r[idx] = term.neg().add(&r[idx], p, rm);
+                r[idx] = term.neg().add_body(&r[idx], p, rm);
             }
             while r.last().is_some_and(|c| c.is_zero()) {
                 r.pop();
             }
         }
-        Some((Self::from_coeffs(p, rm, &q), Self::from_coeffs(p, rm, &r)))
+        Some((
+            Self::from_coeffs_body(p, rm, &q),
+            Self::from_coeffs_body(p, rm, &r),
+        ))
     }
 
     fn integer_content(&self) -> Option<ExactInt> {
@@ -246,13 +350,13 @@ impl ExactNumPoly {
         }
         let mut s = if let Some(cont) = self.integer_content() {
             if !cont.is_zero() && !cont.is_one() {
-                let d = cont.to_exact_num(p, rm);
+                let d = cont.to_exact_num_body(p, rm);
                 let xs: Vec<ExactNum> = self
                     .coeffs
                     .iter()
-                    .map(|c| ExactNum::div_ref(c, &d, p, rm))
+                    .map(|c| ExactNum::div_ref_body(c, &d, p, rm))
                     .collect();
-                Self::from_coeffs(p, rm, &xs)
+                Self::from_coeffs_body(p, rm, &xs)
             } else {
                 self.clone()
             }
@@ -270,8 +374,12 @@ impl ExactNumPoly {
         if lc.is_zero() {
             return s;
         }
-        let xs: Vec<ExactNum> = s.coeffs.into_iter().map(|c| c.div(&lc, p, rm)).collect();
-        Self::from_coeffs(p, rm, &xs)
+        let xs: Vec<ExactNum> = s
+            .coeffs
+            .into_iter()
+            .map(|c| c.div_body(&lc, p, rm))
+            .collect();
+        Self::from_coeffs_body(p, rm, &xs)
     }
 
     /// GCD, returned monic.
@@ -282,13 +390,22 @@ impl ExactNumPoly {
     /// final monic coefficients are rounded, once each, to `(p, rm)`. A scale that cannot be
     /// represented gives a NaN coefficient. Non-finite coefficients take the Euclidean path below.
     pub fn gcd(&self, other: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.gcd_body(other, p, rm)
+    }
+
+    /// Body of [`Self::gcd`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn gcd_body(&self, other: &Self, p: usize, rm: RoundingMode) -> Self {
         if self.is_zero() && other.is_zero() {
             return Self::zero(p, rm);
         }
         if self.all_finite() && other.all_finite() {
             return match (self.scaled_int_coeffs(), other.scaled_int_coeffs()) {
                 (Some(a), Some(b)) => Self::monic_from_int(&int_poly_gcd(a, b), p, rm),
-                _ => Self::from_coeffs(
+                _ => Self::from_coeffs_body(
                     p,
                     rm,
                     &[ExactNum::nan(Some(crate::Error::MemoryAllocation))],
@@ -301,7 +418,7 @@ impl ExactNumPoly {
         let mut steps = 0;
         while !b.is_zero() && steps < max_steps {
             steps += 1;
-            let Some((_, r)) = a.div_rem(&b, p, rm) else {
+            let Some((_, r)) = a.div_rem_body(&b, p, rm) else {
                 break;
             };
             a = b;
@@ -326,7 +443,7 @@ impl ExactNumPoly {
                     return Some(ExactInt::zero());
                 }
                 let w = c.mantissa_max_bit_len()?;
-                let x = c.ldexp_ref(k, w, RoundingMode::None);
+                let x = c.ldexp_ref_body(k, w, RoundingMode::None);
                 if !x.is_int() {
                     return None;
                 }
@@ -343,54 +460,92 @@ impl ExactNumPoly {
         };
         let exact = |x: &ExactInt| {
             let w = x.bit_length().max(1).div_ceil(WORD_BIT_SIZE) * WORD_BIT_SIZE;
-            x.to_exact_num(w, RoundingMode::None)
+            x.to_exact_num_body(w, RoundingMode::None)
         };
         let lcn = exact(lc);
         let xs: Vec<ExactNum> = v
             .iter()
-            .map(|c| ExactNum::div_ref(&exact(c), &lcn, p, rm))
+            .map(|c| ExactNum::div_ref_body(&exact(c), &lcn, p, rm))
             .collect();
-        Self::from_coeffs(p, rm, &xs)
+        Self::from_coeffs_body(p, rm, &xs)
     }
 
     /// Composition `self(g(x))` by Horner at precision `p`.
     pub fn compose(&self, g: &Self, p: usize, rm: RoundingMode, _cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.compose_body(g, p, rm, _cc)
+    }
+
+    /// Body of [`Self::compose`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn compose_body(
+        &self,
+        g: &Self,
+        p: usize,
+        rm: RoundingMode,
+        _cc: &mut Consts,
+    ) -> Self {
         if self.is_zero() {
             return Self::zero(p, rm);
         }
-        let mut acc = Self::from_coeffs(p, rm, &[self.leading()]);
+        let mut acc = Self::from_coeffs_body(p, rm, &[self.leading()]);
         for c in self.coeffs.iter().rev().skip(1) {
-            acc = acc.mul(g, p, rm);
-            acc = acc.add(&Self::from_coeffs(p, rm, core::slice::from_ref(c)), p, rm);
+            acc = acc.mul_body(g, p, rm);
+            acc = acc.add_body(
+                &Self::from_coeffs_body(p, rm, core::slice::from_ref(c)),
+                p,
+                rm,
+            );
         }
         acc
     }
 
-    /// Formal derivative. The derivative of a constant is zero.
+    /// Formal derivative. The derivative of a constant is zero, except for a refused polynomial (stored precision 0,
+    /// see [`Self::from_coeffs`]), whose derivative is refused too, so the refusal is never turned into a zero.
     pub fn derivative(&self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) || self.p == 0 {
+            return crate::defs::Refuse::refused();
+        }
+        self.derivative_body(p, rm)
+    }
+
+    /// Body of [`Self::derivative`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn derivative_body(&self, p: usize, rm: RoundingMode) -> Self {
         if self.coeffs.len() <= 1 {
             return Self::zero(p, rm);
         }
         let mut out = Vec::with_capacity(self.coeffs.len() - 1);
         for (k, c) in self.coeffs.iter().enumerate().skip(1) {
-            let n = ExactNum::from_u32(k as u32, p);
-            out.push(n.mul(c, p, rm));
+            let n = ExactNum::from_u32_body(k as u32, p);
+            out.push(n.mul_body(c, p, rm));
         }
-        Self::from_coeffs(p, rm, &out)
+        Self::from_coeffs_body(p, rm, &out)
     }
 
     /// Indefinite integral with constant term zero.
     pub fn integral(&self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.integral_body(p, rm)
+    }
+
+    /// Body of [`Self::integral`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn integral_body(&self, p: usize, rm: RoundingMode) -> Self {
         if self.is_zero() {
             return Self::zero(p, rm);
         }
         let mut out = Vec::with_capacity(self.coeffs.len() + 1);
-        out.push(ExactNum::new(p));
+        out.push(ExactNum::new_body(p));
         for (k, c) in self.coeffs.iter().enumerate() {
-            let den = ExactNum::from_u32((k + 1) as u32, p);
-            out.push(ExactNum::div_ref(c, &den, p, rm));
+            let den = ExactNum::from_u32_body((k + 1) as u32, p);
+            out.push(ExactNum::div_ref_body(c, &den, p, rm));
         }
-        Self::from_coeffs(p, rm, &out)
+        Self::from_coeffs_body(p, rm, &out)
     }
 
     /// Monic companion matrix of this polynomial, or `None` if the degree is
@@ -398,6 +553,19 @@ impl ExactNumPoly {
     ///
     /// Last column is `(-c₀/cₙ, …, -cₙ₋₁/cₙ)`. Subdiagonal is ones.
     pub fn companion_matrix(&self, p: usize, rm: RoundingMode) -> Option<ExactNumArray> {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.companion_matrix_body(p, rm)
+    }
+
+    /// Body of [`Self::companion_matrix`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn companion_matrix_body(
+        &self,
+        p: usize,
+        rm: RoundingMode,
+    ) -> Option<ExactNumArray> {
         let n = self.degree()?;
         if n == 0 || !self.all_finite() {
             return None;
@@ -406,15 +574,15 @@ impl ExactNumPoly {
         if lc.is_zero() {
             return None;
         }
-        let mut vals = vec![ExactNum::new(p); n * n];
+        let mut vals = vec![ExactNum::new_body(p); n * n];
         for i in 1..n {
-            vals[i * n + (i - 1)] = ExactNum::from_u8(1, p);
+            vals[i * n + (i - 1)] = ExactNum::from_u8_body(1, p);
         }
         for i in 0..n {
-            let a = self.coeff(i).div(&lc, p, rm);
+            let a = self.coeff(i).div_body(&lc, p, rm);
             vals[i * n + (n - 1)] = a.neg();
         }
-        ExactNumArray::from_shape(p, n, n, &vals)
+        ExactNumArray::from_shape_body(p, n, n, &vals)
     }
 
     /// Real roots via the companion characteristic equation.
@@ -428,6 +596,20 @@ impl ExactNumPoly {
     /// The zero polynomial returns `None`. A nonzero constant returns an
     /// empty vector. A negative discriminant returns an empty vector.
     pub fn roots_real(
+        &self,
+        p: usize,
+        rm: RoundingMode,
+        _cc: &mut Consts,
+    ) -> Option<Vec<ExactNum>> {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.roots_real_body(p, rm, _cc)
+    }
+
+    /// Body of [`Self::roots_real`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn roots_real_body(
         &self,
         p: usize,
         rm: RoundingMode,
@@ -447,42 +629,44 @@ impl ExactNumPoly {
         let wrk = Self::work_p(p);
         let lc = self.leading();
         if n == 1 {
-            let r = self.coeff(0).div(&lc, wrk, RoundingMode::None).neg();
+            let r = self.coeff(0).div_body(&lc, wrk, RoundingMode::None).neg();
             let mut r = r;
-            let _ = r.set_precision(p, rm);
+            let _ = r.set_precision_body(p, rm);
             return Some(vec![r]);
         }
         // Degree 2: a x² + b x + c = 0. Companion eigenvalues.
         let a = self.coeff(2);
         let b = self.coeff(1);
         let c = self.coeff(0);
-        let four = ExactNum::from_u8(4, wrk);
-        let disc = b.sqr(wrk, RoundingMode::None).sub(
+        let four = ExactNum::from_u8_body(4, wrk);
+        let disc = b.sqr_body(wrk, RoundingMode::None).sub_body(
             &four
-                .mul(&a, wrk, RoundingMode::None)
-                .mul(&c, wrk, RoundingMode::None),
+                .mul_body(&a, wrk, RoundingMode::None)
+                .mul_body(&c, wrk, RoundingMode::None),
             wrk,
             RoundingMode::None,
         );
         if disc.is_negative() {
             return Some(Vec::new());
         }
-        let two_a = ExactNum::from_u8(2, wrk).mul(&a, wrk, RoundingMode::None);
+        let two_a = ExactNum::from_u8_body(2, wrk).mul_body(&a, wrk, RoundingMode::None);
         if two_a.is_zero() {
             return None;
         }
-        let sqrt_d = disc.sqrt(wrk, RoundingMode::None);
+        let sqrt_d = disc.sqrt_body(wrk, RoundingMode::None);
         // `-b + sqrt_d` is `sqrt_d - b`; `-b - sqrt_d` is `-sqrt_d - b` (same value, same rounding).
         let neg_sqrt_d = sqrt_d.neg_via_mul();
-        let mut r1 = sqrt_d
-            .sub(&b, wrk, RoundingMode::None)
-            .div(&two_a, wrk, RoundingMode::None);
-        let mut r0 =
-            neg_sqrt_d
-                .sub(&b, wrk, RoundingMode::None)
-                .div(&two_a, wrk, RoundingMode::None);
-        let _ = r0.set_precision(p, rm);
-        let _ = r1.set_precision(p, rm);
+        let mut r1 =
+            sqrt_d
+                .sub_body(&b, wrk, RoundingMode::None)
+                .div_body(&two_a, wrk, RoundingMode::None);
+        let mut r0 = neg_sqrt_d.sub_body(&b, wrk, RoundingMode::None).div_body(
+            &two_a,
+            wrk,
+            RoundingMode::None,
+        );
+        let _ = r0.set_precision_body(p, rm);
+        let _ = r1.set_precision_body(p, rm);
         if disc.is_zero() {
             Some(vec![r0])
         } else {
@@ -566,6 +750,18 @@ fn int_poly_gcd(a: Vec<ExactInt>, b: Vec<ExactInt>) -> Vec<ExactInt> {
         b = r;
     }
     a
+}
+
+/// A refused polynomial (precision outside `MIN_PRECISION..=MAX_PRECISION`): the one coefficient `NaN(InvalidArgument)`,
+/// stored precision 0.
+impl crate::defs::Refuse for ExactNumPoly {
+    fn refused() -> Self {
+        Self {
+            coeffs: vec![ExactNum::nan(Some(crate::Error::InvalidArgument))],
+            p: 0,
+            rm: RoundingMode::ToEven,
+        }
+    }
 }
 
 #[cfg(test)]

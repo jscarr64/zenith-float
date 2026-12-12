@@ -42,11 +42,11 @@ const DEBYE_SIGN_P: usize = 64;
 type Poly = Vec<ExactNum>;
 
 fn ex_zero() -> ExactNum {
-    ExactNum::new(DEBYE_EXACT_P)
+    ExactNum::new_body(DEBYE_EXACT_P)
 }
 
 fn ex_word(v: u64) -> ExactNum {
-    ExactNum::from_word(v, WORD_BIT_SIZE)
+    ExactNum::from_word_body(v, WORD_BIT_SIZE)
 }
 
 /// Exact product of two polynomials.
@@ -64,7 +64,8 @@ fn pmul(a: &[ExactNum], b: &[ExactNum]) -> Poly {
                 continue;
             }
             if let Some(slot) = r.get_mut(i + j) {
-                *slot = ExactNum::add_ref(slot, &ExactNum::mul_ref(x, y, p, none), p, none);
+                *slot =
+                    ExactNum::add_ref_body(slot, &ExactNum::mul_ref_body(x, y, p, none), p, none);
             }
         }
     }
@@ -80,7 +81,7 @@ fn padd_scaled(mut a: Poly, b: &[ExactNum], c: &ExactNum) -> Poly {
     }
     for (slot, y) in a.iter_mut().zip(b) {
         if !y.is_zero() {
-            *slot = ExactNum::add_ref(slot, &ExactNum::mul_ref(y, c, p, none), p, none);
+            *slot = ExactNum::add_ref_body(slot, &ExactNum::mul_ref_body(y, c, p, none), p, none);
         }
     }
     a
@@ -93,7 +94,7 @@ fn debye_next_f(f: &[Poly]) -> Poly {
     let none = RoundingMode::None;
     let s = f.len();
     if s == 0 {
-        let e = |n: i8| ExactNum::from_i8(n, 64).ldexp(-3, p, none);
+        let e = |n: i8| ExactNum::from_i8_body(n, 64).ldexp_body(-3, p, none);
         return Vec::from([ex_zero(), ex_zero(), e(-1), ex_zero(), e(6), ex_zero(), e(-5)]);
     }
     let Some(last) = f.last() else {
@@ -104,9 +105,9 @@ fn debye_next_f(f: &[Poly]) -> Poly {
         .iter()
         .enumerate()
         .skip(1)
-        .map(|(i, c)| ExactNum::mul_ref(c, &ex_word(i as u64), p, none))
+        .map(|(i, c)| ExactNum::mul_ref_body(c, &ex_word(i as u64), p, none))
         .collect();
-    let half = ExactNum::from_u8(1, 64).ldexp(-1, p, none);
+    let half = ExactNum::from_u8_body(1, 64).ldexp_body(-1, p, none);
     let w = Vec::from([ex_zero(), ex_zero(), half.abs_ref(), ex_zero(), half.neg_ref()]);
     let mut r = pmul(&w, &der);
     let mhalf = half.neg_ref();
@@ -138,7 +139,7 @@ fn pdiv_w(a: &[ExactNum]) -> Option<Poly> {
     let mut quo: Poly = Vec::with_capacity(deg - 1);
     for k in 0..=deg - 2 {
         let prev = if k >= 2 { quo.get(k - 2)? } else { &zero };
-        let qk = ExactNum::add_ref(a.get(k + 2)?, prev, p, none);
+        let qk = ExactNum::add_ref_body(a.get(k + 2)?, prev, p, none);
         quo.push(qk);
     }
     if !(quo.get(deg - 3)?.is_zero() && quo.get(deg - 2)?.is_zero()) {
@@ -180,7 +181,7 @@ impl DebyePolys {
     /// `G̃_{n,s}/(q²(1−q²))`, `G̃_{n,s} = Σ_{k=s}^{n−1} F̃_k F̃_{s+n−k−1}` (Dunster (5.23)).
     fn q_ns(&self, n: usize, s: usize) -> Option<Poly> {
         let mut g: Poly = Vec::from([ex_zero()]);
-        let one = ExactNum::from_u8(1, 64);
+        let one = ExactNum::from_u8_body(1, 64);
         for k in s..n {
             let a = self.f.get(k.checked_sub(1)?)?;
             let b = self.f.get((s + n - k - 1).checked_sub(1)?)?;
@@ -203,25 +204,25 @@ enum DebyeKind {
 fn debye_j_bound(k: usize, kind: DebyeKind, r_lo: &ExactNum, u_hi: &ExactNum) -> ExactNum {
     let up = RoundingMode::Up;
     let k1 = ex_word(k as u64 + 1);
-    let two_k1 = ExactNum::from_u8(2, 64).div(&k1, 64, up);
-    let tot = ExactNum::add_ref(&two_k1, &ExactNum::from_u8(1, 64), 64, up);
+    let two_k1 = ExactNum::from_u8_body(2, 64).div_body(&k1, 64, up);
+    let tot = ExactNum::add_ref_body(&two_k1, &ExactNum::from_u8_body(1, 64), 64, up);
     let part = match kind {
         DebyeKind::I => u_hi.abs_ref(),
         DebyeKind::K => {
             let e = i64::try_from(k + 1).unwrap_or(i64::MAX);
             // r^{−(k+1)} ≤ r_lo^{−(k+1)}, by powers of r_lo rounded down, then inverted up.
-            let mut pw = ExactNum::from_u8(1, 64);
+            let mut pw = ExactNum::from_u8_body(1, 64);
             for _ in 0..e.min(4096) {
-                pw = pw.mul(r_lo, 64, RoundingMode::Down);
+                pw = pw.mul_body(r_lo, 64, RoundingMode::Down);
             }
             if pw.is_zero() {
-                return tot.ldexp(-1, 64, up);
+                return tot.ldexp_body(-1, 64, up);
             }
-            two_k1.div(&pw, 64, up)
+            two_k1.div_body(&pw, 64, up)
         }
     };
     let m = if part.compare(&tot).is_some_and(|o| o < 0) { part } else { tot };
-    m.ldexp(-1, 64, up)
+    m.ldexp_body(-1, 64, up)
 }
 
 /// `Σ_k |c_k| J_k` for one polynomial (64 bits, up).
@@ -232,13 +233,17 @@ fn debye_majorant(
     u_hi: &ExactNum,
 ) -> ExactNum {
     let up = RoundingMode::Up;
-    let mut acc = ExactNum::new(64);
+    let mut acc = ExactNum::new_body(64);
     for (k, c) in poly.iter().enumerate() {
         if c.is_zero() {
             continue;
         }
         let ca = c.abs_ref().round(64, up);
-        acc = acc.add(&ca.mul(&debye_j_bound(k, kind, r_lo, u_hi), 64, up), 64, up);
+        acc = acc.add_body(
+            &ca.mul_body(&debye_j_bound(k, kind, r_lo, u_hi), 64, up),
+            64,
+            up,
+        );
     }
     acc
 }
@@ -258,25 +263,32 @@ fn debye_bound(
     let maj = |p: &Poly| debye_majorant(p, kind, r_lo, u_hi);
     // ν^{-s} rounded up.
     let inv_pow = |s: usize| -> ExactNum {
-        let mut v = ExactNum::from_u8(1, 64);
+        let mut v = ExactNum::from_u8_body(1, 64);
         for _ in 0..s {
-            v = v.div(nu_lo, 64, up);
+            v = v.div_body(nu_lo, 64, up);
         }
         v
     };
-    let mut omega = maj(polys.p_s(n)?).ldexp(1, 64, up);
+    let mut omega = maj(polys.p_s(n)?).ldexp_body(1, 64, up);
     for s in 1..n {
         let q = polys.q_ns(n, s)?;
-        omega = omega.add(&maj(&q).mul(&inv_pow(s), 64, up), 64, up);
+        omega = omega.add_body(&maj(&q).mul_body(&inv_pow(s), 64, up), 64, up);
     }
-    let mut theta = ExactNum::new(64);
+    let mut theta = ExactNum::new_body(64);
     for s in 0..n.saturating_sub(1) {
-        theta = theta.add(&maj(polys.p_s(s + 1)?).mul(&inv_pow(s), 64, up), 64, up);
+        theta = theta.add_body(
+            &maj(polys.p_s(s + 1)?).mul_body(&inv_pow(s), 64, up),
+            64,
+            up,
+        );
     }
-    let om = omega.mul(&inv_pow(n), 64, up);
-    let arg = theta.ldexp(2, 64, up).div(nu_lo, 64, up).add(&om, 64, up);
-    let e = arg.exp(64, up, cc);
-    finite(&e).then(|| om.mul(&e, 64, up))
+    let om = omega.mul_body(&inv_pow(n), 64, up);
+    let arg = theta
+        .ldexp_body(2, 64, up)
+        .div_body(nu_lo, 64, up)
+        .add_body(&om, 64, up);
+    let e = arg.exp_body(64, up, cc);
+    finite(&e).then(|| om.mul_body(&e, 64, up))
 }
 
 /// Fewest terms `n ≤ DEBYE_MAX_N` whose bound is below `2^(−target)`, with the bound; `None` if none is.
@@ -301,23 +313,25 @@ fn debye_choose_n(
 /// `Ẽ_s(q) = −Σ_k c_k q^{k+1}/(k+1)` for `P_s = Σ c_k q^k` (Dunster (5.8)), at width `w`.
 fn debye_e_at(ps: &[ExactNum], q: &ExactComplex, w: usize) -> ExactComplex {
     let none = RoundingMode::None;
-    let mut acc = ExactComplex::new(ExactNum::new(w), ExactNum::new(w));
+    let mut acc = ExactComplex::new(ExactNum::new_body(w), ExactNum::new_body(w));
     for (k, c) in ps.iter().enumerate().rev() {
-        let ck = ExactNum::div_ref(c, &ex_word(k as u64 + 1), w, none).neg_ref();
-        acc = acc
-            .mul(q, w, none)
-            .add(&ExactComplex::new(ck, ExactNum::new(w)), w, none);
+        let ck = ExactNum::div_ref_body(c, &ex_word(k as u64 + 1), w, none).neg_ref();
+        acc = acc.mul_body(q, w, none).add_body(
+            &ExactComplex::new(ck, ExactNum::new_body(w)),
+            w,
+            none,
+        );
     }
-    acc.mul(q, w, none)
+    acc.mul_body(q, w, none)
 }
 
 /// `k_s = Ẽ_s(1) = −Σ_k c_k/(k+1)` at width `w`.
 fn debye_k_s(ps: &[ExactNum], w: usize) -> ExactNum {
     let none = RoundingMode::None;
-    let mut acc = ExactNum::new(w);
+    let mut acc = ExactNum::new_body(w);
     for (k, c) in ps.iter().enumerate() {
-        acc = acc.sub(
-            &ExactNum::div_ref(c, &ex_word(k as u64 + 1), w, none),
+        acc = acc.sub_body(
+            &ExactNum::div_ref_body(c, &ex_word(k as u64 + 1), w, none),
             w,
             none,
         );
@@ -328,12 +342,12 @@ fn debye_k_s(ps: &[ExactNum], w: usize) -> ExactNum {
 /// `Σ_k |c_k|/(k+1)` (64 bits, up): bounds `|Ẽ_s(q)|` and `|k_s|` on the ray (`|q| ≤ 1`).
 fn debye_e_size(ps: &[ExactNum]) -> ExactNum {
     let up = RoundingMode::Up;
-    let mut acc = ExactNum::new(64);
+    let mut acc = ExactNum::new_body(64);
     for (k, c) in ps.iter().enumerate() {
-        acc = acc.add(
+        acc = acc.add_body(
             &c.abs_ref()
                 .round(64, up)
-                .div(&ex_word(k as u64 + 1), 64, up),
+                .div_body(&ex_word(k as u64 + 1), 64, up),
             64,
             up,
         );
@@ -365,36 +379,38 @@ fn debye_log_value(
     let none = RoundingMode::None;
     let up = RoundingMode::Up;
     let anu = nu.abs_ref();
-    let zr = ExactNum::div_ref(x, &anu, w, none);
-    let sqrt2 = ExactNum::from_u8(2, w).sqrt(w, none);
-    let h = ExactNum::div_ref(&zr, &sqrt2, w, none);
+    let zr = ExactNum::div_ref_body(x, &anu, w, none);
+    let sqrt2 = ExactNum::from_u8_body(2, w).sqrt_body(w, none);
+    let h = ExactNum::div_ref_body(&zr, &sqrt2, w, none);
     let z = ExactComplex::new(h.abs_ref(), h);
     // 1 + z² = 1 + i r².
     let one_z2 = ExactComplex::new(
-        ExactNum::from_u8(1, w),
-        ExactNum::mul_ref(&zr, &zr, w, none),
+        ExactNum::from_u8_body(1, w),
+        ExactNum::mul_ref_body(&zr, &zr, w, none),
     );
-    let s1 = one_z2.sqrt(w, none, cc);
-    let q = ExactComplex::new(ExactNum::from_u8(1, w), ExactNum::new(w)).div(&s1, w, none);
-    let one_s1 = ExactComplex::new(ExactNum::from_u8(1, w), ExactNum::new(w)).add(&s1, w, none);
-    let lnt = z.div(&one_s1, w, none).ln(w, none, cc);
-    let xi = ExactComplex::add_ref(&s1, &lnt, w, none);
-    let anu_c = ExactComplex::new(anu.abs_ref(), ExactNum::new(w));
-    let nu_xi = anu_c.mul(&xi, w, none);
-    let mut sum = ExactComplex::new(ExactNum::new(w), ExactNum::new(w));
-    let mut sum_size = ExactNum::new(64);
-    let mut inv = ExactNum::from_u8(1, w);
-    let mut inv_up = ExactNum::from_u8(1, 64);
+    let s1 = one_z2.sqrt_body(w, none, cc);
+    let q = ExactComplex::new(ExactNum::from_u8_body(1, w), ExactNum::new_body(w))
+        .div_body(&s1, w, none);
+    let one_s1 = ExactComplex::new(ExactNum::from_u8_body(1, w), ExactNum::new_body(w))
+        .add_body(&s1, w, none);
+    let lnt = z.div_body(&one_s1, w, none).ln_body(w, none, cc);
+    let xi = ExactComplex::add_ref_body(&s1, &lnt, w, none);
+    let anu_c = ExactComplex::new(anu.abs_ref(), ExactNum::new_body(w));
+    let nu_xi = anu_c.mul_body(&xi, w, none);
+    let mut sum = ExactComplex::new(ExactNum::new_body(w), ExactNum::new_body(w));
+    let mut sum_size = ExactNum::new_body(64);
+    let mut inv = ExactNum::from_u8_body(1, w);
+    let mut inv_up = ExactNum::from_u8_body(1, 64);
     let anu_lo = anu.abs_ref().round(64, RoundingMode::Down);
     for s in 1..n {
         let ps = polys.p_s(s)?;
-        inv = inv.div(&anu, w, none);
-        inv_up = inv_up.div(&anu_lo, 64, up);
+        inv = inv.div_body(&anu, w, none);
+        inv_up = inv_up.div_body(&anu_lo, 64, up);
         let mut e = debye_e_at(ps, &q, w);
         match kind {
             DebyeKind::I => {
-                e = e.sub(
-                    &ExactComplex::new(debye_k_s(ps, w), ExactNum::new(w)),
+                e = e.sub_body(
+                    &ExactComplex::new(debye_k_s(ps, w), ExactNum::new_body(w)),
                     w,
                     none,
                 );
@@ -405,35 +421,37 @@ fn debye_log_value(
                 }
             }
         }
-        let invc = ExactComplex::new(inv.abs_ref(), ExactNum::new(w));
-        sum = sum.add(&e.mul(&invc, w, none), w, none);
-        sum_size = sum_size.add(
-            &debye_e_size(ps).ldexp(1, 64, up).mul(&inv_up, 64, up),
+        let invc = ExactComplex::new(inv.abs_ref(), ExactNum::new_body(w));
+        sum = sum.add_body(&e.mul_body(&invc, w, none), w, none);
+        sum_size = sum_size.add_body(
+            &debye_e_size(ps)
+                .ldexp_body(1, 64, up)
+                .mul_body(&inv_up, 64, up),
             64,
             up,
         );
     }
-    let quarter = one_z2.ln(w, none, cc).ldexp(-2, w, none);
-    let pi = cc.pi(w, none);
-    let ln_nu = anu.ln(w, none, cc);
+    let quarter = one_z2.ln_body(w, none, cc).ldexp_body(-2, w, none);
+    let pi = cc.pi_body(w, none);
+    let ln_nu = anu.ln_body(w, none, cc);
     let (pref, phase_sign, main) = match kind {
         DebyeKind::I => {
             // ln(ν^ν e^{−ν}/Γ(ν+1)).
             let nu1 = ExactComplex::new(
-                ExactNum::add_ref(&anu, &ExactNum::from_u8(1, w), w, none),
-                ExactNum::new(w),
+                ExactNum::add_ref_body(&anu, &ExactNum::from_u8_body(1, w), w, none),
+                ExactNum::new_body(w),
             );
-            let lg = nu1.ln_gamma(w, none, cc);
-            let pr = ExactNum::mul_ref(&anu, &ln_nu, w, none)
-                .sub(&anu, w, none)
-                .sub(lg.re(), w, none);
+            let lg = nu1.ln_gamma_body(w, none, cc);
+            let pr = ExactNum::mul_ref_body(&anu, &ln_nu, w, none)
+                .sub_body(&anu, w, none)
+                .sub_body(lg.re(), w, none);
             (pr, false, nu_xi)
         }
         DebyeKind::K => {
-            let two_nu = anu.ldexp_ref(1, w, none);
-            let pr = ExactNum::div_ref(&pi, &two_nu, w, none)
-                .ln(w, none, cc)
-                .ldexp(-1, w, none);
+            let two_nu = anu.ldexp_ref_body(1, w, none);
+            let pr = ExactNum::div_ref_body(&pi, &two_nu, w, none)
+                .ln_body(w, none, cc)
+                .ldexp_body(-1, w, none);
             (
                 pr,
                 true,
@@ -442,27 +460,27 @@ fn debye_log_value(
         }
     };
     // Phase ±iνπ/2 with the signed ν (negative integers: J_{−m} = (−1)^m J_m, K_{−ν} = K_ν).
-    let mut ph = ExactNum::mul_ref(nu, &pi, w, none).ldexp(-1, w, none);
+    let mut ph = ExactNum::mul_ref_body(nu, &pi, w, none).ldexp_body(-1, w, none);
     if phase_sign {
         ph = ph.neg_ref();
     }
-    let l =
-        main.add(&sum, w, none)
-            .sub(&quarter, w, none)
-            .add(&ExactComplex::new(pref, ph), w, none);
+    let l = main
+        .add_body(&sum, w, none)
+        .sub_body(&quarter, w, none)
+        .add_body(&ExactComplex::new(pref, ph), w, none);
     let a = anu
         .round(64, up)
-        .mul(
-            &s1.abs(64, up)
-                .add(&lnt.abs(64, up), 64, up)
-                .add(&ln_nu.abs_ref().round(64, up), 64, up)
-                .add(&ExactNum::from_u8(5, 64), 64, up),
+        .mul_body(
+            &s1.abs_body(64, up)
+                .add_body(&lnt.abs_body(64, up), 64, up)
+                .add_body(&ln_nu.abs_ref().round(64, up), 64, up)
+                .add_body(&ExactNum::from_u8_body(5, 64), 64, up),
             64,
             up,
         )
-        .add(&quarter.abs(64, up), 64, up)
-        .add(&sum_size, 64, up)
-        .add(&ExactNum::from_u8(4, 64), 64, up);
+        .add_body(&quarter.abs_body(64, up), 64, up)
+        .add_body(&sum_size, 64, up)
+        .add_body(&ExactNum::from_u8_body(4, 64), 64, up);
     Some(DebyeEval { l, a })
 }
 
@@ -533,9 +551,9 @@ pub(super) fn kelvin_debye(
     let down = RoundingMode::Down;
     let up = RoundingMode::Up;
     let nu_lo = nu.abs_ref().round(64, down);
-    let r_lo = ExactNum::div_ref(x, &nu.abs_ref().round(64, up), 64, down);
-    let r_hi = ExactNum::div_ref(x, &nu_lo, 64, up);
-    let u_hi = ExactNum::mul_ref(&r_hi, &r_hi, 64, up);
+    let r_lo = ExactNum::div_ref_body(x, &nu.abs_ref().round(64, up), 64, down);
+    let r_hi = ExactNum::div_ref_body(x, &nu_lo, 64, up);
+    let u_hi = ExactNum::mul_ref_body(&r_hi, &r_hi, 64, up);
     let mut polys = DebyePolys::new();
     // Certify first: a width that no n ≤ 24 reaches is left to the other paths, unless the result is certainly
     // outside the exponent range (then a [`DEBYE_SIGN_P`]-bit pass gives its sign).
@@ -547,8 +565,8 @@ pub(super) fn kelvin_debye(
     let w0 = DEBYE_FIRST_PASS_BITS;
     let (n0, _) = debye_choose_n(&mut polys, 64, kind, &nu_lo, &r_lo, &u_hi, cc)?;
     let ev0 = debye_log_value(&polys, x, nu, kind, n0, debye_first_pass_width(x), cc)?;
-    let ln2 = cc.ln_2(w0, RoundingMode::None);
-    let n2 = ExactNum::div_ref(ev0.l.re(), &ln2, w0, RoundingMode::None)
+    let ln2 = cc.ln_2_body(w0, RoundingMode::None);
+    let n2 = ExactNum::div_ref_body(ev0.l.re(), &ln2, w0, RoundingMode::None)
         .to_i64(down)
         .ok()?;
     let m = ziv_round(pz, rm, |wp| {
@@ -559,15 +577,21 @@ pub(super) fn kelvin_debye(
         let wi = i64::try_from(w).ok()?;
         let ev = debye_log_value(&polys, x, nu, kind, n, w, cc)?;
         let none = RoundingMode::None;
-        let ln2w = cc.ln_2(w, none);
-        let shift = ExactNum::mul_ref(&ln2w, &ExactNum::from_i64(n2, 64), w, none);
+        let ln2w = cc.ln_2_body(w, none);
+        let shift = ExactNum::mul_ref_body(&ln2w, &ExactNum::from_i64_body(n2, 64), w, none);
         // L − n₂ ln 2 (the imaginary part is unchanged: subtracting zero is exact).
-        let lm = ExactComplex::sub_ref(&ev.l, &ExactComplex::new(shift, ExactNum::new(w)), w, none);
-        let mv = lm.exp(w, none, cc);
+        let lm = ExactComplex::sub_ref_body(
+            &ev.l,
+            &ExactComplex::new(shift, ExactNum::new_body(w)),
+            w,
+            none,
+        );
+        let mv = lm.exp_body(w, none, cc);
         // Relative error of M: B (truncation) + δ_r (rounding, |n₂ ln 2| included in A by the bound below).
-        let a_tot = ev.a.add(&ExactNum::from_i64(n2, 64).abs(), 64, up);
+        let a_tot =
+            ev.a.add_body(&ExactNum::from_i64_body(n2, 64).abs(), 64, up);
         let ed = debye_rel_err_exp(&a_tot, &b, wi);
-        let em = mv.abs(64, up).exponent()?;
+        let em = mv.abs_body(64, up).exponent()?;
         let (re, im) = mv.into_parts();
         let c = match which {
             KelvinWhich::Ber | KelvinWhich::Ker => re,
@@ -582,7 +606,7 @@ pub(super) fn kelvin_debye(
     if sign_only && !debye_out_of_range(m.exponent()?, n2, p) {
         return None;
     }
-    let mut v = m.ldexp(n2, p, rm);
+    let mut v = m.ldexp_body(n2, p, rm);
     v.set_inexact(true);
     Some(v)
 }
@@ -1138,7 +1162,8 @@ mod tests {
         Ok(if neg { v.neg_ref() } else { v })
     }
 
-    /// The result past the exponent range at `p` bits, by its sign and `rm` only: an overflow is `±Inf`, or `±MAX(p)`
+    /// The result past the exponent range at `p` bits (`p` may be above `MAX_PRECISION`: the body ops, not the public
+    /// doors, build the expected `±MAX(p)` and `±min_positive(p)`), by its sign and `rm` only: an overflow is `±Inf`, or `±MAX(p)`
     /// when `rm` rounds toward zero for that sign; an underflow is `±0`, or `±min_positive(p)` when `rm` rounds away.
     fn is_past(v: &ExactNum, over: bool, neg: bool, p: usize, rm: RoundingMode) -> bool {
         let toward = match rm {
@@ -1156,7 +1181,7 @@ mod tests {
         let sign_ok = v.is_negative() == neg;
         match (over, toward, away) {
             (true, true, _) => {
-                sign_ok && same(&v.abs_ref(), &ExactNum::max_value(p)) && v.inexact()
+                sign_ok && same(&v.abs_ref(), &ExactNum::max_value_body(p)) && v.inexact()
             }
             (true, false, _) => {
                 if neg {
@@ -1166,7 +1191,7 @@ mod tests {
                 }
             }
             (false, _, true) => {
-                sign_ok && same(&v.abs_ref(), &ExactNum::min_positive(p)) && v.inexact()
+                sign_ok && same(&v.abs_ref(), &ExactNum::min_positive_body(p)) && v.inexact()
             }
             (false, _, false) => sign_ok && v.is_zero() && v.inexact(),
         }

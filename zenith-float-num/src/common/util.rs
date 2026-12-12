@@ -844,10 +844,10 @@ mod cost_overflow_tests {
             1_usize << 42,
             // 2^43: isqrt = 2_965_820, cube ~2^64.4: first clamped value region.
             1_usize << 43,
-            // 2^60 - 2: one below MAX_PRECISION; isqrt = 2^30 - 1, so f(p) clamps.
-            crate::defs::MAX_PRECISION - 1,
-            // 2^60 - 1: MAX_PRECISION; isqrt = 2^30 - 1, and (2^30 - 1)^3 > u64::MAX, so f(p) clamps.
-            crate::defs::MAX_PRECISION,
+            // 2^60 - 2: one below MAX_INTERNAL_WORKING_WIDTH; isqrt = 2^30 - 1, so f(p) clamps.
+            crate::defs::MAX_INTERNAL_WORKING_WIDTH - 1,
+            // 2^60 - 1: MAX_INTERNAL_WORKING_WIDTH; isqrt = 2^30 - 1, and (2^30 - 1)^3 > u64::MAX, so f(p) clamps.
+            crate::defs::MAX_INTERNAL_WORKING_WIDTH,
         ]
     }
 
@@ -976,7 +976,7 @@ mod cost_overflow_tests {
         for p in [0usize, 1, 2, 63, 64, 65, 69, 70, 1624, 1625, 2_643_875, 2_643_876] {
             f(p);
         }
-        let max_p = crate::defs::MAX_PRECISION;
+        let max_p = crate::defs::MAX_INTERNAL_WORKING_WIDTH;
         f(max_p);
         if let Some(prev) = max_p.checked_sub(1) {
             f(prev);
