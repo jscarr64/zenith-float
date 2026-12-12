@@ -266,6 +266,15 @@ compile_error!("zenith-float requires a 64-bit target (target_pointer_width = 64
 ///
 /// Per-operation rounding is documented in `doc/EXPR.md`.
 ///
+/// ## Precision limit
+///
+/// A `Context` holds a precision in `MIN_PRECISION..=MAX_PRECISION` (`Context::new` refuses any other); with a tuple
+/// context, a precision outside that range gives `NaN(InvalidArgument)`. The macros work at the context precision
+/// plus one word of guard bits plus the expression's error budget, and that working width must itself be at most
+/// `MAX_PRECISION`, so `expr!` and `cexpr!` refuse a context precision above `MAX_PRECISION - 64 - budget` with
+/// `NaN(PrecisionRetryExhausted)` and compute nothing. In particular `expr!` refuses `p = MAX_PRECISION`, while the
+/// plain number operations (`ExactNum::add`, `ExactNum::log`, ...) compute at `p = MAX_PRECISION`.
+///
 /// A tuple `(usize, RoundingMode, &mut Consts)`, or `(usize, RoundingMode, &mut Consts, Exponent, Exponent)` can be used as a temporary context (see examples below).
 ///
 /// Any input argument in the expression is interpreted as exact

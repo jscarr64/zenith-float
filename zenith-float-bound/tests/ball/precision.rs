@@ -1,6 +1,6 @@
-//! API-freeze unit 5 (Paul/Rusty 2026-10-23): every public prec is `Precision` (= zf's `usize` alias), validated
-//! at the constructors against `MIN_PRECISION..=MAX_PRECISION` (the fixed ceiling `2^24`, zf defs.rs, re-exported; Jeff's ruling 2026-12-07).
-//! COVERS: Ball::exact, Ball::all_reals, Ball::from_mid_rad, BallArray::zeros
+//! API-freeze unit 5 (Paul/Rusty 2026-10-23): every public prec is `Precision` (= zf's `usize` alias), validated at
+//! the constructors against `MIN_PRECISION..=MAX_PRECISION` (the fixed ceiling `2^24`, zf defs.rs, re-exported;
+//! Jeff's ruling 2026-12-07). COVERS: Ball::exact, Ball::all_reals, Ball::from_mid_rad, BallArray::zeros
 //! (Precision, MIN_PRECISION and MAX_PRECISION are a type alias and consts, which pubfn_coverage does not list.)
 
 use zenith_float_bound::array::BallArray;

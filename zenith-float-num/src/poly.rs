@@ -49,8 +49,9 @@ impl ExactNumPoly {
 
     /// Constant `1` at `(p, rm)`.
     ///
-    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused polynomial: one coefficient, `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
-    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused polynomial: one
+    /// coefficient, `NaN(InvalidArgument)`, with stored precision 0. Every operation on that value refuses at once
+    /// (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
     pub fn one(p: usize, rm: RoundingMode) -> Self {
         if !crate::defs::precision_in_range(p) {
             return crate::defs::Refuse::refused();
@@ -64,11 +65,10 @@ impl ExactNumPoly {
         Self::from_coeffs_body(p, rm, &[ExactNum::from_u8_body(1, p)])
     }
 
-    /// Build from coefficients, lowest degree first. Each coefficient is
-    /// rounded to `(p, rm)`. Leading zeros are stripped.
-    ///
-    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused polynomial: one coefficient, `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
-    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
+    /// Build from coefficients, lowest degree first. Each coefficient is rounded to `(p, rm)`. Leading zeros are
+    /// stripped.  Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused polynomial:
+    /// one coefficient, `NaN(InvalidArgument)`, with stored precision 0. Every operation on that value refuses at
+    /// once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
     pub fn from_coeffs(p: usize, rm: RoundingMode, coeffs: &[ExactNum]) -> Self {
         if !crate::defs::precision_in_range(p) {
             return crate::defs::Refuse::refused();
@@ -91,8 +91,9 @@ impl ExactNumPoly {
 
     /// Coefficients from `i64` values, lowest degree first.
     ///
-    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused polynomial: one coefficient, `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
-    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused polynomial: one
+    /// coefficient, `NaN(InvalidArgument)`, with stored precision 0. Every operation on that value refuses at once
+    /// (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
     pub fn from_i64_coeffs(p: usize, rm: RoundingMode, coeffs: &[i64]) -> Self {
         if !crate::defs::precision_in_range(p) {
             return crate::defs::Refuse::refused();
@@ -752,7 +753,8 @@ fn int_poly_gcd(a: Vec<ExactInt>, b: Vec<ExactInt>) -> Vec<ExactInt> {
     a
 }
 
-/// A refused polynomial (precision outside `MIN_PRECISION..=MAX_PRECISION`): the one coefficient `NaN(InvalidArgument)`,
+/// A refused polynomial (precision outside `MIN_PRECISION..=MAX_PRECISION`): the one
+/// coefficient `NaN(InvalidArgument)`,
 /// stored precision 0.
 impl crate::defs::Refuse for ExactNumPoly {
     fn refused() -> Self {

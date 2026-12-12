@@ -147,8 +147,8 @@ fn special(inf: bool) -> RawParts<'static> {
     }
 }
 
-/// Each field of an Inf / NaN that must be empty is checked on its own: a stray word with no precision, a precision with
-/// no word, an exponent, `inexact` alone and `op_inexact` alone each make the parts invalid.
+/// Each field of an Inf / NaN that must be empty is checked on its own: a stray word with no precision, a precision
+/// with no word, an exponent, `inexact` alone and `op_inexact` alone each make the parts invalid.
 #[test]
 fn from_raw_parts_inf_nan_reject_each_stray_field() -> Result<(), String> {
     for inf in [true, false] {

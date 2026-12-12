@@ -1,6 +1,6 @@
-//! What the precision ceiling (`MAX_PRECISION` = 2^24, Jeff's ruling 2026-12-07 23:56 CT) means for the entry points that do not
-//! take a plain precision argument: the operator traits, the auto-precision sentinel `usize::MAX` of the parsers, the
-//! constructors that take their width from caller data, and the binary decoder.
+//! What the precision ceiling (`MAX_PRECISION` = 2^24, Jeff's ruling 2026-12-07 23:56 CT) means for the entry
+//! points that do not take a plain precision argument: the operator traits, the auto-precision sentinel
+//! `usize::MAX` of the parsers, the constructors that take their width from caller data, and the binary decoder.
 
 use std::str::FromStr;
 use zenith_float_num::{
@@ -16,8 +16,8 @@ fn words(n: usize) -> Vec<Word> {
     w
 }
 
-/// The operator traits take the precision from `DEFAULT_P`, not from an operand, so no operator result can be wider than the
-/// ceiling: an operand at the ceiling still gives a `DEFAULT_P` result.
+/// The operator traits take the precision from `DEFAULT_P`, not from an operand, so no operator result can be wider
+/// than the ceiling: an operand at the ceiling still gives a `DEFAULT_P` result.
 #[test]
 fn operators_use_default_p_whatever_the_operands_precision() {
     for pa in [DEFAULT_P, 4096, MAX_PRECISION] {
@@ -34,8 +34,9 @@ fn operators_use_default_p_whatever_the_operands_precision() {
     }
 }
 
-/// `usize::MAX` is not a precision but the sentinel "the precision of the numeral itself", for `parse`, `FromStr` and the
-/// macros; it is not an oversize request. The sentinel `usize::MAX - 1` is not special: it is above the ceiling.
+/// `usize::MAX` is not a precision but the sentinel "the precision of the numeral itself", for `parse`, `FromStr`
+/// and the macros; it is not an oversize request. The sentinel `usize::MAX - 1` is not special: it is above the
+/// ceiling.
 #[test]
 fn usize_max_is_the_auto_precision_sentinel_of_the_parsers() -> Result<(), Error> {
     let mut cc = Consts::new()?;
@@ -59,7 +60,8 @@ fn usize_max_is_the_auto_precision_sentinel_of_the_parsers() -> Result<(), Error
     Ok(())
 }
 
-/// `from_words` and `from_raw_parts` take their width from the data. A width of the ceiling is accepted, one word more is
+/// `from_words` and `from_raw_parts` take their width from the data. A width of the ceiling is
+/// accepted, one word more is
 /// `InvalidArgument`.
 #[test]
 fn data_driven_constructors_refuse_a_width_above_the_ceiling() {

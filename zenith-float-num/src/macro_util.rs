@@ -225,14 +225,15 @@ pub fn compute_added_err(algo: ErrAlgo<'_>) -> usize {
     }
 }
 
-/// The working precision of `expr!` / `cexpr!`: the context precision `p` plus one word of guard bits plus the summed error
-/// budget `errs` of the expression's leaves.
+/// The working precision of `expr!` / `cexpr!`: the context precision `p` plus one word of guard bits plus the
+/// summed error budget `errs` of the expression's leaves.
 ///
-/// `p` is the caller's precision: outside `MIN_PRECISION..=MAX_PRECISION` it is `InvalidArgument`. The expansion runs in the
-/// caller's crate and calls the public operations at this width, which accept at most `MAX_PRECISION`; a narrower width than
-/// the budget asks for would break correct rounding, so a width above `MAX_PRECISION` (or a sum that overflows) is
-/// [`Error::PrecisionRetryExhausted`] and nothing is computed. The effective limit of the macros is therefore
-/// `p <= MAX_PRECISION - WORD_BIT_SIZE - budget`; `p = MAX_PRECISION` itself is `PrecisionRetryExhausted`.
+/// `p` is the caller's precision: outside `MIN_PRECISION..=MAX_PRECISION` it is `InvalidArgument`. The expansion
+/// runs in the caller's crate and calls the public operations at this width, which accept at most `MAX_PRECISION`;
+/// a narrower width than the budget asks for would break correct rounding, so a width above `MAX_PRECISION` (or a
+/// sum that overflows) is [`Error::PrecisionRetryExhausted`] and nothing is computed. The effective limit of the
+/// macros is therefore `p <= MAX_PRECISION - WORD_BIT_SIZE - budget`; `p = MAX_PRECISION` itself is
+/// `PrecisionRetryExhausted`.
 ///
 /// # Errors
 ///

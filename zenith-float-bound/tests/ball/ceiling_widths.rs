@@ -197,7 +197,8 @@ fn exp_of(p: usize) -> Result<i64, String> {
     i64::try_from(p).map_err(|e| format!("{e}"))
 }
 
-/// `hypot(1 + 2^-p, b)` with `b^2 = 4·2^-p` (even `p`) or `2·2^-p` (odd `p`): the lower and upper endpoints of `|1 + 2^-p|`
+/// `hypot(1 + 2^-p, b)` with `b^2 = 4·2^-p` (even `p`) or `2·2^-p` (odd `p`): the lower and
+/// upper endpoints of `|1 + 2^-p|`
 /// are `1` and `1 + 2^-(p-1)` at `p` bits but exact at `p + 64`, and `b` puts the exact hypot more than one ulp past
 /// `hypot(1, b)`, so a guard width capped at `p` moves both endpoints by a grid point (red on 61389002).
 #[test]
@@ -234,9 +235,9 @@ fn contains_guard_width_at_the_ceiling_matches_main() -> Result<(), String> {
     check(&got, &PINS_CONTAINS)
 }
 
-/// `z / w` with `Re w = 2/7 + 2^-(p+40) ± 2^-(p+10)`: the midpoint carries more than `MAX_PRECISION` bits, and `acb_inv`
-/// scales it by `2^-k` at the midpoint's own width, which the public `Ball::mul_2exp` refuses above `MAX_PRECISION`
-/// (red on 61389002).
+/// `z / w` with `Re w = 2/7 + 2^-(p+40) ± 2^-(p+10)`: the midpoint carries more than `MAX_PRECISION` bits, and
+/// `acb_inv` scales it by `2^-k` at the midpoint's own width, which the public `Ball::mul_2exp` refuses above
+/// `MAX_PRECISION` (red on 61389002).
 #[test]
 fn complex_div_by_a_wide_midpoint_at_the_ceiling_matches_main() -> Result<(), String> {
     let mut got = Vec::new();
@@ -261,7 +262,8 @@ fn complex_div_by_a_wide_midpoint_at_the_ceiling_matches_main() -> Result<(), St
     check(&got, &PINS_CDIV_WIDE)
 }
 
-/// `z / w` with `Re w = 3/4` (exact, flag clear) and `Im w = 1/3` rounded at `p` (its inexact flag is set): `mul_full_prec`
+/// `z / w` with `Re w = 3/4` (exact, flag clear) and `Im w = 1/3` rounded at `p` (its inexact
+/// flag is set): `mul_full_prec`
 /// carries a factor's flag into its square, so `acb_inv_scaled` sees `aa.inexact() = false`, `bb.inexact() = true`, and
 /// `lost` must be `||` of the two (an instrumented run prints both flags). It also covers an underflowing square: the
 /// flag, not the exponent, is what carries the loss, because `mul_full_prec` does not flag an out-of-range product.
@@ -287,9 +289,9 @@ fn complex_div_with_one_inexact_part_matches_main() -> Result<(), String> {
     check(&got, &PINS_CDIV_FLAG)
 }
 
-/// Red on 61389002: the four pins at MAX and MAX - 1 (`hprec = prec + 3 > MAX_PRECISION` was refused). Regression pins
-/// (not red): `cdiv.re` / `cdiv.im` at MAX - 16, where `hprec = MAX - 13` and the midpoints' width is `2^24`, so 61389002
-/// already computed at the same widths (proof: EDGE B2).
+/// Red on 61389002: the four pins at MAX and MAX - 1 (`hprec = prec + 3 > MAX_PRECISION` was refused). Regression
+/// pins (not red): `cdiv.re` / `cdiv.im` at MAX - 16, where `hprec = MAX - 13` and the midpoints' width is `2^24`,
+/// so 61389002 already computed at the same widths (proof: EDGE B2).
 const PINS_CDIV: [(&str, &str); 6] = [
     ("cdiv.re@16777216", "f7454fda94556e35"),
     ("cdiv.im@16777216", "6dcf0f0e3d500665"),
@@ -374,7 +376,8 @@ const PINS_CDIV_WIDE: [(&str, &str); 6] = [
 ];
 /// The two ways `acb_inv_scaled`'s `inexact` is set: `lost = aa.inexact() || bb.inexact()` (a factor's flag, which
 /// `mul_full_prec` reports accumulated) and `raw.inexact()` (the sum `aa + bb` rounded at `prec + 3`, per operation).
-/// Case A: both squares exact and small, but `Im w` is `1/3` rounded at 8 bits, so only `lost` is set (kills `||` -> `&&`
+/// Case A: both squares exact and small, but `Im w` is `1/3` rounded at 8 bits, so only `lost`
+/// is set (kills `||` -> `&&`
 /// on `lost`). Case B: two exact flag-clear 60-bit parts whose squares do not fit `prec + 3 = 67`, so only `raw` is set
 /// (kills `||` -> `&&` on `lost || raw.inexact()`). Regression pins; each mutant is checked by mutants run 5.
 #[test]
@@ -415,7 +418,8 @@ fn complex_div_flag_sources_match_main() -> Result<(), String> {
     check(&got, &PINS_CDIV_SRC)
 }
 
-/// Pinned from main: a regression pin (61389002 computes the same values), and the input that kills the `||` -> `&&` mutant of `lost`.
+/// Pinned from main: a regression pin (61389002 computes the same values), and the input that
+/// kills the `||` -> `&&` mutant of `lost`.
 const PINS_CDIV_FLAG: [(&str, &str); 4] = [
     ("cdiv_flag.re@64", "c0f3a9a41bebc855"),
     ("cdiv_flag.im@64", "592834001bfa49f9"),

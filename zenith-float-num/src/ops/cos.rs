@@ -420,9 +420,9 @@ mod cost_overflow_tests {
         // 1: one reduction; the product is f(p) + p before the clamp.
         // 15: fifteen reductions; the product is 15 * (f(p) + p) before the clamp.
         let ns = [1_usize, 15_usize];
-        // 1625: first p of the isqrt(p)^3 branch; 40^2 = 1_600 <= 1625 < 1_681 = 41^2; <= MAX_INTERNAL_WORKING_WIDTH on every target.
-        // 2_643_876 = 1626^2: first p with isqrt = 1626, 1626^3 = 4_298_942_376.
-        // MAX_INTERNAL_WORKING_WIDTH = 2^60 - 1: isqrt = 2^30 - 1, cube > u64::MAX.
+        // 1625: first p of the isqrt(p)^3 branch; 40^2 = 1_600 <= 1625 < 1_681 = 41^2; <=
+        // MAX_INTERNAL_WORKING_WIDTH on every target. 2_643_876 = 1626^2: first p with isqrt = 1626, 1626^3 =
+        // 4_298_942_376. MAX_INTERNAL_WORKING_WIDTH = 2^60 - 1: isqrt = 2^30 - 1, cube > u64::MAX.
         let ps = [1625_usize, 2_643_876_usize, crate::defs::MAX_INTERNAL_WORKING_WIDTH];
         for n in ns {
             for p in ps {

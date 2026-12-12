@@ -1,7 +1,7 @@
 //! A value refused at construction (precision outside `MIN_PRECISION..=MAX_PRECISION`) is a 1×1 array holding
-//! `NaN(InvalidArgument)` with stored precision 0, or a polynomial whose one coefficient is that NaN. Every operation on
-//! such a value, at a valid precision, refuses at once instead of computing: the `NaN(InvalidArgument)` propagates, or an
-//! operation that returns `Option` returns `None`.
+//! `NaN(InvalidArgument)` with stored precision 0, or a polynomial whose one coefficient is that NaN. Every
+//! operation on such a value, at a valid precision, refuses at once instead of computing: the
+//! `NaN(InvalidArgument)` propagates, or an operation that returns `Option` returns `None`.
 
 use crate::precision_ceiling::show;
 use zenith_float_num::{

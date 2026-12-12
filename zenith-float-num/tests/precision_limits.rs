@@ -66,8 +66,8 @@ fn precision_alias_reports_precisions() {
     );
 }
 
-// Jeff's ruling 2026-12-07: MAX_PRECISION is the fixed library-wide ceiling 2^24 bits (about 2 MiB a number), not derived from
-// usize::MAX. It is a deliberate guardrail that can be raised, not a limit of the arithmetic.
+// Jeff's ruling 2026-12-07: MAX_PRECISION is the fixed library-wide ceiling 2^24 bits (about 2 MiB a number), not
+// derived from usize::MAX. It is a deliberate guardrail that can be raised, not a limit of the arithmetic.
 #[test]
 fn max_precision_is_fixed_2_pow_24() {
     assert_eq!(MAX_PRECISION, 16_777_216);

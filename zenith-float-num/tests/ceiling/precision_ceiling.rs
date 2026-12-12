@@ -3,8 +3,9 @@
 //! allocation, and does it quickly. Before the ceiling a request such as `kelvin_ber_nu(1, 1, p = 2^32 - 1)` ran on for
 //! 3.5 GB without an answer.
 //!
-//! `ceiling_cases.rs` has one row per public entry point (generated; the audit is in the PR notes). Each row runs in a child
-//! copy of this test binary (`ceiling_child`) so that a row that does not refuse can be killed, not waited for.
+//! `ceiling_cases.rs` has one row per public entry point (generated; the audit is in the PR notes). Each row runs
+//! in a child copy of this test binary (`ceiling_child`) so that a row that does not refuse can be killed, not
+//! waited for.
 
 use core::fmt::Debug;
 use std::process::{Command, Stdio};
@@ -147,7 +148,8 @@ fn run_all(jobs: &[Job]) -> Vec<String> {
     v
 }
 
-/// Every entry point refuses a precision above the ceiling, at 2^24 + 1, 2^32 - 1, 2^32 and the top of `usize`, and refuses it
+/// Every entry point refuses a precision above the ceiling, at 2^24 + 1, 2^32 - 1, 2^32 and the
+/// top of `usize`, and refuses it
 /// quickly. A row that takes the auto-precision sentinel `usize::MAX` (`parse`, `convert_from_radix`) is not asked it.
 #[test]
 fn every_entry_point_refuses_a_precision_above_the_ceiling() -> Result<(), String> {
@@ -218,7 +220,8 @@ fn the_ceiling_is_two_pow_24_and_it_is_accepted() -> Result<(), String> {
     Ok(())
 }
 
-/// Working widths above the ceiling stay legal inside the library: an add at the ceiling that lands on the subnormal grid
+/// Working widths above the ceiling stay legal inside the library: an add at the ceiling that
+/// lands on the subnormal grid
 /// widens by a word, and its result is exact.
 #[test]
 fn a_kernel_at_the_ceiling_still_widens_past_it() -> Result<(), String> {

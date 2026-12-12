@@ -53,9 +53,9 @@ impl ExactNumNumber {
         (m_slice, n, self.s, self.e, self.inexact)
     }
 
-    /// A precision a body accepts: `1..=MAX_INTERNAL_WORKING_WIDTH`, `InvalidArgument` otherwise. The caller's precision is
-    /// checked against the ceiling `MAX_PRECISION` at the public door (`precision_in_range`); the bodies behind the doors are
-    /// called by the kernels at working widths above it.
+    /// A precision a body accepts: `1..=MAX_INTERNAL_WORKING_WIDTH`, `InvalidArgument` otherwise. The caller's
+    /// precision is checked against the ceiling `MAX_PRECISION` at the public door (`precision_in_range`); the
+    /// bodies behind the doors are called by the kernels at working widths above it.
     pub(crate) fn prec_assertion(p: usize) -> Result<(), Error> {
         if p == 0 || p > MAX_INTERNAL_WORKING_WIDTH {
             Err(Error::InvalidArgument)
@@ -1693,7 +1693,8 @@ impl ExactNumNumber {
     ///  - ExponentOverflow: rounding causes exponent overflow.
     ///  - InvalidArgument: `n` is too large.
     pub fn round(mut self, n: usize, rm: RoundingMode) -> Result<Self, Error> {
-        // `n` reaches `|EXPONENT_MIN| + p` when rounding onto the subnormal grid; `EXPONENT_MAX + 2 * MAX_INTERNAL_WORKING_WIDTH`
+        // `n` reaches `|EXPONENT_MIN| + p` when rounding onto the subnormal grid;
+        // `EXPONENT_MAX + 2 * MAX_INTERNAL_WORKING_WIDTH`
         // fits `i64`, so `-(n - 1)` below cannot wrap. The old `i64::MAX / 2` cap rejected those `n` at the i64 exponent.
         if n as u64 > EXPONENT_MAX as u64 + 2 * MAX_INTERNAL_WORKING_WIDTH as u64 {
             return Err(Error::InvalidArgument);

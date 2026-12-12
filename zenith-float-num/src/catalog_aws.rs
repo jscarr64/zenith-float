@@ -1724,10 +1724,11 @@ fn tail_bound(
     cc: &mut Consts,
 ) -> Option<ExactNum> {
     let (sh, ch) = t.sinh_cosh_body(wp, DN, cc); // DN on t>0: sinh, cosh are increasing, DN is a lower bound
-                                                 // Wait: we need an UPPER bound of f(T)/(ν+z cosh T).
-                                                 // f=exp(-νT-z sinh T). Larger f means smaller (νT+z sinh T).
-                                                 // So we want sinh T and T rounded down, νT+z sinh rounded down if all positive.
-                                                 // Denominator ν+z cosh T rounded down (positive). Then quotient rounded up.
+                                                 // Wait: we need an UPPER bound of f(T)/(ν+z cosh T). f=exp(-νT-z
+                                                 // sinh T). Larger f means smaller (νT+z sinh T). So we want sinh T
+                                                 // and T rounded down, νT+z sinh rounded down if all positive.
+                                                 // Denominator ν+z cosh T rounded down (positive). Then quotient
+                                                 // rounded up.
     let (sh_dn, ch_dn) = t.sinh_cosh_body(wp, DN, cc);
     if !finite(&sh_dn) || !finite(&ch_dn) {
         return None;

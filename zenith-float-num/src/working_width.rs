@@ -1,6 +1,9 @@
 //! Working-width forms of the precision-taking [`ExactNum`] operations that `zenith-float-bound` calls above the
 //! ceiling. Not application API (`#[doc(hidden)]`, like `macro_util`).
 //!
+//! Outside the stability promise: this module is for `zenith-float-bound` only. Its items may change or be removed in
+//! any release, including a patch release, without a deprecation period; applications must not use it.
+//!
 //! A ball operation checks its caller's precision once, at its public entry, against `MIN_PRECISION..=MAX_PRECISION`,
 //! and then works some guard bits wider (`prec + 64 + ...`). Near the ceiling that width lies above `MAX_PRECISION`,
 //! which the public operations refuse. Each form here is the public operation's unchanged body, so it computes what the

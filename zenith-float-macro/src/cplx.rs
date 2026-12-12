@@ -847,7 +847,10 @@ pub fn cexpr(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
         loop {
             let p_wrk = match zenith_float::macro_util::working_precision(p, &errs) {
                 Ok(w) => w,
-                Err(err) => break zenith_float::ExactComplex::new(zenith_float::ExactNum::nan(Some(err)), zenith_float::ExactNum::nan(Some(err))),
+                Err(err) => break zenith_float::ExactComplex::new(
+                    zenith_float::ExactNum::nan(Some(err)),
+                    zenith_float::ExactNum::nan(Some(err)),
+                ),
             };
             let mut ret: zenith_float::ExactComplex = #expr;
             if let Err(err) = ret.set_precision(p, rm) {

@@ -757,8 +757,9 @@ impl ExactNumArray {
 
     /// Row vector: `n` copies of `fill` (rounded to `p`).
     ///
-    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused array: 1×1, holding `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
-    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused array: 1×1, holding
+    /// `NaN(InvalidArgument)`, with stored precision 0. Every operation on that value refuses at once (the
+    /// `InvalidArgument` propagates); nothing is computed or allocated at `p`.
     pub fn filled(p: usize, n: usize, fill: &ExactNum) -> Self {
         if !crate::defs::precision_in_range(p) {
             return crate::defs::Refuse::refused();
@@ -781,10 +782,10 @@ impl ExactNumArray {
         }
     }
 
-    /// `rows×cols` filled with `fill` (rounded to `p`).
-    ///
-    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused array: 1×1, holding `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
-    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
+    /// `rows×cols` filled with `fill` (rounded to `p`).  Refused: a precision `p` outside
+    /// `MIN_PRECISION..=MAX_PRECISION` returns the refused array: 1×1, holding `NaN(InvalidArgument)`, with stored
+    /// precision 0. Every operation on that value refuses at once (the `InvalidArgument` propagates); nothing is
+    /// computed or allocated at `p`.
     pub fn filled_2d(p: usize, rows: usize, cols: usize, fill: &ExactNum) -> Option<Self> {
         if !crate::defs::precision_in_range(p) {
             return crate::defs::Refuse::refused();
@@ -813,10 +814,10 @@ impl ExactNumArray {
         })
     }
 
-    /// From values as a row vector; each is rounded to `p`.
-    ///
-    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused array: 1×1, holding `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
-    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
+    /// From values as a row vector; each is rounded to `p`.  Refused: a precision `p` outside
+    /// `MIN_PRECISION..=MAX_PRECISION` returns the refused array: 1×1, holding `NaN(InvalidArgument)`, with stored
+    /// precision 0. Every operation on that value refuses at once (the `InvalidArgument` propagates); nothing is
+    /// computed or allocated at `p`.
     pub fn from_values(p: usize, vals: &[ExactNum]) -> Self {
         if !crate::defs::precision_in_range(p) {
             return crate::defs::Refuse::refused();
@@ -844,10 +845,10 @@ impl ExactNumArray {
         }
     }
 
-    /// Row-major `rows×cols`. Length must be `rows*cols`.
-    ///
-    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused array: 1×1, holding `NaN(InvalidArgument)`, with stored precision 0. Every operation on that
-    /// value refuses at once (the `InvalidArgument` propagates); nothing is computed or allocated at `p`.
+    /// Row-major `rows×cols`. Length must be `rows*cols`.  Refused: a precision `p` outside
+    /// `MIN_PRECISION..=MAX_PRECISION` returns the refused array: 1×1, holding `NaN(InvalidArgument)`, with stored
+    /// precision 0. Every operation on that value refuses at once (the `InvalidArgument` propagates); nothing is
+    /// computed or allocated at `p`.
     pub fn from_shape(p: usize, rows: usize, cols: usize, vals: &[ExactNum]) -> Option<Self> {
         if !crate::defs::precision_in_range(p) {
             return crate::defs::Refuse::refused();

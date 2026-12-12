@@ -56,7 +56,8 @@ fn element_count(shape: &[usize]) -> Option<usize> {
     shape.iter().try_fold(1usize, |acc, d| acc.checked_mul(*d))
 }
 
-/// `w = prec + ceil(log2(K + 1)) + 2`, capped at `MAX_WORKING_WIDTH` (16.S6.7). `ceil(log2(K + 1))` is the bit length of `K`.
+/// `w = prec + ceil(log2(K + 1)) + 2`, capped at `MAX_WORKING_WIDTH` (16.S6.7). `ceil(log2(K + 1))` is the bit
+/// length of `K`.
 fn work_prec(prec: Precision, k: usize) -> Precision {
     let bits = usize::BITS.checked_sub(k.leading_zeros());
     let guard = bits
@@ -858,7 +859,8 @@ impl BallMat {
         self.solve_lower_w(b, unit_diag, prec)
     }
 
-    /// [`Self::solve_lower`] at a working width, which may lie above `MAX_PRECISION` (`BallLu::solve`); the public entry
+    /// [`Self::solve_lower`] at a working width, which may lie above `MAX_PRECISION`
+    /// (`BallLu::solve`); the public entry
     /// that reached it checked its caller's `prec`.
     pub(crate) fn solve_lower_w(
         &self,
@@ -891,7 +893,8 @@ impl BallMat {
         self.solve_upper_w(b, unit_diag, prec)
     }
 
-    /// [`Self::solve_upper`] at a working width, which may lie above `MAX_PRECISION` (`BallLu::solve`); the public entry
+    /// [`Self::solve_upper`] at a working width, which may lie above `MAX_PRECISION`
+    /// (`BallLu::solve`); the public entry
     /// that reached it checked its caller's `prec`.
     pub(crate) fn solve_upper_w(
         &self,

@@ -494,10 +494,10 @@ fn trig_no_cap_past_old_limit_values() -> Result<(), String> {
     Ok(())
 }
 
-/// Every public precision up to MAX_PRECISION (2^24, the library ceiling) is valid, and one above it is `InvalidArgument`
-/// at once, for the constants, the complex functions and the quadrature. The cheap calls (a two-term Wynn table) run at the
-/// top of the range and must not panic or refuse; the costly ones (ln 10, a Gauss-Kronrod interval) are asked only for the
-/// refusal, since computing them at 2^24 bits takes minutes.
+/// Every public precision up to MAX_PRECISION (2^24, the library ceiling) is valid, and one above it is
+/// `InvalidArgument` at once, for the constants, the complex functions and the quadrature. The cheap calls (a
+/// two-term Wynn table) run at the top of the range and must not panic or refuse; the costly ones (ln 10, a
+/// Gauss-Kronrod interval) are asked only for the refusal, since computing them at 2^24 bits takes minutes.
 #[test]
 fn precision_limit_panics_valid_widths() -> Result<(), String> {
     use zenith_float::{
@@ -2648,13 +2648,12 @@ fn zf_70_hypergeom_2f1_long_terminating_exact() -> Result<(), String> {
     Ok(())
 }
 
-/// ZF-70: no size-threshold refusal. The old 2^46-bit estimate (Paul's addition,
-/// mislabelled as a Jeff ruling) refused when `n * 3 * (w0 + 2*WORD_BIT_SIZE) > 2^46`.
-/// A degree just past that estimate, at high input precision, with small integer
-/// inputs: ₂F₁(−n, 1; 1; 1/2) = 2^{−n}, a tiny exact dyadic. It must compute, not
-/// return MemoryAllocation or NaN. The input precision is the library ceiling `MAX_PRECISION` (2^24, the widest a caller may
-/// ask for), so the proof is that there is no size threshold below the ceiling; one bit above it is refused at once with
-/// `InvalidArgument`, before any allocation.
+/// ZF-70: no size-threshold refusal. The old 2^46-bit estimate (Paul's addition, mislabelled as a Jeff ruling)
+/// refused when `n * 3 * (w0 + 2*WORD_BIT_SIZE) > 2^46`. A degree just past that estimate, at high input precision,
+/// with small integer inputs: ₂F₁(−n, 1; 1; 1/2) = 2^{−n}, a tiny exact dyadic. It must compute, not return
+/// MemoryAllocation or NaN. The input precision is the library ceiling `MAX_PRECISION` (2^24, the widest a caller
+/// may ask for), so the proof is that there is no size threshold below the ceiling; one bit above it is refused at
+/// once with `InvalidArgument`, before any allocation.
 #[test]
 fn zf_70_terminating_2f1_no_size_threshold() -> Result<(), String> {
     let mut cc = Consts::new().must("Consts")?;

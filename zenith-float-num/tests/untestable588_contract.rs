@@ -704,7 +704,10 @@ fn huge_functions_compute_at_max_precision() -> Result<(), String> {
         Ok(v) if v == "all" => None,
         Ok(v) if !v.is_empty() => Some(v),
         Ok(_) | Err(std::env::VarError::NotPresent) => {
-            println!("SKIP huge_functions_compute_at_max_precision: ZF_HUGE_FN unset, 0 of 13 huge functions run (set ZF_HUGE_FN=all or one function name)");
+            println!(
+                "SKIP huge_functions_compute_at_max_precision: ZF_HUGE_FN unset, 0 of 13 huge functions run \
+                 (set ZF_HUGE_FN=all or one function name)"
+            );
             return Ok(());
         }
         Err(std::env::VarError::NotUnicode(v)) => {

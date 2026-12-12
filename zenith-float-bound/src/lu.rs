@@ -5,8 +5,8 @@
 //! 16.LA1.4/16.LA1.6 (general `logdet`); harness rows: `tests/harness/slice_lu.rs`; goldens: `tests/goldens/slices/lu/`;
 //! mutants: `tools/mutants/manifest.d/lu.txt`.
 //!
-//! Every op works at `w = prec + 64 + 2·⌈log2(n + 1)⌉` (capped at `MAX_WORKING_WIDTH`, so it may lie above `MAX_PRECISION`) and rounds outward to `prec` once at the
-//! end, with no retry (16.LA.6).
+//! Every op works at `w = prec + 64 + 2·⌈log2(n + 1)⌉` (capped at `MAX_WORKING_WIDTH`, so it may lie above
+//! `MAX_PRECISION`) and rounds outward to `prec` once at the end, with no retry (16.LA.6).
 
 use crate::array::{BallMat, BallVec};
 use crate::ball::Ball;
@@ -37,7 +37,8 @@ pub struct BallLu {
     u: BallMat,
 }
 
-/// `w = prec + 64 + 2·⌈log2(n + 1)⌉`, capped at `MAX_WORKING_WIDTH` (16.LA.6; above `MAX_PRECISION` near the ceiling). `⌈log2(n + 1)⌉` is the bit length of `n`.
+/// `w = prec + 64 + 2·⌈log2(n + 1)⌉`, capped at `MAX_WORKING_WIDTH` (16.LA.6; above `MAX_PRECISION` near the
+/// ceiling). `⌈log2(n + 1)⌉` is the bit length of `n`.
 fn work_prec(prec: Precision, n: usize) -> Precision {
     let bits = usize::BITS.checked_sub(n.leading_zeros());
     let guard = bits

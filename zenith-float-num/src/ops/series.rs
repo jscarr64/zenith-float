@@ -541,9 +541,9 @@ mod cost_overflow_tests {
         // RECT_ITER_THRESHOLD: 108, first niter that adds isqrt(niter)*f(p) + (niter/10)*(2*f(p) + p + 2p).
         // 1_000_000 = 10^6 <= 2^20: rectangular; isqrt = 10^3 and niter/10 = 10^5. f(p) <= 2^90, so the product fits in u128.
         let niters = [super::RECT_ITER_THRESHOLD - 1, super::RECT_ITER_THRESHOLD, 1_000_000_usize];
-        // 1625: first p of the isqrt(p)^3 branch; 40^2 = 1_600 <= 1625 < 1_681 = 41^2; <= MAX_INTERNAL_WORKING_WIDTH on every target.
-        // 2_643_876 = 1626^2: first p with isqrt = 1626, 1626^3 = 4_298_942_376.
-        // MAX_INTERNAL_WORKING_WIDTH = 2^60 - 1: isqrt = 2^30 - 1, cube > u64::MAX.
+        // 1625: first p of the isqrt(p)^3 branch; 40^2 = 1_600 <= 1625 < 1_681 = 41^2; <=
+        // MAX_INTERNAL_WORKING_WIDTH on every target. 2_643_876 = 1626^2: first p with isqrt = 1626, 1626^3 =
+        // 4_298_942_376. MAX_INTERNAL_WORKING_WIDTH = 2^60 - 1: isqrt = 2^30 - 1, cube > u64::MAX.
         let ps = [1625_usize, 2_643_876_usize, crate::defs::MAX_INTERNAL_WORKING_WIDTH];
         for niter in niters {
             for p in ps {

@@ -388,8 +388,8 @@ impl Ball {
         self.mul_2exp_w(k, prec)
     }
 
-    /// [`Ball::mul_2exp`] at a working width, which may lie above `MAX_PRECISION`; the public entry that reached it checked
-    /// its caller's `prec`.
+    /// [`Ball::mul_2exp`] at a working width, which may lie above `MAX_PRECISION`; the public entry that reached it
+    /// checked its caller's `prec`.
     pub(crate) fn mul_2exp_w(self, k: i64, prec: Precision) -> BoundResult<Ball> {
         const OP: &str = "Ball::mul_2exp";
         let (m, r, _) = self.into_parts();

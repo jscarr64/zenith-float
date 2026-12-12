@@ -1,8 +1,8 @@
-//! `expr!` / `cexpr!` at the library precision ceiling (Jeff's ruling 2026-12-07 23:56 CT). The context precision is the
-//! caller's: outside `MIN_PRECISION..=MAX_PRECISION` it is `InvalidArgument`. The expansion runs in the caller's crate and
-//! calls the public operations at the working width `p + 64 + budget`, so that width must be at most `MAX_PRECISION`; above it
-//! the macro refuses with `PrecisionRetryExhausted` and computes nothing (fewer guard bits would break correct rounding).
-//! The effective macro limit is therefore `MAX_PRECISION - 64 - budget`.
+//! `expr!` / `cexpr!` at the library precision ceiling (Jeff's ruling 2026-12-07 23:56 CT). The context precision
+//! is the caller's: outside `MIN_PRECISION..=MAX_PRECISION` it is `InvalidArgument`. The expansion runs in the
+//! caller's crate and calls the public operations at the working width `p + 64 + budget`, so that width must be at
+//! most `MAX_PRECISION`; above it the macro refuses with `PrecisionRetryExhausted` and computes nothing (fewer
+//! guard bits would break correct rounding). The effective macro limit is therefore `MAX_PRECISION - 64 - budget`.
 
 use super::*;
 use zenith_float_num::{Error, MAX_PRECISION};
@@ -17,8 +17,9 @@ fn complex_at(p: usize) -> Result<ExactComplex, Error> {
     Ok(cexpr!(2 + 3, &mut ctx))
 }
 
-/// The highest context precision whose working width `p + 64 + budget` is at most `MAX_PRECISION` (the widest the public
-/// operations the expansion calls accept): found by walking down from `MAX_PRECISION - 64`, as the budget of `2 + 3` is small.
+/// The highest context precision whose working width `p + 64 + budget` is at most `MAX_PRECISION` (the widest the
+/// public operations the expansion calls accept): found by walking down from `MAX_PRECISION - 64`, as the budget of
+/// `2 + 3` is small.
 fn highest_fitting(at: impl Fn(usize) -> Result<Option<Error>, Error>) -> Result<usize, Error> {
     for d in 0..=WORD_BIT_SIZE * 4 {
         let p = MAX_PRECISION - WORD_BIT_SIZE - d;

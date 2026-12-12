@@ -1,7 +1,7 @@
-//! The precision-ceiling doors of the `dsp` and `dist` entry points must let an in-range precision through to the body and
-//! return its value. `ceiling_cases.rs` only checks that a precision above the ceiling is refused; no other test calls these
-//! functions, so a door that refused every precision, or a function that returned `None`, went unnoticed. Each test calls
-//! the entry point at `p = 64` and compares with a known value.
+//! The precision-ceiling doors of the `dsp` and `dist` entry points must let an in-range precision through to the
+//! body and return its value. `ceiling_cases.rs` only checks that a precision above the ceiling is refused; no
+//! other test calls these functions, so a door that refused every precision, or a function that returned `None`,
+//! went unnoticed. Each test calls the entry point at `p = 64` and compares with a known value.
 
 use std::time::Duration;
 use zenith_float_num::{

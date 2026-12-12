@@ -32,8 +32,8 @@ impl Ball {
         Ball::exact_w(mid, prec)
     }
 
-    /// [`Ball::exact`] at a working width, which may lie above `MAX_PRECISION`; the public entry that reached it checked
-    /// its caller's `prec`.
+    /// [`Ball::exact`] at a working width, which may lie above `MAX_PRECISION`; the public entry that reached it
+    /// checked its caller's `prec`.
     pub(crate) fn exact_w(mid: ExactNum, prec: Precision) -> BoundResult<Ball> {
         Ball::from_mid_rad_w(mid, Mag::zero(), prec)
     }
@@ -47,8 +47,8 @@ impl Ball {
         Ball::from_mid_rad_w(mid, rad, prec)
     }
 
-    /// [`Ball::from_mid_rad`] at a working width, which may lie above `MAX_PRECISION`; the public entry that reached it checked
-    /// its caller's `prec`.
+    /// [`Ball::from_mid_rad`] at a working width, which may lie above `MAX_PRECISION`; the public entry that
+    /// reached it checked its caller's `prec`.
     pub(crate) fn from_mid_rad_w(mid: ExactNum, rad: Mag, prec: Precision) -> BoundResult<Ball> {
         if mid.is_nan() || mid.is_inf() {
             return Err(BoundError::Representation {
@@ -75,8 +75,8 @@ impl Ball {
         Ball::all_reals_w(prec)
     }
 
-    /// [`Ball::all_reals`] at a working width, which may lie above `MAX_PRECISION`; the public entry that reached it checked
-    /// its caller's `prec`.
+    /// [`Ball::all_reals`] at a working width, which may lie above `MAX_PRECISION`; the public entry that reached
+    /// it checked its caller's `prec`.
     pub(crate) fn all_reals_w(prec: Precision) -> BoundResult<Ball> {
         Ok(Ball {
             mid: ExactNum::new(ZERO_PREC),

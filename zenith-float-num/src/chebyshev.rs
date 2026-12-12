@@ -452,10 +452,10 @@ mod tests {
         let f = |x: &ExactNum, p: usize, rm: RoundingMode, c: &mut Consts| x.exp(p, rm, c);
         let limit = crate::test_time::budget(std::time::Duration::from_secs(2))?;
         for p in [crate::defs::MAX_PRECISION + 1, (1usize << 32) - 1, 1usize << 32, usize::MAX] {
-            // The call runs in a worker and the test waits for it with a deadline. Without the door the call computes
-            // 30 nodes at more than 2^24 bits and does not return, so a check made after the call (a timing assert on
-            // its elapsed time) would hang the test binary instead of failing. A worker that misses the deadline is left
-            // to die with the test process.
+            // The call runs in a worker and the test waits for it with a deadline. Without the door the call
+            // computes 30 nodes at more than 2^24 bits and does not return, so a check made after the call (a
+            // timing assert on its elapsed time) would hang the test binary instead of failing. A worker that
+            // misses the deadline is left to die with the test process.
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 let a = ExactNum::from_i64(-1, 64);

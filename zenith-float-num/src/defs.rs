@@ -154,8 +154,8 @@ impl Refuse for crate::ComplexBall {
         crate::ComplexBall::new(crate::ExactComplex::refused(), crate::ExactNum::refused())
     }
 }
-/// Whether `p` is a precision a caller may ask for: `MIN_PRECISION..=MAX_PRECISION`. The one predicate every public entry
-/// point that accepts a precision checks, before any allocation.
+/// Whether `p` is a precision a caller may ask for: `MIN_PRECISION..=MAX_PRECISION`. The one predicate every public
+/// entry point that accepts a precision checks, before any allocation.
 #[must_use]
 pub(crate) const fn precision_in_range(p: Precision) -> bool {
     p >= MIN_PRECISION && p <= MAX_PRECISION

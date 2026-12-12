@@ -1323,8 +1323,8 @@ where
     integrate_adaptive_gk_infinite_estimate_body(f, a, b, arg3, p, rm, cc)
 }
 
-/// Body of [`integrate_adaptive_gk_infinite_estimate`]: the same computation without the ceiling check, for the kernels at
-/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+/// Body of [`integrate_adaptive_gk_infinite_estimate`]: the same computation without the ceiling check, for the
+/// kernels at working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
 pub(crate) fn integrate_adaptive_gk_infinite_estimate_body<F>(
     mut f: F,
     a: &ExactNum,

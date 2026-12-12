@@ -2583,8 +2583,8 @@ impl ExactNum {
     ///  - `s` is the sign.
     ///  - `e` is the exponent.
     ///
-    /// The function returns NaN (`InvalidArgument`) if `e` is less than EXPONENT_MIN or greater than EXPONENT_MAX, or if `m`
-    /// is wider than `MAX_PRECISION` bits.
+    /// The function returns NaN (`InvalidArgument`) if `e` is less than EXPONENT_MIN or greater than EXPONENT_MAX,
+    /// or if `m` is wider than `MAX_PRECISION` bits.
     pub fn from_words(m: &[Word], s: Sign, e: Exponent) -> Self {
         if !crate::defs::precision_in_range(m.len().saturating_mul(WORD_BIT_SIZE)) {
             return Self::nan(Some(Error::InvalidArgument));

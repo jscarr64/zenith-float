@@ -239,40 +239,62 @@ fn sqr_div_exact_and_siblings_at_the_top_are_never_invalid() -> Result<(), Strin
     Ok(())
 }
 
-/// `log_2(8)` at the top precisions: 10 precisions x 7 rounding modes = 70 calls, each a full `log` at about 2^24 bits.
-/// The log constants at that size cost minutes per call, so this is heavy and ignored by default; set `ZF_TOP_LOG_HEAVY`
-/// (any non-empty value) to run all 70 calls. Unset or empty, this ignored test skips with a visible SKIP line and runs
-/// nothing, as `la3_qr_hilbert_256_contains_by_heavy_tier` does for `ZB_QR_HEAVY_DIR`.
+/// `log_2(8)` at `p = MAX_PRECISION` in all 7 rounding modes: the exact result 3, not flagged inexact (P4a). One
+/// call costs about 1,413 s at 2^24 bits (measured 2026-12-12, ToEven, release: 1411.2 s on main 73d097ff, 1415.4 s
+/// on the branch), so the 7 modes run on 7 threads, each with its own constants cache, and the test is ignored by
+/// default; set `ZF_TOP_LOG_HEAVY` (any non-empty value) to run it. Unset or empty, it skips with a visible SKIP
+/// line and runs nothing, as `la3_qr_hilbert_256_contains_by_heavy_tier` does for `ZB_QR_HEAVY_DIR`. The other top
+/// precisions (`MAX - d`) are covered by the cheaper ops in
+/// `sqr_div_exact_and_siblings_at_the_top_are_never_invalid`.
 #[test]
-#[ignore = "heavy: 70 log_2(8) calls at about 2^24 bits; set ZF_TOP_LOG_HEAVY=1 and run under popslot with a large --mem"]
+#[ignore = "heavy: 7 log_2(8) calls at 2^24 bits on 7 threads; set ZF_TOP_LOG_HEAVY=1, run under popslot"]
 fn log_2_at_the_top_is_never_invalid() -> Result<(), String> {
     match std::env::var("ZF_TOP_LOG_HEAVY") {
         Ok(v) if !v.is_empty() => {}
         Ok(_) | Err(std::env::VarError::NotPresent) => {
-            println!("SKIP log_2_at_the_top_is_never_invalid: ZF_TOP_LOG_HEAVY unset, 0 of 70 log_2(8) calls run");
+            println!("SKIP log_2_at_the_top_is_never_invalid: ZF_TOP_LOG_HEAVY unset, 0 of 7 log_2(8) calls run");
             return Ok(());
         }
         Err(std::env::VarError::NotUnicode(v)) => {
             return Err(format!("ZF_TOP_LOG_HEAVY is not unicode: {v:?}"))
         }
     }
-    let mut cc = Consts::new().map_err(|e| format!("{e:?}"))?;
-    let mut calls = 0usize;
-    for p in top_precisions()? {
-        let d = MAX_PRECISION.checked_sub(p).ok_or("d")?;
-        for rm in MODES {
-            let at = format!("p=MAX-{d} {rm:?}");
-            let lg = n(8).log(&n(2), p, rm, &mut cc);
-            // P4a: at MAX an exact log result is not flagged. Checked before the value so a wrong value does not hide
-            // the flag.
-            if p == MAX_PRECISION && !lg.is_nan() && lg.inexact() {
-                return Err(format!(
-                    "log_2(8) {at}: the exact result 3 is flagged inexact"
-                ));
-            }
-            valid(&format!("log_2(8) {at}"), &lg, &n(3))?;
-            calls += 1;
-        }
+    let p = MAX_PRECISION;
+    let results: Vec<Result<(), String>> = std::thread::scope(|s| {
+        let handles: Vec<_> = MODES
+            .iter()
+            .map(|&rm| {
+                s.spawn(move || -> Result<(), String> {
+                    let mut cc = Consts::new().map_err(|e| format!("{e:?}"))?;
+                    let at = format!("p=MAX {rm:?}");
+                    let t = std::time::Instant::now();
+                    let lg = n(8).log(&n(2), p, rm, &mut cc);
+                    println!("TOPLOG log_2(8) {at} secs={:.1}", t.elapsed().as_secs_f64());
+                    // P4a: an exact log result is not flagged. Checked before the value so a wrong value does not hide
+                    // the flag.
+                    if !lg.is_nan() && lg.inexact() {
+                        return Err(format!(
+                            "log_2(8) {at}: the exact result 3 is flagged inexact"
+                        ));
+                    }
+                    valid(&format!("log_2(8) {at}"), &lg, &n(3))
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| {
+                h.join()
+                    .unwrap_or_else(|_| Err("log_2(8) thread panicked".to_string()))
+            })
+            .collect()
+    });
+    let calls = results.len();
+    for r in results {
+        r?;
+    }
+    if calls != 7 {
+        return Err(format!("log_2(8): {calls} of 7 modes ran"));
     }
     println!("TOPLOG log_2(8) calls={calls}");
     Ok(())
