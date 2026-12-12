@@ -94,8 +94,6 @@ const _: () =
 // The ceiling is a public precision: it sits below the internal width limit.
 const _: () = assert!(MAX_PRECISION <= MAX_INTERNAL_WORKING_WIDTH);
 
-/// Whether `p` is a precision a caller may ask for: `MIN_PRECISION..=MAX_PRECISION`. The one predicate every public entry
-/// point that accepts a precision checks, before any allocation.
 /// The value a public door returns for a precision outside `MIN_PRECISION..=MAX_PRECISION`: the refusal of its return
 /// type, `InvalidArgument` wherever the type can carry it.
 pub(crate) trait Refuse {
@@ -156,6 +154,8 @@ impl Refuse for crate::ComplexBall {
         crate::ComplexBall::new(crate::ExactComplex::refused(), crate::ExactNum::refused())
     }
 }
+/// Whether `p` is a precision a caller may ask for: `MIN_PRECISION..=MAX_PRECISION`. The one predicate every public entry
+/// point that accepts a precision checks, before any allocation.
 #[must_use]
 pub(crate) const fn precision_in_range(p: Precision) -> bool {
     p >= MIN_PRECISION && p <= MAX_PRECISION

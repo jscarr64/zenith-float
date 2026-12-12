@@ -740,7 +740,13 @@ impl crate::defs::Refuse for ExactNumArray {
 
 impl ExactNumArray {
     /// Empty 0×0 array at precision `p`.
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused array: 1×1, holding
+    /// `NaN(InvalidArgument)`, with stored precision 0.
     pub fn new(p: usize) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
         Self {
             p,
             vals: Vec::new(),

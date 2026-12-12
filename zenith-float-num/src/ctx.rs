@@ -3,6 +3,7 @@
 //! Context is used in expressions returning `ExactNum`.
 
 use crate::Consts;
+use crate::Error;
 use crate::ExactNum;
 use crate::Exponent;
 use crate::RoundingMode;
@@ -23,14 +24,26 @@ impl Context {
     /// Create a new context.
     /// The value of `emin` will be clamped to a range between EXPONENT_MIN and 0.
     /// The value of `emax` will be clamped to a range between 0 and EXPONENT_MAX.
-    pub fn new(p: usize, rm: RoundingMode, cc: Consts, emin: Exponent, emax: Exponent) -> Self {
-        Context {
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns `Err(Error::InvalidArgument)`, so no
+    /// `Context` ever holds a precision above the ceiling.
+    pub fn new(
+        p: usize,
+        rm: RoundingMode,
+        cc: Consts,
+        emin: Exponent,
+        emax: Exponent,
+    ) -> Result<Self, Error> {
+        if !crate::defs::precision_in_range(p) {
+            return Err(Error::InvalidArgument);
+        }
+        Ok(Context {
             cc,
             p,
             rm,
             emin: emin.clamp(EXPONENT_MIN, 0),
             emax: emax.clamp(0, EXPONENT_MAX),
-        }
+        })
     }
 
     /// Destructures the context and returns its parts: target precision, rounding mode,
@@ -47,8 +60,15 @@ impl Context {
     }
 
     /// Sets the precision of the context.
-    pub fn set_precision(&mut self, p: usize) {
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns `Err(Error::InvalidArgument)` and
+    /// leaves the precision unchanged.
+    pub fn set_precision(&mut self, p: usize) -> Result<(), Error> {
+        if !crate::defs::precision_in_range(p) {
+            return Err(Error::InvalidArgument);
+        }
         self.p = p;
+        Ok(())
     }
 
     /// Sets the rounding mode of the context.
@@ -90,37 +110,37 @@ impl Context {
 
     /// Returns the value of the pi number.
     pub fn const_pi(&mut self) -> ExactNum {
-        self.cc.pi_body(self.p, self.rm)
+        self.cc.pi(self.p, self.rm)
     }
 
     /// Returns the value of the Euler number.
     pub fn const_e(&mut self) -> ExactNum {
-        self.cc.e_body(self.p, self.rm)
+        self.cc.e(self.p, self.rm)
     }
 
     /// Returns the value of the natural logarithm of 2.
     pub fn const_ln2(&mut self) -> ExactNum {
-        self.cc.ln_2_body(self.p, self.rm)
+        self.cc.ln_2(self.p, self.rm)
     }
 
     /// Returns the value of the natural logarithm of 10.
     pub fn const_ln10(&mut self) -> ExactNum {
-        self.cc.ln_10_body(self.p, self.rm)
+        self.cc.ln_10(self.p, self.rm)
     }
 
     /// Returns √2.
     pub fn const_sqrt2(&mut self) -> ExactNum {
-        self.cc.sqrt2_body(self.p, self.rm)
+        self.cc.sqrt2(self.p, self.rm)
     }
 
     /// Returns the golden ratio φ.
     pub fn const_phi(&mut self) -> ExactNum {
-        self.cc.phi_body(self.p, self.rm)
+        self.cc.phi(self.p, self.rm)
     }
 
     /// Returns the Euler–Mascheroni constant γ.
     pub fn const_euler_gamma(&mut self) -> ExactNum {
-        self.cc.euler_gamma_body(self.p, self.rm)
+        self.cc.euler_gamma(self.p, self.rm)
     }
 
     /// Returns the minimum exponent.
@@ -193,21 +213,21 @@ pub trait Contextable {
     fn const_sqrt2(&mut self) -> ExactNum {
         let p = self.precision();
         let rm = self.rounding_mode();
-        self.consts().sqrt2_body(p, rm)
+        self.consts().sqrt2(p, rm)
     }
 
     /// Golden ratio φ at the context precision.
     fn const_phi(&mut self) -> ExactNum {
         let p = self.precision();
         let rm = self.rounding_mode();
-        self.consts().phi_body(p, rm)
+        self.consts().phi(p, rm)
     }
 
     /// Euler–Mascheroni constant γ at the context precision.
     fn const_euler_gamma(&mut self) -> ExactNum {
         let p = self.precision();
         let rm = self.rounding_mode();
-        self.consts().euler_gamma_body(p, rm)
+        self.consts().euler_gamma(p, rm)
     }
 
     /// Returns the minimum exponent.
@@ -232,22 +252,22 @@ impl Contextable for (usize, RoundingMode, &mut Consts) {
 
     fn const_pi(&mut self) -> ExactNum {
         let (p, rm) = (self.0, self.1);
-        self.consts().pi_body(p, rm)
+        self.consts().pi(p, rm)
     }
 
     fn const_e(&mut self) -> ExactNum {
         let (p, rm) = (self.0, self.1);
-        self.consts().e_body(p, rm)
+        self.consts().e(p, rm)
     }
 
     fn const_ln2(&mut self) -> ExactNum {
         let (p, rm) = (self.0, self.1);
-        self.consts().ln_2_body(p, rm)
+        self.consts().ln_2(p, rm)
     }
 
     fn const_ln10(&mut self) -> ExactNum {
         let (p, rm) = (self.0, self.1);
-        self.consts().ln_10_body(p, rm)
+        self.consts().ln_10(p, rm)
     }
 
     fn emin(&self) -> Exponent {
@@ -274,22 +294,22 @@ impl Contextable for (usize, RoundingMode, &mut Consts, Exponent, Exponent) {
 
     fn const_pi(&mut self) -> ExactNum {
         let (p, rm) = (self.0, self.1);
-        self.consts().pi_body(p, rm)
+        self.consts().pi(p, rm)
     }
 
     fn const_e(&mut self) -> ExactNum {
         let (p, rm) = (self.0, self.1);
-        self.consts().e_body(p, rm)
+        self.consts().e(p, rm)
     }
 
     fn const_ln2(&mut self) -> ExactNum {
         let (p, rm) = (self.0, self.1);
-        self.consts().ln_2_body(p, rm)
+        self.consts().ln_2(p, rm)
     }
 
     fn const_ln10(&mut self) -> ExactNum {
         let (p, rm) = (self.0, self.1);
-        self.consts().ln_10_body(p, rm)
+        self.consts().ln_10(p, rm)
     }
 
     fn emin(&self) -> Exponent {
@@ -359,7 +379,7 @@ mod tests {
 
     #[test]
     fn with_rounding_mode_restores() -> Result<(), crate::Error> {
-        let mut ctx = Context::new(128, RoundingMode::ToEven, Consts::new()?, -1000, 1000);
+        let mut ctx = Context::new(128, RoundingMode::ToEven, Consts::new()?, -1000, 1000)?;
         let inner = ctx.with_rounding_mode(RoundingMode::Down, |c| c.rounding_mode());
         assert_eq!(inner, RoundingMode::Down);
         assert_eq!(ctx.rounding_mode(), RoundingMode::ToEven);

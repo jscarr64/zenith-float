@@ -33,7 +33,13 @@ pub struct ExactNumPoly {
 
 impl ExactNumPoly {
     /// Zero polynomial at `(p, rm)`.
+    ///
+    /// Refused: a precision `p` outside `MIN_PRECISION..=MAX_PRECISION` returns the refused polynomial: one
+    /// coefficient, `NaN(InvalidArgument)`, with stored precision 0.
     pub fn zero(p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
         Self {
             coeffs: Vec::new(),
             p,

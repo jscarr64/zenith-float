@@ -116,7 +116,7 @@ let mut ctx = Context::new(
     Consts::new().expect("Constants cache initialized"),
     -10000,
     10000,
-);
+).expect("precision in range");
 
 let pi = expr!(6 * atan(1 / sqrt(3)), &mut ctx);
 let pi_lib = ctx.const_pi();

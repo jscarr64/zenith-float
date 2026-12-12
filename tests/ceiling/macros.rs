@@ -8,12 +8,12 @@ use super::*;
 use zenith_float_num::{Error, MAX_PRECISION};
 
 fn real_at(p: usize) -> Result<ExactNum, Error> {
-    let mut ctx = Context::new(p, RoundingMode::ToEven, Consts::new()?, -1000, 1000);
+    let mut ctx = Context::new(p, RoundingMode::ToEven, Consts::new()?, -1000, 1000)?;
     Ok(expr!(2 + 3, &mut ctx))
 }
 
 fn complex_at(p: usize) -> Result<ExactComplex, Error> {
-    let mut ctx = Context::new(p, RoundingMode::ToEven, Consts::new()?, -1000, 1000);
+    let mut ctx = Context::new(p, RoundingMode::ToEven, Consts::new()?, -1000, 1000)?;
     Ok(cexpr!(2 + 3, &mut ctx))
 }
 
@@ -75,21 +75,31 @@ fn a_context_precision_outside_the_range_is_invalid_argument_and_never_overflows
         usize::MAX - 1,
         usize::MAX,
     ] {
-        assert_eq!(
-            real_at(p)?.err(),
-            Some(Error::InvalidArgument),
-            "expr! p={p}"
+        // A Context cannot hold the precision (Jeff 2026-12-12): Context::new refuses it.
+        assert!(
+            matches!(real_at(p), Err(Error::InvalidArgument)),
+            "expr! Context p={p}"
         );
-        let c = complex_at(p)?;
+        assert!(
+            matches!(complex_at(p), Err(Error::InvalidArgument)),
+            "cexpr! Context p={p}"
+        );
+        // A tuple context can: the expansion refuses it.
+        let mut cc = Consts::new()?;
+        let mut t = (p, RoundingMode::ToEven, &mut cc);
+        let r = expr!(2 + 3, &mut t);
+        assert_eq!(r.err(), Some(Error::InvalidArgument), "expr! tuple p={p}");
+        let mut t = (p, RoundingMode::ToEven, &mut cc);
+        let c = cexpr!(2 + 3, &mut t);
         assert_eq!(
             c.re().err(),
             Some(Error::InvalidArgument),
-            "cexpr! re p={p}"
+            "cexpr! tuple re p={p}"
         );
         assert_eq!(
             c.im().err(),
             Some(Error::InvalidArgument),
-            "cexpr! im p={p}"
+            "cexpr! tuple im p={p}"
         );
     }
     Ok(())

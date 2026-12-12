@@ -264,7 +264,7 @@ fn log_2_at_the_top_is_never_invalid() -> Result<(), String> {
             let at = format!("p=MAX-{d} {rm:?}");
             let lg = n(8).log(&n(2), p, rm, &mut cc);
             // P4a: at MAX an exact log result is not flagged. Checked before the value so a wrong value does not hide
-            // the flag. Red until the `spence/zf-log-exact` fix (PR #61) merges, like the value check.
+            // the flag.
             if p == MAX_PRECISION && !lg.is_nan() && lg.inexact() {
                 return Err(format!(
                     "log_2(8) {at}: the exact result 3 is flagged inexact"
