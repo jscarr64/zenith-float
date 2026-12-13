@@ -357,3 +357,41 @@ fn exp_uk_jk_tight_scale_floor() {
         "J at exponent -wp must not use the floor"
     );
 }
+
+/// catalog_aws.rs:3184:9 (only Weber needs nu < z; Anger takes nu >= z): anger_weber_connection(weber = false) at
+/// z = 1000, nu = 1000 and 1001 must give a value that matches mpmath 1.3.0 angerj (500 bits, rounded to 128;
+/// ww/anger-nuge-gold.py) within its returned good bits. A property test, not a snapshot.
+#[test]
+fn anger_connection_accepts_nu_at_or_above_z() -> Result<(), crate::Error> {
+    let mut cc = Consts::new()?;
+    let wp = 128usize;
+    let gold: [(i64, i64, bool, u128, i64); 2] = [
+        (
+            1000,
+            1000,
+            false,
+            243536948235193534850419344238342420089,
+            -132,
+        ),
+        (
+            1001,
+            1000,
+            false,
+            221216843298835486562972514560289380777,
+            -132,
+        ),
+    ];
+    for (nu, z, neg, man, ex) in gold {
+        let (v, good) = anger_weber_connection(false, &q(z, 0, wp), &q(nu, 0, wp), wp, &mut cc)
+            .ok_or(crate::Error::InvalidArgument)?;
+        let g = u128_num(man, ex, 256);
+        let g = if neg { -g } else { g };
+        let d = ExactNum::sub_ref_body(&v, &g, 256, N).abs();
+        let tol = g.ldexp_ref_body(2 - good, 256, N).abs();
+        assert!(
+            good >= 8 && d.abs_cmp(&tol) != Some(1),
+            "nu = {nu}, z = {z}: {v:?} (good {good}) vs {g:?}"
+        );
+    }
+    Ok(())
+}
