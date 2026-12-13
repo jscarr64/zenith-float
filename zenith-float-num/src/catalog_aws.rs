@@ -358,7 +358,12 @@ fn struve_at_zero(
     // ν > -1 => (z/2)^{ν+1} → 0.
     let minus_one = one(wrk).neg();
     if nu.compare(&minus_one) == Some(1) {
-        return finish(signed_zero(false, p), p, rm);
+        // H_n(-0) = (-1)^{n+1} H_n(+0): even n gives -0.
+        return finish(
+            signed_zero(z.is_negative() && nu.is_int() && !is_odd_int(nu, wrk), p),
+            p,
+            rm,
+        );
     }
     // ν = -1: H_{-1}(0) = 2/π.
     if nu.compare(&minus_one) == Some(0) {
@@ -1347,6 +1352,9 @@ fn struve_h_positive(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> ExactNum {
+    if let Some(v) = struve_tiny_z(z, nu, p, rm, cc) {
+        return v;
+    }
     // Pick the method from (ν, z) before starting any kernel. 11.6.1 is
     // used only when its e^{-z} remainder floor is enough for p; Maclaurin
     // only when its term count is cheap, or when |ν| ≳ |z| (entire, little
@@ -1375,6 +1383,247 @@ fn struve_h_positive(
         // enough. Never fall through into Maclaurin at large |z|.
         struve_via_k(z, nu, wp, cc)
     })
+}
+
+/// Tiny-z leading-term path of \(\mathbf{H}_\nu(z)\) for z > 0 (ww/struve-underflow-edges.md).
+///
+/// With x = ν+3/2, the 11.2.1 terms satisfy t_{k+1}/t_k = −(z/2)² / ((k+3/2)(k+x)). Let k0 be the first
+/// non-vanishing index: k0 = 0, or m+1 at the poles x = −m. Let d ≤ min_{k≥k0} |k+x|. Then every ratio is at most
+/// r = (z/2)²/((3/2)d) < 2^(2ez−ed−1), where z ∈ [2^(ez−1), 2^ez) and d ∈ [2^(ed−1), 2^ed). The tail after t_k0 is
+/// geometric, so H = t_k0 (1+δ) with |δ| ≤ r/(1−r).
+///
+/// When r < 2^−(p+64), ln|t_k0| = (2k0+ν+1) ln(z/2) − lnΓ(k0+3/2) − lnΓ(k0+x) is evaluated from ln z, so z/2 is
+/// never formed and cannot truncate to +0. |ln(1+δ)| ≤ 4r is added to the arithmetic error, and exp is rounded at
+/// both ends of that interval in the requested mode. The result is accepted only when both ends agree.
+/// Certain over- or underflow follows kelvin_overflow and kelvin_underflow (catalog.rs).
+///
+/// None: outside the region, or never certified; the caller's paths decide.
+fn struve_tiny_z(
+    z: &ExactNum,
+    nu: &ExactNum,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNum> {
+    let ez = i128::from(z.exponent()?);
+    let w0 = p.saturating_add(128);
+    let three_half = ExactNum::from_u8_body(3, w0).div_body(&two(w0), w0, N);
+    let x_lo = ExactNum::add_ref_body(nu, &three_half, w0, DN);
+    if struve_far_underflow_certain(ez, &x_lo) {
+        return Some(super::kelvin_underflow(false, p, rm));
+    }
+    // k0 and d.
+    let two_nu = nu.ldexp_ref_body(1, w0, N);
+    let (k0, ed) = if two_nu.is_int() && is_odd_int(&two_nu, w0) && x_lo.is_negative() {
+        // x = −m: terms 0..=m vanish; k0 + x = 1 and later k + x ≥ 1.
+        let u = two_nu.neg().to_u64(RoundingMode::None).ok()?;
+        let m = u.checked_sub(3)? / 2;
+        (m.checked_add(1)?, 1i128)
+    } else if x_lo.is_positive() && !x_lo.is_zero() {
+        (0u64, i128::from(x_lo.exponent()?))
+    } else {
+        // x < 0 and not a pole: with t = −ν and f = frac(t), min_k |k − t + 3/2| = |f − 1/2|.
+        let t = nu.abs_ref();
+        let n = t.to_u64(RoundingMode::Down).ok()?;
+        let nn = ExactNum::from_u64_body(n, w0);
+        let h = ExactNum::from_u8_body(1, w0).ldexp_body(-1, w0, N);
+        let f_lo = ExactNum::sub_ref_body(&t, &nn, w0, DN);
+        let f_hi = ExactNum::sub_ref_body(&t, &nn, w0, UP);
+        let below = ExactNum::sub_ref_body(&h, &f_hi, w0, DN);
+        let above = ExactNum::sub_ref_body(&f_lo, &h, w0, DN);
+        let d = if below.is_positive() && !below.is_zero() {
+            below
+        } else if above.is_positive() && !above.is_zero() {
+            above
+        } else {
+            return None;
+        };
+        (0u64, i128::from(d.exponent()?))
+    };
+    let r_exp = 2 * ez - ed - 1;
+    // r < 1/4: S = sum_k t_k/t_k0 lies in [2/3, 4/3] and the tail after the last summed term is at most 4/3 of
+    // its next term.
+    if r_exp > -2 {
+        return None;
+    }
+    let k0_odd = k0 % 2 == 1;
+    let mp = ExactNum::min_positive_body(p);
+    let e_mp = mp.exponent()?;
+    let lmin = i128::from(e_mp) + i128::from(mp.ldexp_ref_body(-e_mp, w0, N).exponent()?) - 1;
+    let lmin_abs = u64::try_from(-lmin).ok()?;
+    let mut wp = w0;
+    for _ in 0..6 {
+        let a =
+            ExactNum::from_u64_body(k0.checked_mul(2)?.checked_add(3)?, wp).ldexp_body(-1, wp, N);
+        let b = if k0 > 0 {
+            one(wp)
+        } else {
+            ExactNum::add_ref_body(
+                nu,
+                &ExactNum::from_u8_body(3, wp).ldexp_body(-1, wp, N),
+                wp,
+                N,
+            )
+        };
+        let c = ExactNum::from_u64_body(k0.checked_mul(2)?.checked_add(1)?, wp).add_body(nu, wp, N);
+        // ln z = ln(z 2^-ez) + ez ln 2: the logarithm never sees a z near min_positive directly.
+        let ez64 = i64::try_from(ez).ok()?;
+        let zm = z.ldexp_ref_body(-ez64, wp, N);
+        let ez_ln2 =
+            ExactNum::from_u64_body(ez64.unsigned_abs(), wp).mul_body(&cc.ln_2_body(wp, N), wp, N);
+        let ez_ln2 = if ez64 < 0 { ez_ln2.neg() } else { ez_ln2 };
+        let lz = zm.ln_body(wp, N, cc).add_body(&ez_ln2, wp, N);
+        let ll = ExactNum::sub_ref_body(&lz, &cc.ln_2_body(wp, N), wp, N);
+        let cl = ExactNum::mul_ref_body(&c, &ll, wp, N);
+        let lg1 = a.ln_gamma_body(wp, N, cc);
+        let lg2 = b.ln_gamma_body(wp, N, cc);
+        let lnt = ExactNum::sub_ref_body(&cl, &lg1, wp, N).sub_body(&lg2, wp, N);
+        if !finite(&lnt) || !finite(&lg2) {
+            return None;
+        }
+        // S = 1 + sum_{k>k0} t_k/t_k0 by the ratio recurrence, with q = (z/2)^2 = e^{2 ln(z/2)} (0 if it underflows).
+        let qz = ll.ldexp_ref_body(1, wp, N).exp_body(wp, N, cc);
+        let mut s_sum = one(wp);
+        let mut t = one(wp);
+        let mut k = k0;
+        let mut n_terms: i128 = 0;
+        let tail_exp: i128 = loop {
+            let ak = ExactNum::from_u64_body(k.checked_mul(2)?.checked_add(3)?, wp)
+                .ldexp_body(-1, wp, N);
+            let bk = ExactNum::add_ref_body(&b, &ExactNum::from_u64_body(k - k0, wp), wp, N);
+            t = t
+                .mul_body(&qz, wp, N)
+                .div_body(&ak.mul_body(&bk, wp, N), wp, N)
+                .neg();
+            if t.is_zero() {
+                // Every true ratio is below 2^r_exp, so the tail is at most (4/3) 2^(r_exp (n+1)).
+                break r_exp * (n_terms + 1) + 1;
+            }
+            if i128::from(exp_of(&t)) < -(wp as i128) - 4 {
+                break i128::from(exp_of(&t)) + 2;
+            }
+            s_sum = s_sum.add_body(&t, wp, N);
+            k = k.checked_add(1)?;
+            n_terms += 1;
+            if n_terms > 4096 {
+                return None;
+            }
+        };
+        let lnt = lnt.add_body(&s_sum.ln_body(wp, N, cc), wp, N);
+        if !finite(&lnt) {
+            return None;
+        }
+        let neg = apply_gamma_pair_sign(one(64), &a, &b, wp, cc)?.is_negative() != k0_odd;
+        let emax =
+            [exp_of(&cl), exp_of(&lg1), exp_of(&lg2), exp_of(&b), exp_of(&c), exp_of(&ll), 0]
+                .into_iter()
+                .max()
+                .unwrap_or(0);
+        let err = one(wp)
+            .ldexp_body(emax.saturating_add(8).saturating_sub(wp as i64), wp, UP)
+            .add_body(&one(wp).ldexp_body(clamp_exp(tail_exp + 1), wp, UP), wp, UP)
+            .add_body(
+                &one(wp).ldexp_body(
+                    clamp_exp(i128::from(bitlen_u128(n_terms as u128 + 2)) + 2 - wp as i128),
+                    wp,
+                    UP,
+                ),
+                wp,
+                UP,
+            );
+        let lo = ExactNum::sub_ref_body(&lnt, &err, wp, DN);
+        let hi = ExactNum::add_ref_body(&lnt, &err, wp, UP);
+        // log2(min_positive(p)) = lmin (read off the representation: the bottom binade is gradual, so min_positive
+        // sits below 2^(-2^62)); ln(max) < (2^62-1) ln 2. Each threshold is bounded on the safe side.
+        let ln2_up = cc.ln_2_body(wp, UP);
+        let ln2_dn = cc.ln_2_body(wp, DN);
+        let t62 = one(wp).ldexp_body(62, wp, N);
+        let over = ExactNum::sub_ref_body(&t62, &one(wp), wp, UP).mul_body(&ln2_up, wp, UP);
+        let lmn = ExactNum::from_u64_body(lmin_abs, wp);
+        let under = ExactNum::add_ref_body(&lmn, &one(wp), wp, UP)
+            .mul_body(&ln2_up, wp, UP)
+            .neg();
+        let half_hi = ExactNum::add_ref_body(&lmn, &one(wp), wp, DN)
+            .mul_body(&ln2_dn, wp, DN)
+            .neg();
+        let min_lo = ExactNum::mul_ref_body(&lmn, &ln2_up, wp, UP).neg();
+        let min_hi = ExactNum::mul_ref_body(&lmn, &ln2_dn, wp, DN).neg();
+        if hi.compare(&under).is_some_and(|o| o < 0) {
+            return Some(super::kelvin_underflow(neg, p, rm));
+        }
+        if lo.compare(&over).is_some_and(|o| o > 0) {
+            return Some(super::kelvin_overflow(neg, p, rm));
+        }
+        // Strictly between min_positive/2 and min_positive the grid is {0, min_positive}: decide here.
+        if lo.compare(&half_hi).is_some_and(|o| o > 0) && hi.compare(&min_lo).is_some_and(|o| o < 0)
+        {
+            return Some(struve_band_minpos(neg, p, rm));
+        }
+        if lo.compare(&min_hi).is_none_or(|o| o <= 0) {
+            wp = wp.saturating_mul(2);
+            continue;
+        }
+        let m = if neg { mode_for_neg(rm) } else { rm };
+        let v_lo = lo.exp_body(p, m, cc);
+        let v_hi = hi.exp_body(p, m, cc);
+        if finite(&v_lo) && finite(&v_hi) && v_lo.compare(&v_hi) == Some(0) {
+            let mut v = v_lo;
+            v.set_inexact(true);
+            return Some(if neg { v.neg() } else { v });
+        }
+        wp = wp.saturating_mul(2);
+    }
+    None
+}
+
+/// |H| strictly between min_positive/2 and min_positive: min_positive unless the mode rounds toward zero
+/// (nearest and away-from-zero modes all go to min_positive); inexact, with the sign of H.
+fn struve_band_minpos(neg: bool, p: usize, rm: RoundingMode) -> ExactNum {
+    let toward_zero = matches!(
+        (neg, rm),
+        (_, RoundingMode::ToZero | RoundingMode::None)
+            | (false, RoundingMode::Down)
+            | (true, RoundingMode::Up)
+    );
+    let mut v = if toward_zero { ExactNum::new_body(p) } else { ExactNum::min_positive_body(p) };
+    v.set_inexact(true);
+    if neg {
+        v.neg()
+    } else {
+        v
+    }
+}
+
+fn clamp_exp(e: i128) -> i64 {
+    i64::try_from(e.max(i128::from(i64::MIN / 4))).unwrap_or(i64::MAX / 4)
+}
+
+fn bitlen_u128(n: u128) -> u32 {
+    128 - n.leading_zeros()
+}
+
+/// Far-underflow certificate for huge ν (struve-underflow-edges.md rows 15-17).
+///
+/// Needs x = ν+3/2 ≥ x_lo ≥ 2, with x_lo ∈ [2^(ex−1), 2^ex), and r ≤ 2^(2ez−ex−1) ≤ 1/4, so that
+/// 0 < H ≤ (4/3) t0. Stirling's bound Γ(x) ≥ √(2π/x)(x/e)^x ≥ (x/e)^(x−1) holds for x ≥ e²/(2π), and
+/// −log2 Γ(3/2) < 0.18. Then log2 t0 ≤ 0.18 + (x−1/2) Lu − (x−1) Lg, where Lu = ez−1 ≥ log2(z/2) and
+/// Lg = ex−3 ≤ log2(x/e). That is ≤ 0.18 + 2^(ex−2) D + (ez−1)/2 with D = ez−ex+2 < 0, using x−1 ≥ 2^(ex−2).
+/// |H| < min_positive/2 = 2^(−2^62−1) follows when 2^(ex−1) D + ez ≤ −2^63 − 4.
+fn struve_far_underflow_certain(ez: i128, x_lo: &ExactNum) -> bool {
+    if x_lo.compare(&two(64)).is_none_or(|o| o < 0) {
+        return false;
+    }
+    let Some(ex) = x_lo.exponent().map(i128::from) else {
+        return false;
+    };
+    let d = ez - ex + 2;
+    if 2 * ez - ex - 1 > -2 || d >= 0 {
+        return false;
+    }
+    if ex > 64 {
+        return true;
+    }
+    (1i128 << (ex - 1)) * d + ez <= -(1i128 << 63) - 4
 }
 
 /// Struve \(\mathbf{H}_\nu(z)\).
