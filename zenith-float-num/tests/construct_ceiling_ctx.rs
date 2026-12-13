@@ -100,3 +100,36 @@ fn context_constants_match_the_checked_doors() -> Result<(), Error> {
     }
     Ok(())
 }
+
+/// ctx.rs: the trait's default const_sqrt2 / const_phi / const_euler_gamma and the four constants of both tuple
+/// Contextable impls, (p, rm, &mut Consts) and (p, rm, &mut Consts, emin, emax), equal the Consts doors.
+#[test]
+fn tuple_contextables_constants_match_the_checked_doors() -> Result<(), Error> {
+    let mut want_cc = Consts::new()?;
+    for rm in MODES {
+        for p in [1, 64, 65, 128] {
+            let want = [
+                want_cc.pi(p, rm),
+                want_cc.e(p, rm),
+                want_cc.ln_2(p, rm),
+                want_cc.ln_10(p, rm),
+                want_cc.sqrt2(p, rm),
+                want_cc.phi(p, rm),
+                want_cc.euler_gamma(p, rm),
+            ];
+            let mut cc3 = Consts::new()?;
+            let three = all_consts(&mut (p, rm, &mut cc3));
+            let mut cc5 = Consts::new()?;
+            let five = all_consts(&mut (p, rm, &mut cc5, -100, 100));
+            for i in 0..7 {
+                assert!(
+                    !want[i].is_nan() && !want[i].is_zero(),
+                    "door const #{i} p={p} {rm:?}"
+                );
+                assert_eq!(three[i], want[i], "3-tuple const #{i} p={p} {rm:?}");
+                assert_eq!(five[i], want[i], "5-tuple const #{i} p={p} {rm:?}");
+            }
+        }
+    }
+    Ok(())
+}
