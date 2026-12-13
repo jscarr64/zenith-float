@@ -1499,8 +1499,8 @@ fn struve_tiny_z(
                 // Every true ratio is below 2^r_exp, so the tail is at most (4/3) 2^(r_exp (n+1)).
                 break r_exp * (n_terms + 1) + 1;
             }
-            if i128::from(exp_of(&t)) < -(wp as i128) - 4 {
-                break i128::from(exp_of(&t)) + 2;
+            if let Some(e) = struve_tail_after_small(i128::from(exp_of(&t)), wp) {
+                break e;
             }
             s_sum = s_sum.add_body(&t, wp, N);
             k = k.checked_add(1)?;
@@ -1523,11 +1523,7 @@ fn struve_tiny_z(
             .ldexp_body(emax.saturating_add(8).saturating_sub(wp as i64), wp, UP)
             .add_body(&one(wp).ldexp_body(clamp_exp(tail_exp + 1), wp, UP), wp, UP)
             .add_body(
-                &one(wp).ldexp_body(
-                    clamp_exp(i128::from(bitlen_u128(n_terms as u128 + 2)) + 2 - wp as i128),
-                    wp,
-                    UP,
-                ),
+                &one(wp).ldexp_body(clamp_exp(struve_sum_err_exp(n_terms, wp)), wp, UP),
                 wp,
                 UP,
             );
@@ -1592,6 +1588,29 @@ fn struve_band_minpos(neg: bool, p: usize, rm: RoundingMode) -> ExactNum {
     } else {
         v
     }
+}
+
+/// Stop rule for the struve_tiny_z series once the next term t, with |t| < 2^t_exp, is below 2^(−wp−4).
+///
+/// Every later ratio is below 1/4, so the dropped tail is at most (4/3)|t|. Because S ≥ 2/3, the error in ln S
+/// is at most 2 (4/3)|t| < 2^(t_exp+2). The budget term is 2^(e+1) with e = t_exp + 2, which is at least that.
+/// It stays at most 2^(−wp−1), so it shrinks as wp doubles. None means keep summing.
+fn struve_tail_after_small(t_exp: i128, wp: usize) -> Option<i128> {
+    if t_exp < -(wp as i128) - 4 {
+        Some(t_exp + 2)
+    } else {
+        None
+    }
+}
+
+/// Rounding budget exponent for summing n terms of the struve_tiny_z series at wp bits.
+///
+/// Each of the n additions errs by at most (4/3) 2^−wp, since |S| ≤ 4/3. Term k carries at most 3k roundings on
+/// a size of at most 4^−k, and Σ 3k 4^−k = 4/3. ln S at S ≥ 2/3 then errs by at most (2n+2) 2^−wp, and
+/// rounding ln S adds 2^−wp. The total, (2n+4) 2^−wp, is at most 2^(bitlen(n+2)+1−wp); the result,
+/// bitlen(n+2)+2−wp, allows twice that.
+fn struve_sum_err_exp(n_terms: i128, wp: usize) -> i128 {
+    i128::from(bitlen_u128(n_terms as u128 + 2)) + 2 - wp as i128
 }
 
 fn clamp_exp(e: i128) -> i64 {
@@ -2171,7 +2190,8 @@ fn anger_a_integral(
         None
     };
     let h_base: &ExactNum = match &width {
-        Some(w) if finite(w) && w.is_positive() => w,
+        // A zero width (1/scale with scale = +inf) would never advance the panel loop.
+        Some(w) if finite(w) && w.is_positive() && !w.is_zero() => w,
         _ => &t_end,
     };
     let h_cap;

@@ -577,6 +577,51 @@ mod struve_h_tiny_z_contract {
 
     /// clamp_exp keeps i64 values at or above i64::MIN / 4 and clamps below; bitlen_u128 is the bit length.
     #[test]
+    fn struve_h_tiny_z_tail_stop_is_sound_and_shrinks() {
+        for wp in [128usize, 192, 384, 1 << 20, 1 << 25] {
+            let w = wp as i128;
+            for t_exp in [-w - 3, -w - 4, -w - 5, -w - 6, -2 * w, -(1i128 << 62), -w, -2, 0, 1] {
+                match struve_tail_after_small(t_exp, wp) {
+                    Some(e) => {
+                        assert!(
+                            e > t_exp,
+                            "wp={wp} t_exp={t_exp}: budget 2^({e}+1) below the tail"
+                        );
+                        assert!(
+                            e <= -w - 2,
+                            "wp={wp} t_exp={t_exp}: budget 2^({e}+1) does not shrink"
+                        );
+                    }
+                    None => assert!(
+                        t_exp >= -w - 4,
+                        "wp={wp} t_exp={t_exp}: must stop below 2^(-wp-4)"
+                    ),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn struve_h_tiny_z_sum_budget_is_sound_and_shrinks() {
+        for wp in [128usize, 192, 384, 4096, 1 << 25] {
+            let w = wp as i128;
+            for n in [0i128, 1, 2, 3, 5, 6, 7, 62, 63, 64, 100, 4094, 4095, 4096, 4097] {
+                let r = struve_sum_err_exp(n, wp);
+                let room = u32::try_from(r + w).ok().and_then(|s| 1u128.checked_shl(s));
+                let need = u128::try_from(2 * n + 4).unwrap_or(u128::MAX);
+                assert!(
+                    room.is_some_and(|v| v >= need),
+                    "wp={wp} n={n}: 2^({r}+wp) below 2n+4"
+                );
+                assert!(
+                    r <= -w / 2,
+                    "wp={wp} n={n}: budget 2^{r} does not shrink with wp"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn struve_h_tiny_z_exponent_helpers() {
         let lo = i64::MIN / 4;
         assert_eq!(clamp_exp(i128::from(lo)), lo);
@@ -627,5 +672,31 @@ mod struve_h_tiny_z_contract {
             );
         }
         Ok(())
+    }
+}
+
+mod anger_a_integral_width_guard {
+    use super::super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// nu = z = 2^(2^62-2): nu + z rounded up overflows, so 1/scale must never become a zero panel width
+    /// (Rusty round 3, old line 1922:40). The real code returns None at once; a zero width loops forever.
+    #[test]
+    fn anger_a_integral_huge_nu_and_z_finishes() {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let Ok(mut cc) = Consts::new() else {
+                return;
+            };
+            let big = one(192).ldexp_body((1i64 << 62) - 2, 192, N);
+            let r = anger_a_integral(&big, &big, 192, &mut cc);
+            let _ = tx.send(r.is_none());
+        });
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(10)).ok(),
+            Some(true),
+            "no None within 10 s"
+        );
     }
 }
