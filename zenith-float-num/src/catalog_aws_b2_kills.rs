@@ -226,11 +226,18 @@ fn collect_extra(cc: &mut Consts) -> Vec<(String, String)> {
             }
         }
     }
+    for wp in (64usize..=8192).step_by(64) {
+        show(
+            &mut out,
+            &format!("k_panel_width_all wp{wp}"),
+            &k_panel_width(wp),
+        );
+    }
     out
 }
 
 /// catalog_aws.rs struve_series at negative half-integer nu (poles of the gamma pair, 558:29),
-/// is_odd_int (125:5), pick_t target (1761:51), h_real_tail sign split (2093:8) and the
+/// k_panel_width at every wp = 64 .. 8192 in steps of 64 (927, 929, 930), is_odd_int (125:5), pick_t target (1761:51), h_real_tail sign split (2093:8) and the
 /// anger_a_laplace nu + z <= 0 refusal (2144:9): bit-exact outputs over a small grid, one FNV-1a hash each.
 #[test]
 fn catalog_aws_helpers_extra_are_bit_exact() -> Result<(), crate::Error> {
@@ -249,6 +256,7 @@ fn catalog_aws_helpers_extra_are_bit_exact() -> Result<(), crate::Error> {
     let want2: &[(&str, u64)] = &[
         ("h_real_tail", 0xd03b63f46997e8f9),
         ("is_odd_int", 0x55006584a6f3c6df),
+        ("k_panel_width_all", 0x8cfb07bc1c08b643),
         ("laplace_neg", 0x6295b4806a8859dd),
         ("pick_t", 0xdf462b43b54d7d66),
         ("struve_series_poles", 0x4d1bfd390ddafab3),
