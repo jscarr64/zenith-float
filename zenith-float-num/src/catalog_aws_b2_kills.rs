@@ -395,3 +395,237 @@ fn anger_connection_accepts_nu_at_or_above_z() -> Result<(), crate::Error> {
     }
     Ok(())
 }
+
+/// struve_tiny_z contract and helper tests (commit after 1452e5c3; mutants in ww/mut-b2k-tiny2). The values are
+/// mpmath 1.3.0 struveh at 400 bits rounded to 64 bits per mode (ww/tiny-contract-gold.py).
+mod struve_h_tiny_z_contract {
+    use super::super::*;
+
+    fn tiny_gold(man: u128, ex: i64, neg: bool) -> ExactNum {
+        let a = ExactNum::from_u64_body(man as u64, 64).ldexp_body(ex, 64, N);
+        if neg {
+            a.neg()
+        } else {
+            a
+        }
+    }
+
+    fn qq(n: i64, d: u8) -> ExactNum {
+        let a = ExactNum::from_u64_body(n.unsigned_abs(), 64).div_body(
+            &ExactNum::from_u8_body(d, 64),
+            64,
+            N,
+        );
+        if n < 0 {
+            a.neg()
+        } else {
+            a
+        }
+    }
+
+    /// Region: the path runs only when r_exp = 2ez - ed - 1 <= -2, where d is x = nu+3/2 for x > 0 and
+    /// |frac(-nu) - 1/2| for negative non-pole x. z = 1/2 with nu = -1 (r_exp = -1), -9/4 and -7/4 (r_exp = 0)
+    /// is outside the region. z = 1/2 with nu = 0, and z = 1/4 with nu = -9/4 and -7/4, sit on r_exp = -2 exactly;
+    /// z = 1/4 with nu = -1 has r_exp = -3. Those four must be accepted with the mpmath value in each mode.
+    #[test]
+    fn struve_h_tiny_z_region_contract() -> Result<(), crate::Error> {
+        let mut cc = Consts::new()?;
+        for (zn, zd, nn, nd) in [(1i64, 2u8, -1i64, 1u8), (1, 2, -9, 4), (1, 2, -7, 4)] {
+            let got = struve_tiny_z(&qq(zn, zd), &qq(nn, nd), 64, RoundingMode::ToEven, &mut cc);
+            assert!(
+                got.is_none(),
+                "z = {zn}/{zd}, nu = {nn}/{nd} is outside the region: {got:?}"
+            );
+        }
+        let gold: [(&str, RoundingMode, bool, u128, i64); 12] = [
+            (
+                "h0_half",
+                RoundingMode::ToEven,
+                false,
+                5710298732829617509u128,
+                -64,
+            ),
+            (
+                "h0_half",
+                RoundingMode::Up,
+                false,
+                5710298732829617509u128,
+                -64,
+            ),
+            (
+                "h0_half",
+                RoundingMode::Down,
+                false,
+                11420597465659235017u128,
+                -65,
+            ),
+            (
+                "hm1_q",
+                RoundingMode::ToEven,
+                false,
+                359372564345273589u128,
+                -59,
+            ),
+            (
+                "hm1_q",
+                RoundingMode::Up,
+                false,
+                359372564345273589u128,
+                -59,
+            ),
+            (
+                "hm1_q",
+                RoundingMode::Down,
+                false,
+                11499922059048754847u128,
+                -64,
+            ),
+            (
+                "hm94_q",
+                RoundingMode::ToEven,
+                true,
+                14679105788730532339u128,
+                -62,
+            ),
+            (
+                "hm94_q",
+                RoundingMode::Up,
+                true,
+                14679105788730532339u128,
+                -62,
+            ),
+            (
+                "hm94_q",
+                RoundingMode::Down,
+                true,
+                3669776447182633085u128,
+                -60,
+            ),
+            (
+                "hm74_q",
+                RoundingMode::ToEven,
+                true,
+                5258632738619609245u128,
+                -62,
+            ),
+            (
+                "hm74_q",
+                RoundingMode::Up,
+                true,
+                10517265477239218489u128,
+                -63,
+            ),
+            (
+                "hm74_q",
+                RoundingMode::Down,
+                true,
+                5258632738619609245u128,
+                -62,
+            ),
+        ];
+        for (lab, rm, neg, man, ex) in gold {
+            let (z, nu) = match lab {
+                "h0_half" => (qq(1, 2), qq(0, 1)),
+                "hm1_q" => (qq(1, 4), qq(-1, 1)),
+                "hm94_q" => (qq(1, 4), qq(-9, 4)),
+                _ => (qq(1, 4), qq(-7, 4)),
+            };
+            let got =
+                struve_tiny_z(&z, &nu, 64, rm, &mut cc).ok_or(crate::Error::InvalidArgument)?;
+            assert_eq!(
+                got.compare(&tiny_gold(man, ex, neg)),
+                Some(0),
+                "{lab} {rm:?}: {got:?}"
+            );
+        }
+        Ok(())
+    }
+
+    /// Between min_positive/2 and min_positive: min_positive unless the mode rounds toward zero, with the sign of H.
+    #[test]
+    fn struve_h_tiny_z_band_modes() {
+        use RoundingMode as R;
+        let cases = [
+            (false, R::ToZero, true),
+            (false, R::None, true),
+            (false, R::Down, true),
+            (false, R::Up, false),
+            (false, R::FromZero, false),
+            (false, R::ToEven, false),
+            (false, R::ToOdd, false),
+            (true, R::ToZero, true),
+            (true, R::None, true),
+            (true, R::Up, true),
+            (true, R::Down, false),
+            (true, R::FromZero, false),
+            (true, R::ToEven, false),
+            (true, R::ToOdd, false),
+        ];
+        for (neg, rm, zero) in cases {
+            let got = struve_band_minpos(neg, 64, rm);
+            assert_eq!(got.is_zero(), zero, "neg = {neg}, {rm:?}: {got:?}");
+            assert_eq!(got.is_negative(), neg, "neg = {neg}, {rm:?}: {got:?}");
+            if !zero {
+                assert_eq!(
+                    got.abs_ref().compare(&ExactNum::min_positive_body(64)),
+                    Some(0),
+                    "{rm:?}"
+                );
+            }
+        }
+    }
+
+    /// clamp_exp keeps i64 values at or above i64::MIN / 4 and clamps below; bitlen_u128 is the bit length.
+    #[test]
+    fn struve_h_tiny_z_exponent_helpers() {
+        let lo = i64::MIN / 4;
+        assert_eq!(clamp_exp(i128::from(lo)), lo);
+        assert_eq!(clamp_exp(i128::from(lo) - 1), lo);
+        assert_eq!(clamp_exp(i128::from(lo) + 1), lo + 1);
+        assert_eq!(clamp_exp(i128::from(i64::MIN)), lo);
+        assert_eq!(clamp_exp(5), 5);
+        assert_eq!(clamp_exp(-5), -5);
+        assert_eq!(clamp_exp(i128::from(i64::MAX)), i64::MAX);
+        assert_eq!(clamp_exp(i128::from(i64::MAX) + 1), i64::MAX / 4);
+        assert_eq!(bitlen_u128(0), 0);
+        assert_eq!(bitlen_u128(1), 1);
+        assert_eq!(bitlen_u128(2), 2);
+        assert_eq!(bitlen_u128(3), 2);
+        assert_eq!(bitlen_u128(4), 3);
+        assert_eq!(bitlen_u128(u128::MAX), 128);
+    }
+
+    /// Far-underflow certificate at its boundaries:
+    /// - with x_lo = 2 (ex = 2), 3 ez <= -2^63 - 4 holds exactly at ez = -(2^63+4)/3 and fails one above;
+    /// - x_lo = 3/2 is refused (x_lo < 2);
+    /// - with ez = 40, r_exp = 2ez - ex - 1 is -2 for x_lo = 2^80 (accepted, ex = 81 > 64) and -1 for x_lo = 2^79.
+    #[test]
+    fn struve_h_tiny_z_far_underflow_boundaries() {
+        let ez0: i128 = -((1i128 << 63) + 4) / 3;
+        let two_ = ExactNum::from_u8_body(2, 64);
+        assert!(struve_far_underflow_certain(ez0, &two_));
+        assert!(!struve_far_underflow_certain(ez0 + 1, &two_));
+        assert!(!struve_far_underflow_certain(-(1i128 << 70), &qq(3, 2)));
+        let p80 = ExactNum::from_u8_body(1, 64).ldexp_body(80, 64, N);
+        let p79 = ExactNum::from_u8_body(1, 64).ldexp_body(79, 64, N);
+        assert!(struve_far_underflow_certain(40, &p80));
+        assert!(!struve_far_underflow_certain(40, &p79));
+        assert!(!struve_far_underflow_certain(41, &p80));
+    }
+
+    /// struve_at_zero pole branch: H_nu(-0) at nu = -3/2 and -5/2 (half-integers, so no integer parity) is +0.
+    #[test]
+    fn struve_h_tiny_z_pole_minus_zero() -> Result<(), crate::Error> {
+        let mut cc = Consts::new()?;
+        for (nn, nd) in [(-3i64, 2u8), (-5, 2)] {
+            let mz = ExactNum::from_u8(0, 64).neg();
+            assert!(mz.is_zero() && mz.is_negative());
+            let got = mz.struve_h(&qq(nn, nd), 64, RoundingMode::ToEven, &mut cc);
+            assert!(
+                got.is_zero() && !got.is_negative(),
+                "nu = {nn}/{nd}: {got:?}"
+            );
+        }
+        Ok(())
+    }
+}
