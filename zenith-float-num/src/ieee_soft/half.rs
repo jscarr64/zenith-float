@@ -63,6 +63,10 @@ impl Layout {
 
 /// Exact value of `bits` at precision `p`.
 fn to_exact(bits: u16, f: Layout, p: usize) -> ExactNum {
+    // Precision is rounded up to whole words (see the doc of to_exact). The integer
+    // constructors refuse a precision below their own width (8 bits for u8, 64 for u64),
+    // so build at the rounded width. Every accepted p, p = 1 included, then converts exactly.
+    let p = crate::common::util::round_p(p);
     let neg = bits & SIGN != 0;
     let e = (bits >> f.frac) & f.exp_all();
     let m = bits & f.frac_mask();
