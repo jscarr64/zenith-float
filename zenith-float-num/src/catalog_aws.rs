@@ -481,20 +481,12 @@ fn struve_series(
                 // (Γ(k+3/2) Γ(k+ν+3/2)).
                 let a = ExactNum::from_u64_body(k as u64, wp).add_body(&three_half, wp, N);
                 let b = ExactNum::add_ref_body(&a, nu, wp, N);
-                let ga = match gamma_or_pole(&a, wp, cc) {
-                    Some(g) => g,
-                    None => {
-                        k = k.checked_add(1)?;
-                        continue;
-                    }
-                };
-                let gb = match gamma_or_pole(&b, wp, cc) {
-                    Some(g) => g,
-                    None => {
-                        k = k.checked_add(1)?;
-                        continue;
-                    }
-                };
+                // Poles took the branch above, so None here is an overflow or underflow of the gamma
+                // value; skipping to k+1 would hit the same refusal for every later k (a hang).
+                let ga = gamma_or_pole(&a, wp, cc)?;
+                // Poles took the branch above, so None here is an overflow or underflow of the gamma
+                // value; skipping to k+1 would hit the same refusal for every later k (a hang).
+                let gb = gamma_or_pole(&b, wp, cc)?;
                 let ln_h = halfz.ln_body(wp, N, cc);
                 let ln_ga = a.ln_gamma_body(wp, N, cc);
                 let ln_gb = b.ln_gamma_body(wp, N, cc);
@@ -536,6 +528,11 @@ fn struve_series(
                 } else {
                     ExactNum::new_body(wp)
                 };
+                // a and b are not poles, so a zero rebuilt term is an underflow (or +0 halfz), and every
+                // later rebuild would be zero too: refuse so the caller falls back instead of looping.
+                if term.is_zero() {
+                    return None;
+                }
             } else {
                 let kp = ExactNum::add_ref_body(&kk, &half(wp), wp, N);
                 let kpn = ExactNum::add_ref_body(&kp, nu, wp, N);
