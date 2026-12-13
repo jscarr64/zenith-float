@@ -626,3 +626,15 @@ fn complex_asin_and_acosh_with_an_exact_imaginary_part_match_mpmath(
     );
     Ok(())
 }
+
+/// defs.rs:88 (MAX_INTERNAL_WORKING_WIDTH = (1 << 60) - 1; - -> + and - -> /): the working-width ceiling that
+/// zenith-float-bound reads through working_width::MAX_WORKING_WIDTH is the documented 2^60 - 1, an all-ones width
+/// whose double plus EXPONENT_MAX still fits i64.
+#[test]
+fn max_working_width_is_two_to_the_sixty_minus_one() {
+    use zenith_float_num::working_width::MAX_WORKING_WIDTH;
+    use zenith_float_num::EXPONENT_MAX;
+    assert_eq!(MAX_WORKING_WIDTH as u64, (1u64 << 60) - 1);
+    assert!((MAX_WORKING_WIDTH as u64 + 1).is_power_of_two());
+    assert!(EXPONENT_MAX as i128 + 2 * MAX_WORKING_WIDTH as i128 <= i64::MAX as i128);
+}
