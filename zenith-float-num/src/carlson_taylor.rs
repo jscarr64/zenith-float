@@ -490,3 +490,18 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod b2_kills {
+    use super::*;
+
+    /// carlson_taylor.rs:188:39 (shift = ceil(prec/order), thresh = scale 2^-shift): dmax = scale = 1 at
+    /// prec = order = 1 is not below 2^-1.
+    #[test]
+    fn rel_pow_below_prec_rejects_dmax_equal_scale() {
+        let one = ExactNum::from_u8_body(1, 64);
+        let quarter = one.ldexp_ref_body(-2, 64, RoundingMode::None);
+        assert!(!rel_pow_below_prec(&one, &one, 1, 1, 64));
+        assert!(rel_pow_below_prec(&quarter, &one, 1, 1, 64));
+    }
+}

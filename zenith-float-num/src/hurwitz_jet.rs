@@ -1205,3 +1205,62 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod b2_kills {
+    use super::*;
+
+    fn q(num: i64, sh: i64, p: usize) -> ExactNum {
+        let m = ExactNum::from_u64_body(num.unsigned_abs(), p).ldexp_body(-sh, p, NR);
+        if num < 0 {
+            m.neg()
+        } else {
+            m
+        }
+    }
+
+    /// hurwitz_jet.rs:762 and 770/772 (powsum_s_minus_one c0): sum_{k<n} (k+a) at s = -1 is n(n+1)/2 for a = 1 and
+    /// n^2/2 for a = 1/2.
+    #[test]
+    fn powsum_s_minus_one_c0_is_the_closed_form() -> Result<(), crate::Error> {
+        let mut cc = Consts::new()?;
+        let p = 128usize;
+        for (n, a, want) in [
+            (5u64, q(1, 0, p), q(15, 0, p)),
+            (6, q(1, 0, p), q(21, 0, p)),
+            (5, q(1, 1, p), q(25, 1, p)),
+        ] {
+            let j = powsum_s_minus_one(&q(-1, 0, p), &a, n, p, &mut cc)
+                .ok_or(crate::Error::InvalidArgument)?;
+            assert_eq!(j.c0.compare(&want), Some(0), "n = {n}: c0 = {:?}", j.c0);
+        }
+        Ok(())
+    }
+
+    /// hurwitz_jet.rs:201 (a_pow_neg_s_mag fallback): a NaN power (a < 0, s = 1/2) and an overflowing power
+    /// (a = 2^-1000, s = 2^60) both fall back to 1.
+    #[test]
+    fn a_pow_neg_s_mag_falls_back_to_one() -> Result<(), crate::Error> {
+        let mut cc = Consts::new()?;
+        let one = q(1, 0, 64);
+        let nan_case = a_pow_neg_s_mag(&q(1, 1, 64), &q(-1, 0, 64), &mut cc);
+        assert_eq!(nan_case.compare(&one), Some(0), "nan case: {nan_case:?}");
+        let inf_case = a_pow_neg_s_mag(&q(1, -60, 64), &q(1, 1000, 64), &mut cc);
+        assert_eq!(inf_case.compare(&one), Some(0), "inf case: {inf_case:?}");
+        Ok(())
+    }
+
+    /// hurwitz_jet.rs:270 (em_sum works at p + 2 (bitlen(n) + 2)): with n = 10 (bitlen 4) the guard is 12 bits, so
+    /// p = 116 stays in 128 bits (a 16-bit guard would not) and p = 120 moves to 192 (an 8-bit or 4-bit guard would not).
+    #[test]
+    fn em_sum_guard_width() -> Result<(), crate::Error> {
+        let mut cc = Consts::new()?;
+        for (p, want) in [(116usize, 128usize), (120, 192)] {
+            let j = em_sum(&q(3, 1, p), &q(1, 0, p), 10, 5, p, &mut cc)
+                .ok_or(crate::Error::InvalidArgument)?;
+            assert_eq!(j.c0.mantissa_max_bit_len(), Some(want), "p = {p}");
+            assert_eq!(j.c1.mantissa_max_bit_len(), Some(want), "p = {p}");
+        }
+        Ok(())
+    }
+}

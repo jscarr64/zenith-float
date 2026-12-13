@@ -3919,3 +3919,30 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod b2_sticky_kills {
+    use super::*;
+
+    /// num.rs:505:41 (w = min - e + 1): e = EXPONENT_MIN - 64 needs 65 bits, which rounds up to 128.
+    /// num.rs:506:14 (w > MAX_INTERNAL_WORKING_WIDTH): w = MAX + 1 is refused as InvalidArgument; w = MAX is tried
+    /// and fails only at the allocation.
+    #[test]
+    fn sticky_unit_width_below_the_exponent_range() -> Result<(), Error> {
+        let min = i128::from(EXPONENT_MIN);
+        assert_eq!(
+            ExactNumNumber::sticky_unit(Sign::Pos, min - 64)?.mantissa_max_bit_len(),
+            128
+        );
+        let max = MAX_INTERNAL_WORKING_WIDTH as i128;
+        assert!(matches!(
+            ExactNumNumber::sticky_unit(Sign::Pos, min - max),
+            Err(Error::InvalidArgument)
+        ));
+        assert!(matches!(
+            ExactNumNumber::sticky_unit(Sign::Pos, min - max + 1),
+            Err(Error::MemoryAllocation)
+        ));
+        Ok(())
+    }
+}

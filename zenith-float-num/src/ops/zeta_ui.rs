@@ -248,3 +248,21 @@ fn zeta_ui_borwein_bsplit(s: u64, p: usize) -> ExactNum {
     let _ = z.set_precision_body(p, RoundingMode::None);
     z
 }
+
+#[cfg(test)]
+mod b2_kills {
+    use super::*;
+
+    /// zeta_ui.rs:169:55 (Q1 = (k+1)(2k+1)): the leaf's q1 is 6 at k = 1 and 15 at k = 2.
+    #[test]
+    fn zeta_coeff_k_q1_is_k_plus_one_times_two_k_plus_one() {
+        for (k, want) in [(1u64, 6u8), (2, 15)] {
+            let leaf = zeta_coeff_k(k, 5, 3, 64);
+            assert_eq!(
+                leaf.q1.compare(&ExactNum::from_u8_body(want, 64)),
+                Some(0),
+                "k = {k}"
+            );
+        }
+    }
+}

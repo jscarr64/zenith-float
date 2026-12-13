@@ -393,3 +393,22 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod b2_kills {
+    use super::*;
+
+    /// hypgeom_pfq.rs:67:46 (choose_n_0f1 uses |a + n - 1|): the chosen term count for a few (a, z, prec).
+    #[test]
+    fn choose_n_0f1_term_counts() {
+        let c = |re: i8, im: i8| {
+            ExactComplex::new(ExactNum::from_i8(re, 64), ExactNum::from_i8(im, 64))
+        };
+        let got = [
+            choose_n_0f1(&c(1, 0), &c(10, 0), 128),
+            choose_n_0f1(&c(2, 1), &c(5, -4), 64),
+            choose_n_0f1(&c(-3, 0), &c(40, 0), 256),
+        ];
+        assert_eq!(alloc::format!("{got:?}"), "[Some(35), Some(20), Some(72)]");
+    }
+}

@@ -4070,3 +4070,7 @@ mod aws_bounds {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "catalog_aws_b2_kills.rs"]
+mod b2_kills;

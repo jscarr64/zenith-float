@@ -1747,3 +1747,23 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod b2_kills {
+    use super::*;
+
+    /// log_primes.rs:1628:16 (add_prime_factors exp > 0 -> exp >= 0): the mutant gives bit-identical logs but walks
+    /// every prime for every factor, which Rusty measured at 27x (153 ms vs 4198 ms at n = 20000, prec 256).
+    /// ln_primes_upto(40000, 256) must finish within 500 ms (15 ms measured on Pop at e7fc9b38).
+    #[test]
+    fn ln_primes_upto_stays_fast() -> Result<(), crate::Error> {
+        let mut cc = Consts::new()?;
+        let t = std::time::Instant::now();
+        let v = ln_primes_upto(40_000, 256, &mut cc);
+        let ms = t.elapsed().as_millis();
+        std::println!("ln_primes_upto(40000, 256): {} primes in {ms} ms", v.len());
+        assert_eq!(v.len(), 4203);
+        assert!(ms < 500, "ln_primes_upto(40000, 256) took {ms} ms");
+        Ok(())
+    }
+}
