@@ -272,3 +272,67 @@ fn catalog_aws_helpers_extra_are_bit_exact() -> Result<(), crate::Error> {
     assert_eq!(got_s, want_s);
     Ok(())
 }
+
+fn u128_num(man: u128, ex: i64, p: usize) -> ExactNum {
+    let hi = ExactNum::from_u64_body((man >> 64) as u64, p).ldexp_body(64, p, N);
+    let lo = ExactNum::from_u64_body(man as u64, p);
+    hi.add_body(&lo, p, N).ldexp_body(ex, p, N)
+}
+
+/// catalog_aws.rs:982:18 and 991:67 (inc_exp_moments lower-end series): I_k = int_0^h e^(-zs) s^k ds equals
+/// gamma(k+1, zh) / z^(k+1). Checked against mpmath 1.3.0 (600 bits, rounded to 128; ww/incexp-gold.py) at z = 3,
+/// h = 7/32, n = 108, wp = 128, within 2^-(wp-16) relative, for k = 0, 1, 2, 107, 108 (the real code is about 2^-120.5 off at k = 107).
+/// A property test, not a snapshot.
+#[test]
+fn inc_exp_moments_match_lower_incomplete_gamma() -> Result<(), crate::Error> {
+    let mut cc = Consts::new()?;
+    let wp = 128usize;
+    let m = inc_exp_moments(&q(3, 0, wp), &q(7, 5, wp), 108, wp, &mut cc)
+        .ok_or(crate::Error::InvalidArgument)?;
+    let gold: [(usize, u128, i64); 5] = [
+        (0, 6822758357076103139678719634769194881, -125),
+        (1, 85145495825616414496692478853293524891, -132),
+        (2, 93681304769767234922227325814729250197, -135),
+        (107, 30105929725433353559139660296034130549, -369),
+        (108, 208796604321510961877834000924146534203, -374),
+    ];
+    for (k, man, ex) in gold {
+        let g = u128_num(man, ex, 256);
+        let d = ExactNum::sub_ref_body(&m[k], &g, 256, N).abs();
+        let tol = g.ldexp_ref_body(-((wp as i64) - 16), 256, N).abs();
+        assert!(
+            d.abs_cmp(&tol) != Some(1),
+            "k = {k}: got {:?} want {g:?}",
+            m[k]
+        );
+    }
+    Ok(())
+}
+
+/// catalog_aws.rs:1761:51 (pick_t target 2^-(wp+8)): pick_t's contract is a T whose tail bound is at most
+/// 2^-(wp+8). Checked at nu = -z + z 2^-k (nu + z > 0, so the start T needs several 3/2 steps), at inputs where a
+/// 2^-(wp-8) target would stop one step early (found by a scan, ww/pickt-scan2.out). A property test, not a
+/// snapshot.
+#[test]
+fn pick_t_meets_its_tail_target() -> Result<(), crate::Error> {
+    let mut cc = Consts::new()?;
+    for (wp, zm, ks) in [
+        (64usize, 7i64, 1i64),
+        (64, 5, 2),
+        (64, 3, 4),
+        (128, 7, 1),
+        (128, 5, 2),
+        (512, 5, 1),
+    ] {
+        let z = q(zm, 0, wp);
+        let nu = ExactNum::sub_ref_body(&z.ldexp_ref_body(-ks, wp, N), &z, wp, N);
+        let t = pick_t(&nu, &z, wp, &mut cc).ok_or(crate::Error::InvalidArgument)?;
+        let tb = tail_bound(&t, &nu, &z, wp, &mut cc).ok_or(crate::Error::InvalidArgument)?;
+        let target = one(wp).ldexp_body(-((wp as i64) + 8), wp, N);
+        assert!(
+            tb.abs_cmp(&target) != Some(1),
+            "wp {wp}, z {zm}, nu = -z + z 2^-{ks}: tail bound {tb:?}"
+        );
+    }
+    Ok(())
+}
