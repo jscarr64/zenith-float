@@ -336,3 +336,24 @@ fn pick_t_meets_its_tail_target() -> Result<(), crate::Error> {
     }
     Ok(())
 }
+
+/// catalog_aws.rs:2408:34 and 2408:70 (exp_uk_jk_tight scale floor): an enclosure [lo, hi] of J_k is tight when
+/// hi - lo <= 2^-(wp-24) max(|J_k|, 2^-wp), with the 2^-wp floor applied when |J_k| < 2^-wp (exponent below -wp).
+/// At wp = 128: J ~ 2^-200 with width 2^-240 is tight (floor in force); J = 3 2^-130 (exponent exactly -wp, no floor)
+/// with width 7 2^-235 = 0.875 2^-232 > 0.75 2^-232 is not. A property test of the documented rule, not a snapshot.
+#[test]
+fn exp_uk_jk_tight_scale_floor() {
+    let wp = 128usize;
+    let lo = q(1, 200, wp);
+    let hi = ExactNum::add_ref_body(&lo, &q(1, 240, wp), wp, N);
+    assert!(
+        exp_uk_jk_tight(&lo, &hi, wp),
+        "tiny J must use the 2^-wp floor"
+    );
+    let lo = q(3, 130, wp);
+    let hi = ExactNum::add_ref_body(&lo, &q(7, 235, wp), wp, N);
+    assert!(
+        !exp_uk_jk_tight(&lo, &hi, wp),
+        "J at exponent -wp must not use the floor"
+    );
+}
