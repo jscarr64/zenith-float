@@ -2409,7 +2409,7 @@ impl ExactNumNumber {
                 r => return r,
             }
         }
-        // Integer |ν| can fail hankel_order_ok (|ν|² ≥ 2|x|) while |x| is still
+        // Integer |ν| can fail the Hankel growth test (ν²/(2|x|) above p) while |x| is still
         // in the Hankel range for Y_0 and Y_1. Form those by Hankel and recur
         // up (Y is dominant in ν, and ν < |x| in the cases this reaches).
         if hankel_mag_ok(self, p) {
@@ -2426,6 +2426,11 @@ impl ExactNumNumber {
             .max(nu.mantissa_max_bit_len())
             + p_inc;
         let guard = bessel_cancel_bits(self, 3, 2)?;
+        // The convergent series needs about 1.5 x guard bits. Past BESSEL_SERIES_GUARD_MAX it cannot finish
+        // (x = 192153584101141152 built pi at 2^58-bit widths for minutes), so refuse at once.
+        if guard > BESSEL_SERIES_GUARD_MAX {
+            return Err(Error::MemoryAllocation);
+        }
         loop {
             let p_x = p_wrk + WORD_BIT_SIZE + guard;
             let (mut ret, scale) = self.bessel_y_at(nu, p_x, cc)?;
@@ -2869,7 +2874,7 @@ impl ExactNumNumber {
     }
 
     /// Hankel amplitude series P, Q (DLMF 10.17.3–4), stopped at the smallest term.
-    fn bessel_hankel_pq(&self, nu: &Self, p: usize) -> Result<(Self, Self), Error> {
+    fn bessel_hankel_pq(&self, nu: &Self, p: usize) -> Result<(Self, Self, Exponent), Error> {
         let two = Self::from_word(2, p)?;
         let eight = Self::from_word(8, p)?;
         let two_nu = two.mul(nu, p, RoundingMode::None)?;
@@ -2881,7 +2886,16 @@ impl ExactNumNumber {
         let mut psum = Self::from_word(1, p)?;
         let mut qsum = Self::from_word(0, p)?;
         let mut prev_e = Exponent::MAX;
-        let k_max = (p + 64).min((Word::MAX as usize - 1) / 2);
+        // r = mu/(8x) = nu^2/(2x): while (2k+1)^2 < mu each ratio |t_{k+1}/t_k| is at most r/(k+1), so from
+        // k + 2 >= 2r the terms below k = nu - 1/2 fall by half or more, and from nu - 1/2 on Watson's bound holds
+        // (the remainder of P or Q is below its first omitted term, DLMF 10.17(iii)): a stop at t_k < 2^-p with
+        // k + 2 >= 2r leaves a tail under 3 t_k. Before that the terms may rise (to about e^r): e_max reports the
+        // peak so the caller's error scale covers the cancellation.
+        let r_up = hankel_r_up(self, nu);
+        let k_max = (p + 64)
+            .saturating_add(r_up.saturating_mul(4))
+            .min((Word::MAX as usize - 1) / 2);
+        let mut e_max = Exponent::MIN;
         // Cap or divergence without meeting the bound: never use the partial sum.
         let mut done = false;
         for k in 1..=k_max {
@@ -2902,12 +2916,18 @@ impl ExactNumNumber {
                 let signed = if ((k - 1) / 2) % 2 == 1 { term.neg()? } else { term.clone()? };
                 qsum = qsum.add(&signed, p, RoundingMode::None)?;
             }
-            let e = term.exponent();
-            if term.is_zero() || e + (p as i64) < 0 {
+            if term.is_zero() {
                 done = true;
                 break;
             }
-            if k > 2 && e > prev_e {
+            let e = term.exponent();
+            e_max = e_max.max(e);
+            let past_rise = k + 2 >= r_up.saturating_mul(2);
+            if past_rise && e + (p as i64) < 0 {
+                done = true;
+                break;
+            }
+            if past_rise && k > 2 && e > prev_e {
                 break;
             }
             prev_e = e;
@@ -2915,7 +2935,7 @@ impl ExactNumNumber {
         if !done {
             return Err(Error::PrecisionRetryExhausted);
         }
-        Ok((psum, qsum))
+        Ok((psum, qsum, e_max))
     }
 
     /// `J_ν(self)` for `self > 0` via the Hankel expansion (DLMF 10.17.5).
@@ -2927,7 +2947,7 @@ impl ExactNumNumber {
     ) -> Result<(Self, Exponent), Error> {
         let chi = self.bessel_hankel_chi(nu, p, cc)?;
         let omega = self.bessel_hankel_omega(p, cc)?;
-        let (pp, qq) = self.bessel_hankel_pq(nu, p)?;
+        let (pp, qq, pe) = self.bessel_hankel_pq(nu, p)?;
         let c = chi.cos(p, RoundingMode::None, cc)?;
         let s = chi.sin(p, RoundingMode::None, cc)?;
         // cos and sin of chi carry an absolute error of about |chi| 2^-p (chi = x - (2 nu + 1) pi/4 is rounded
@@ -2943,7 +2963,7 @@ impl ExactNumNumber {
             RoundingMode::None,
         )?;
         let sc = bessel_exp_or_min(&omega)
-            .saturating_add(bessel_exp_or_min(&pp).max(bessel_exp_or_min(&qq)))
+            .saturating_add(bessel_exp_or_min(&pp).max(bessel_exp_or_min(&qq)).max(pe))
             .saturating_add(bessel_exp_or_min(&chi).max(0))
             .saturating_add(2);
         Ok((v, sc))
@@ -2958,7 +2978,7 @@ impl ExactNumNumber {
     ) -> Result<(Self, Exponent), Error> {
         let chi = self.bessel_hankel_chi(nu, p, cc)?;
         let omega = self.bessel_hankel_omega(p, cc)?;
-        let (pp, qq) = self.bessel_hankel_pq(nu, p)?;
+        let (pp, qq, pe) = self.bessel_hankel_pq(nu, p)?;
         let c = chi.cos(p, RoundingMode::None, cc)?;
         let s = chi.sin(p, RoundingMode::None, cc)?;
         // cos and sin of chi carry an absolute error of about |chi| 2^-p (chi = x - (2 nu + 1) pi/4 is rounded
@@ -2974,7 +2994,7 @@ impl ExactNumNumber {
             RoundingMode::None,
         )?;
         let sc = bessel_exp_or_min(&omega)
-            .saturating_add(bessel_exp_or_min(&pp).max(bessel_exp_or_min(&qq)))
+            .saturating_add(bessel_exp_or_min(&pp).max(bessel_exp_or_min(&qq)).max(pe))
             .saturating_add(bessel_exp_or_min(&chi).max(0))
             .saturating_add(2);
         Ok((v, sc))
@@ -6326,29 +6346,25 @@ fn hankel_mag_ok(x: &ExactNumNumber, dest_p: usize) -> bool {
     }
 }
 
-/// First Hankel term decreases when `|ν|² < 2|x|`.
-fn hankel_order_ok(x: &ExactNumNumber, nu: &ExactNumNumber) -> bool {
+/// Widest guard (bits) the Y series path takes: 4 times the largest p (2^24).
+const BESSEL_SERIES_GUARD_MAX: usize = 1 << 26;
+
+/// ceil(nu^2 / (2|x|)) rounded up, or usize::MAX when it does not fit: the Hankel growth ratio r.
+fn hankel_r_up(x: &ExactNumNumber, nu: &ExactNumNumber) -> usize {
     let p = WORD_BIT_SIZE;
-    let Ok(two) = ExactNumNumber::from_word(2, p) else {
-        return false;
-    };
-    let Ok(ax) = x.abs() else {
-        return false;
-    };
-    let Ok(an) = nu.abs() else {
-        return false;
-    };
-    let Ok(nu2) = an.mul(&an, p, RoundingMode::None) else {
-        return false;
-    };
-    let Ok(two_x) = two.mul(&ax, p, RoundingMode::None) else {
-        return false;
-    };
-    nu2.cmp(&two_x) < 0
+    let up = RoundingMode::Up;
+    let r = nu.mul(nu, p, up).and_then(|n2| {
+        x.abs()
+            .and_then(|ax| ax.mul(&ExactNumNumber::from_word(2, p)?, p, RoundingMode::Down))
+            .and_then(|tx| n2.div(&tx, p, up))
+    });
+    r.and_then(|r| r.ceil())
+        .and_then(|c| c.int_as_usize())
+        .unwrap_or(usize::MAX)
 }
 
 fn use_bessel_hankel_real(x: &ExactNumNumber, nu: &ExactNumNumber, dest_p: usize) -> bool {
-    if x.is_zero() || !hankel_order_ok(x, nu) {
+    if x.is_zero() || hankel_r_up(x, nu) > dest_p.max(1) {
         return false;
     }
     hankel_mag_ok(x, dest_p)
