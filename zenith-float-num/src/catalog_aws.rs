@@ -1345,6 +1345,23 @@ fn struve_via_k(
     Some((h, good))
 }
 
+/// Working width at which ν + j is exact for every half-integer j with |j| < 2^63.
+///
+/// The struve kernels form ν + 3/2, k + ν + 1/2 and k + ν + 3/2 at the working width. When ν has more bits than
+/// that width, rounding those sums near a Γ pole moves the pole distance arbitrarily (Rusty round 4, bug 1:
+/// −5/2 + 2^−300 rounded to −5/2 + 2^−192). With |ν| ≥ 1/2 and the lowest bit of ν at most 2^−1, ν = M 2^(e−m)
+/// with m mantissa bits. Each sum then spans at most m + 66 bits, so it is exact at that width. Otherwise
+/// (|ν| < 1/2, or ν a multiple of 2^0 with few bits) the sums stay at least 1/2 away from the poles or are
+/// already exact, and the width is left as it is.
+fn nu_exact_wp(nu: &ExactNum, wp: usize) -> usize {
+    match (nu.exponent(), nu.mantissa_max_bit_len()) {
+        (Some(e), Some(m)) if e >= 0 && i128::from(e) - (m as i128) <= -1 => {
+            wp.max(m.saturating_add(66))
+        }
+        _ => wp,
+    }
+}
+
 fn struve_h_positive(
     z: &ExactNum,
     nu: &ExactNum,
@@ -1369,6 +1386,7 @@ fn struve_h_positive(
     let k_safe = maclaurin_k_est(z).is_some_and(|k| k <= 16_384);
     let use_series = series_cheap(z, nu, p) || (nu_ge_half_z && k_safe);
     ziv_round(p, rm, |wp| {
+        let wp = nu_exact_wp(nu, wp);
         if use_asym {
             if let Some(r) = struve_asym(z, nu, wp, cc) {
                 return Some(r);
@@ -1406,7 +1424,7 @@ fn struve_tiny_z(
     cc: &mut Consts,
 ) -> Option<ExactNum> {
     let ez = i128::from(z.exponent()?);
-    let w0 = p.saturating_add(128);
+    let w0 = nu_exact_wp(nu, p.saturating_add(128));
     let three_half = ExactNum::from_u8_body(3, w0).div_body(&two(w0), w0, N);
     let x_lo = ExactNum::add_ref_body(nu, &three_half, w0, DN);
     if struve_far_underflow_certain(ez, &x_lo) {
