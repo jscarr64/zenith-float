@@ -1,6 +1,7 @@
 //! Error function, gamma, integral specials, and Bessel J_n (integer order).
 
 use crate::common::util::bump_prec_retry;
+use crate::common::util::prec_retry_budget;
 use crate::common::util::round_p;
 use crate::defs::Error;
 use crate::defs::Exponent;
@@ -2414,9 +2415,16 @@ impl ExactNumNumber {
         // up (Y is dominant in ν, and ν < |x| in the cases this reaches).
         if hankel_mag_ok(self, p) {
             if let Some(n) = as_i32_exact(nu, p)? {
-                match self.bessel_y_int_via_hankel01(n, p, rm, cc) {
-                    Err(Error::PrecisionRetryExhausted) => {}
-                    r => return r,
+                // The recurrence takes |n| steps per Ziv pass and its error scale grows by at least one bit every two
+                // steps, so past twice (p + the retry budget) it only spins: Y_11863284(2^40) at p = 64 ran for minutes.
+                // Leave those orders to the series below, which certifies or refuses.
+                if n.unsigned_abs() as usize
+                    <= BESSEL_Y_RECUR_MAX_FACTOR * p.saturating_add(prec_retry_budget(p))
+                {
+                    match self.bessel_y_int_via_hankel01(n, p, rm, cc) {
+                        Err(Error::PrecisionRetryExhausted) => {}
+                        r => return r,
+                    }
                 }
             }
         }
@@ -2796,10 +2804,11 @@ impl ExactNumNumber {
         cc: &mut Consts,
     ) -> Result<Self, Error> {
         let mut p_inc = WORD_BIT_SIZE;
-        let extra = extra_bits_for_degree(n.min(u32::MAX as usize) as u32);
-        let mut p_wrk = p.max(self.mantissa_max_bit_len()) + p_inc + extra;
+        // No order-sized guard here: the Hankel error scale (bessel_hankel_j, peak term included) covers the order.
+        // round_p(n) bits, added twice, had J_11863283(2^40) at p = 64 work at about 2^24.5 bits for minutes.
+        let mut p_wrk = p.max(self.mantissa_max_bit_len()) + p_inc;
         loop {
-            let p_x = p_wrk + WORD_BIT_SIZE + extra;
+            let p_x = p_wrk + WORD_BIT_SIZE;
             let nu = from_usize_p(n, p_x)?;
             let ax = self.abs()?;
             let (mut ret, scale) = ax.bessel_hankel_j(&nu, p_x, cc)?;
@@ -2887,9 +2896,10 @@ impl ExactNumNumber {
         let mut qsum = Self::from_word(0, p)?;
         let mut prev_e = Exponent::MAX;
         // r = mu/(8x) = nu^2/(2x): while (2k+1)^2 < mu each ratio |t_{k+1}/t_k| is at most r/(k+1), so from
-        // k + 2 >= 2r the terms below k = nu - 1/2 fall by half or more, and from nu - 1/2 on Watson's bound holds
-        // (the remainder of P or Q is below its first omitted term, DLMF 10.17(iii)): a stop at t_k < 2^-p with
-        // k + 2 >= 2r leaves a tail under 3 t_k. Before that the terms may rise (to about e^r): e_max reports the
+        // k + 2 >= 2r (R = ceil(r)) the ratios below k = nu - 1/2 are at most R/(2R - 1) <= 2/3 (1/2 for R = 1; Rusty
+        // r12: 2/3 is reached at R = 2), and from nu - 1/2 on Watson's bound holds (the remainder
+        // of P or Q is below its first omitted term, DLMF 10.17(iii)): a stop at t_k < 2^-p with k + 2 >= 2r leaves
+        // a tail under 3 t_k. Before that the terms may rise (to about e^r): e_max reports the
         // peak so the caller's error scale covers the cancellation.
         let r_up = hankel_r_up(self, nu);
         let k_max = (p + 64)
@@ -6346,6 +6356,9 @@ fn hankel_mag_ok(x: &ExactNumNumber, dest_p: usize) -> bool {
     }
 }
 
+/// Y_n by forward recurrence from Hankel Y_0, Y_1 only for |n| up to this times (p + retry budget).
+const BESSEL_Y_RECUR_MAX_FACTOR: usize = 2;
+
 /// Widest guard (bits) the Y series path takes: 4 times the largest p (2^24).
 const BESSEL_SERIES_GUARD_MAX: usize = 1 << 26;
 
@@ -6402,7 +6415,9 @@ fn bessel_eff_bits(v: &ExactNumNumber, scale: Exponent, p_wrk: usize, p: usize) 
         return None;
     }
     let loss = usize::try_from(scale.saturating_sub(v.exponent()).max(0)).ok()?;
-    let bits = p_wrk.checked_sub(loss)?;
+    // Whole words only: try_set_precision takes a word-aligned count of correct bits (round_mantissa
+    // debug_asserts it). Rounding the claim down keeps it a lower bound.
+    let bits = p_wrk.checked_sub(loss)? / WORD_BIT_SIZE * WORD_BIT_SIZE;
     if bits <= p + 1 {
         return None;
     }

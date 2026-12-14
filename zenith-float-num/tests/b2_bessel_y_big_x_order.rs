@@ -10,7 +10,7 @@
 //! refused within 3 s) and x = 44739233 (guard 2^26 + 1, refused).
 use std::sync::mpsc;
 use std::time::Duration;
-use zenith_float_num::{Consts, ExactNum, RoundingMode as R};
+use zenith_float_num::{Consts, Error, ExactNum, RoundingMode as R};
 
 /// sign * (hi 2^64 + lo) * 2^e.
 fn val(neg: bool, hi: u64, lo: u64, e: i64) -> ExactNum {
@@ -208,4 +208,268 @@ fn series_guard_at_2_pow_26_is_not_refused() {
     if let Some(v) = y(44_739_232, 100_000, false, 64, R::ToEven, 3) {
         assert!(!v.is_nan(), "refused: {}", show(&v));
     }
+}
+
+const XR: u64 = 192_153_584_101_141_152;
+
+/// (value negative, p-bit mantissa, exponent): value = +-m 2^e.
+type SmallGold = (bool, u64, i64);
+
+/// p = 1 and 2 are valid precisions. They run one word wider inside (128 bits) and round to odd, then to p, so their
+/// Hankel gate is ceil(r) <= 128: x = 2^40 with n = 1482909 (ceil(r) = 1), 1482910 (2), 11863283 (65, refused at
+/// p = 64 but a value here) and 16777215 (128) all give values; n = 0 and 1 are the first loop iterations (P = 1,
+/// one Q term). Expected: MPFR-style rounding of the mpmath value to p bits (ww/by-p1-gold*.py, 600 and 900 bits agree;
+/// logs 2026-12-14/0554-zfceil-byp1gold.log, 0557-zfceil-byp1gold2.log, 0558-zfceil-byp1gold3.log).
+#[test]
+fn small_precisions_round_like_mpfr() {
+    let rows: [(u64, u64, bool, usize, [SmallGold; 3]); 28] = [
+        (
+            X40,
+            1_482_909,
+            false,
+            1,
+            [(false, 0x1, -20), (false, 0x1, -20), (false, 0x1, -21)],
+        ),
+        (
+            X40,
+            1_482_909,
+            false,
+            2,
+            [(false, 0x3, -22), (false, 0x2, -21), (false, 0x3, -22)],
+        ),
+        (
+            X40,
+            1_482_909,
+            true,
+            1,
+            [(true, 0x1, -23), (true, 0x1, -24), (true, 0x1, -23)],
+        ),
+        (
+            X40,
+            1_482_909,
+            true,
+            2,
+            [(true, 0x2, -24), (true, 0x3, -25), (true, 0x2, -24)],
+        ),
+        (
+            X40,
+            0,
+            false,
+            1,
+            [(false, 0x1, -21), (false, 0x1, -20), (false, 0x1, -21)],
+        ),
+        (
+            X40,
+            0,
+            false,
+            2,
+            [(false, 0x3, -22), (false, 0x3, -22), (false, 0x2, -22)],
+        ),
+        (
+            X40,
+            0,
+            true,
+            1,
+            [(true, 0x1, -22), (true, 0x1, -22), (true, 0x1, -21)],
+        ),
+        (
+            X40,
+            0,
+            true,
+            2,
+            [(true, 0x3, -23), (true, 0x2, -23), (true, 0x3, -23)],
+        ),
+        (
+            X40,
+            1,
+            false,
+            1,
+            [(false, 0x1, -22), (false, 0x1, -21), (false, 0x1, -22)],
+        ),
+        (
+            X40,
+            1,
+            false,
+            2,
+            [(false, 0x3, -23), (false, 0x3, -23), (false, 0x2, -23)],
+        ),
+        (
+            X40,
+            1,
+            true,
+            1,
+            [(true, 0x1, -21), (true, 0x1, -21), (true, 0x1, -20)],
+        ),
+        (
+            X40,
+            1,
+            true,
+            2,
+            [(true, 0x3, -22), (true, 0x2, -22), (true, 0x3, -22)],
+        ),
+        (
+            XR,
+            1 << 30,
+            false,
+            1,
+            [(true, 0x1, -30), (true, 0x1, -30), (true, 0x1, -29)],
+        ),
+        (
+            XR,
+            1 << 30,
+            false,
+            2,
+            [(true, 0x3, -31), (true, 0x2, -31), (true, 0x3, -31)],
+        ),
+        (
+            XR,
+            1 << 30,
+            true,
+            1,
+            [(true, 0x1, -30), (true, 0x1, -30), (true, 0x1, -29)],
+        ),
+        (
+            XR,
+            1 << 30,
+            true,
+            2,
+            [(true, 0x3, -31), (true, 0x2, -31), (true, 0x3, -31)],
+        ),
+        (
+            X40,
+            1_482_910,
+            false,
+            1,
+            [(true, 0x1, -23), (true, 0x1, -24), (true, 0x1, -23)],
+        ),
+        (
+            X40,
+            1_482_910,
+            false,
+            2,
+            [(true, 0x2, -24), (true, 0x3, -25), (true, 0x2, -24)],
+        ),
+        (
+            X40,
+            1_482_910,
+            true,
+            1,
+            [(false, 0x1, -20), (false, 0x1, -20), (false, 0x1, -21)],
+        ),
+        (
+            X40,
+            1_482_910,
+            true,
+            2,
+            [(false, 0x3, -22), (false, 0x2, -21), (false, 0x3, -22)],
+        ),
+        (
+            X40,
+            11_863_283,
+            false,
+            1,
+            [(true, 0x1, -20), (true, 0x1, -21), (true, 0x1, -20)],
+        ),
+        (
+            X40,
+            11_863_283,
+            false,
+            2,
+            [(true, 0x3, -22), (true, 0x3, -22), (true, 0x2, -21)],
+        ),
+        (
+            X40,
+            11_863_283,
+            true,
+            1,
+            [(true, 0x1, -26), (true, 0x1, -27), (true, 0x1, -26)],
+        ),
+        (
+            X40,
+            11_863_283,
+            true,
+            2,
+            [(true, 0x3, -28), (true, 0x3, -28), (true, 0x2, -27)],
+        ),
+        (
+            X40,
+            16_777_215,
+            false,
+            1,
+            [(true, 0x1, -22), (true, 0x1, -22), (true, 0x1, -21)],
+        ),
+        (
+            X40,
+            16_777_215,
+            false,
+            2,
+            [(true, 0x2, -23), (true, 0x2, -23), (true, 0x3, -23)],
+        ),
+        (
+            X40,
+            16_777_215,
+            true,
+            1,
+            [(true, 0x1, -21), (true, 0x1, -21), (true, 0x1, -20)],
+        ),
+        (
+            X40,
+            16_777_215,
+            true,
+            2,
+            [(true, 0x3, -22), (true, 0x2, -22), (true, 0x3, -22)],
+        ),
+    ];
+    let mut bad = Vec::new();
+    for (x, n, neg, p, golds) in rows {
+        for (rm, (s, m, e)) in [R::ToEven, R::Up, R::Down].into_iter().zip(golds) {
+            let tag = format!("x={x} n={n} neg={neg} p={p} {rm:?}");
+            match y(x, n, neg, p, rm, 30) {
+                Some(v) if v.compare(&val(s, 0, m, e)) == Some(0) => {}
+                Some(v) => bad.push(format!("{tag}: got {}", show(&v))),
+                None => bad.push(format!("{tag}: over 30 s")),
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} wrong: {bad:?}", bad.len());
+}
+
+/// p = 1: ceil(r) = 129 at x = 2^40 (n = 16777216) is past the 128-bit inner gate, and the series guard is 1.5 2^40 bits:
+/// refused at once, both signs.
+#[test]
+fn small_precision_past_the_inner_gate_refuses() {
+    let mut bad = Vec::new();
+    for neg in [false, true] {
+        match y(X40, 16_777_216, neg, 1, R::ToEven, 5) {
+            Some(v) if v.is_nan() => {}
+            Some(v) => bad.push(format!("neg={neg}: got {}", show(&v))),
+            None => bad.push(format!("neg={neg}: over 5 s")),
+        }
+    }
+    assert!(bad.is_empty(), "{} wrong: {bad:?}", bad.len());
+}
+
+/// The 32-bit precision tier: p = 2^24 is accepted, 2^24 + 1, 2^32 - 1 and 2^32 are refused with InvalidArgument at
+/// once, both signs of nu. Y_{1/2}(2^40) at p = 2^24 is on the Hankel path but did not finish in 1800 s (cos at 2^24
+/// bits; maxrss 668 MB, log 2026-12-14/0554-zfceil-byp-big.log), so only check that it is not refused within 3 s.
+#[test]
+fn precision_tier_2_pow_24() {
+    let mut bad = Vec::new();
+    for p in [(1usize << 24) + 1, (1 << 32) - 1, 1 << 32] {
+        for neg in [false, true] {
+            match y(X40, 0, neg, p, R::ToEven, 5) {
+                Some(v) if v.is_nan() && v.err() == Some(Error::InvalidArgument) => {}
+                Some(v) => bad.push(format!("p={p} neg={neg}: got {}", show(&v))),
+                None => bad.push(format!("p={p} neg={neg}: over 5 s")),
+            }
+        }
+    }
+    for neg in [false, true] {
+        if let Some(v) = y(X40, 0, neg, 1 << 24, R::ToEven, 3) {
+            if v.is_nan() {
+                bad.push(format!("p=2^24 neg={neg}: refused {}", show(&v)));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} wrong: {bad:?}", bad.len());
 }
