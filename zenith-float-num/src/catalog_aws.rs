@@ -3609,12 +3609,21 @@ where
 /// Ziv cap for the tiny-z certifiers (weber_tiny_int, anger_weber_tiny_nonint). It counts the significant bits of
 /// z and nu as well as p: a near-tie of c z needs about as many bits as z carries, and the rounding of pi nu
 /// needs exp(nu) more. With a cap from p alone, a 17001-bit z or nu = 2^9000 + 1/2 ran out at p = 64, and the
-/// fallback returned NaN.
+/// fallback returned NaN. Rounding pi nu so that cos(pi nu) and sin(pi nu) come out to p bits takes about
+/// 2 exp(nu) + p bits (Rusty round 9 item B: nu = 2^8190 + 1/2 at p = sigbits(nu) = 8192 needs about 24584,
+/// past 3 base = 24576), so for non-integer nu with exp(nu) <= 2^22 the cap is at least 2 exp(nu) + p + 128.
+/// Integer nu never rounds pi nu; a larger exp(nu) would need widths past 2^23 bits and stays refused.
 fn tiny_wp_cap(p: usize, z: &ExactNum, nu: &ExactNum) -> usize {
     let base = p
         .max(nu_significant_bits(z).unwrap_or(0))
         .max(nu_significant_bits(nu).unwrap_or(0));
-    base.saturating_add(crate::common::util::prec_retry_budget(base))
+    let cap = base.saturating_add(crate::common::util::prec_retry_budget(base));
+    let e_nu = nu.exponent().unwrap_or(0);
+    if nu.is_int() || !(0..=1i64 << 22).contains(&e_nu) {
+        return cap;
+    }
+    let e_nu = usize::try_from(e_nu).unwrap_or(0);
+    cap.max(2 * e_nu + p + 128)
 }
 
 /// The next width: doubled, with the last pass landing exactly on the cap; None once the cap has run.
