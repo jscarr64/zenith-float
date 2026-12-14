@@ -4,7 +4,7 @@
 //! test the refusal was not there, and nu = 2^(2^22) + 1/2 at p = 64 ran for more than 900 s at widths past
 //! 2^23 bits. nu is the integer 2^(E+1) + 1 built at 2^22 + 64 bits, then halved. Refused rows: both signs, both
 //! functions, p = 64 and 2^24, each under 60 s. Accepted rows: E = 1 and 64 (fast), and E = 2^22 - 1
-//! (exp(nu) = 2^22 exactly: about 2^23-bit widths, ignored by default, cargo test -- --ignored). The value is
+//! (exp(nu) = 2^22 exactly: about 2^23-bit widths, over an hour, ignored by default; a 10 s row checks it is not refused). The value is
 //! E_nu(0) = 2 sin^2(pi nu/2)/(pi nu) = 1/(pi nu) (odd in nu) and J_nu(0) = sin(pi nu)/(pi nu) = 1/(pi |nu|)
 //! (even), plus a term of order z. Expected 64-bit ToEven values: mpmath 1.3.0 1/(pi (2^E + 1/2)) at two
 //! precisions (E = 1: 0x826135f1d8367755 2^-66; E = 64: 0x517cc1b727220a95 2^-128; E = 2^22 - 1:
@@ -94,10 +94,26 @@ fn tiny_z_accepts_non_integer_order_below_the_limit() {
 }
 
 #[test]
-#[ignore = "minutes per row: pi nu at about 2^23 bits"]
+#[ignore = "over an hour per row: pi nu at about 2^23 bits"]
 fn tiny_z_accepts_non_integer_order_at_2_pow_22() {
     accepted(
         &[((1 << 22) - 1, 0x517c_c1b7_2722_0a95, -4_194_367)],
         10_800,
     );
+}
+
+/// exp(nu) = 2^22 exactly is accepted: the call must not come back NaN at once. The full value takes minutes
+/// (the ignored test above), so this row only checks that nothing within 10 s is a NaN refusal; a refusal at
+/// the boundary (the limit test written as >= instead of >) returns NaN in milliseconds.
+#[test]
+fn tiny_z_does_not_refuse_at_2_pow_22_up_front() {
+    let mut bad = Vec::new();
+    for (neg, weber) in [(false, true), (true, false)] {
+        if let Some(v) = run((1 << 22) - 1, neg, weber, 64, 10) {
+            if v.is_nan() {
+                bad.push(format!("neg={neg} weber={weber}: refused"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} wrong: {bad:?}", bad.len());
 }
