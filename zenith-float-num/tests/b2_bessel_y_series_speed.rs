@@ -3,6 +3,9 @@
 //! O(K^2) divisions at the working width: 5.022 s at p = 4096 (x = 1471, 3670 terms at 6446 bits) and
 //! 258.458 s at p = 16384 (x = 5772, 14385 terms at 25186 bits). The running sum H_k = H_{k-1} + 1/k makes
 //! the same roundings in the same order, so every value is unchanged: 0.301 s and 7.957 s (release, Pop).
+//! What was left was per-term full-width factorial products and quotients, and J_0 / J_1 from a separate
+//! correctly rounded bessel_j at a second cancellation guard. Now one recurrence with word divisions gives
+//! the Y sum and the J sum: 0.040 s, 0.342 s, and 3.836 s at p = 65536, x = 22975 (783bbd01: 259.974 s).
 //! Gold: mpmath 1.3.0 bessely at p + 256 and p + 512 bits, both rounding the same (ww/bysp-gold.py),
 //! p = 64 at x in {60, 61, 62} and p = 4096 at x in {1471, 1472}: one x on each
 //! side of the switch; orders 0, 1, 2; ToEven, Up, Down.
@@ -72,20 +75,21 @@ fn integer_bessel_y_on_both_sides_of_the_hankel_switch_matches_mpmath() {
 fn integer_bessel_y_just_below_the_switch_is_fast() {
     let mut cc = Consts::new().unwrap_or_else(|_| std::process::abort());
     let mut slow = Vec::new();
-    for (p, z, n, limit_s) in [
-        (4096usize, 1471u64, 0u64, 2u64),
-        (4096, 1471, 1, 2),
-        (4096, 1471, 2, 2),
-        (16384, 5772, 1, 60),
+    for (p, z, n, limit_ms) in [
+        (4096usize, 1471u64, 0u64, 250u64),
+        (4096, 1471, 1, 250),
+        (4096, 1471, 2, 250),
+        (16384, 5772, 1, 3_000),
+        (65536, 22975, 1, 30_000),
     ] {
         let t0 = Instant::now();
         let y =
             ExactNum::from_u64(z, 64).bessel_y(&ExactNum::from_u64(n, 64), p, R::ToEven, &mut cc);
         let dt = t0.elapsed();
         assert!(!y.is_nan(), "p={p} z={z} n={n}: {y:?}");
-        if !test_time::within(dt, Duration::from_secs(limit_s)) {
+        if !test_time::within(dt, Duration::from_millis(limit_ms)) {
             slow.push(format!(
-                "p={p} z={z} n={n}: {:.3} s > {limit_s} s",
+                "p={p} z={z} n={n}: {:.3} s > {limit_ms} ms",
                 dt.as_secs_f64()
             ));
         }

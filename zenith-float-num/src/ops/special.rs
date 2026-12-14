@@ -2810,38 +2810,34 @@ impl ExactNumNumber {
         let two = Self::from_word(2, p)?;
         let two_pi = two.div(&pi, p, RoundingMode::None)?;
         let half = self.div(&two, p, RoundingMode::None)?;
-        let j0 = self.bessel_j(0, p, RoundingMode::None, cc)?;
         let g = cc.euler_gamma_num(p, RoundingMode::None)?;
         let prefix = g.add(&half.ln(p, RoundingMode::None, cc)?, p, RoundingMode::None)?;
         let z = half.mul(&half, p, RoundingMode::None)?;
-        let mut fact = Self::from_word(1, p)?;
-        let mut zk = Self::from_word(1, p)?;
+        // u_m = (-1)^m z^m/(m!)^2 and d_m = u_m H_m by recurrence, with word divisions only:
+        // u_m = -(z/m^2) u_{m-1}, d_m = -(z/m^2)(d_{m-1} + u_{m-1}/m). The sum is -sum d_m.
+        // J_0 = sum u_m (10.2.2) comes from the same terms; |u_m| <= |d_m| (m >= 1) so one stop test ends both.
+        let mut u = Self::from_word(1, p)?;
+        let mut d = Self::from_word(0, p)?;
         let mut sum = Self::from_word(0, p)?;
+        let mut j0 = Self::from_word(1, p)?;
         // Cap or divergence without meeting the bound: never use the partial sum.
-        let mut h = Self::from_word(0, p)?;
         let mut m: usize = 1;
         loop {
-            fact = fact.mul(
-                &Self::from_word(
-                    Word::try_from(m).map_err(|_| Error::PrecisionRetryExhausted)?,
-                    p,
-                )?,
-                p,
-                RoundingMode::None,
-            )?;
-            zk = zk.mul(&z, p, RoundingMode::None)?;
-            h = harmonic_next(&h, m, p)?;
-            let mut term = h.div(
-                &fact.mul(&fact, p, RoundingMode::None)?,
-                p,
-                RoundingMode::None,
-            )?;
-            term = term.mul(&zk, p, RoundingMode::None)?;
-            if m.is_multiple_of(2) {
-                term = term.neg()?;
-            }
-            sum = sum.add(&term, p, RoundingMode::None)?;
-            if term.is_zero() || term.exponent() + (p as i64) < 0 {
+            let mw = Word::try_from(m).map_err(|_| Error::PrecisionRetryExhausted)?;
+            let m2 = Self::from_word(mw.checked_mul(mw).ok_or(Error::PrecisionRetryExhausted)?, p)?;
+            let u_m = u.div(&Self::from_word(mw, p)?, p, RoundingMode::None)?;
+            d = d
+                .add(&u_m, p, RoundingMode::None)?
+                .mul(&z, p, RoundingMode::None)?
+                .div(&m2, p, RoundingMode::None)?
+                .neg()?;
+            u = u
+                .mul(&z, p, RoundingMode::None)?
+                .div(&m2, p, RoundingMode::None)?
+                .neg()?;
+            j0 = j0.add(&u, p, RoundingMode::None)?;
+            sum = sum.sub(&d, p, RoundingMode::None)?;
+            if d.is_zero() || d.exponent() + (p as i64) < 0 {
                 break;
             }
             m = m.checked_add(1).ok_or(Error::PrecisionRetryExhausted)?;
@@ -2860,60 +2856,50 @@ impl ExactNumNumber {
         let two = Self::from_word(2, p)?;
         let two_pi = two.div(&pi, p, RoundingMode::None)?;
         let half = self.div(&two, p, RoundingMode::None)?;
-        let j1 = self.bessel_j(1, p, RoundingMode::None, cc)?;
         let g = cc.euler_gamma_num(p, RoundingMode::None)?;
         let prefix = g.add(&half.ln(p, RoundingMode::None, cc)?, p, RoundingMode::None)?;
         let z = half.mul(&half, p, RoundingMode::None)?;
-        let mut kfact = Self::from_word(1, p)?;
-        let mut kp1fact = Self::from_word(1, p)?;
-        let mut zk = Self::from_word(1, p)?;
+        // u_k = (-1)^k z^k/(k!(k+1)!) and d_k = u_k H_k by recurrence, with word divisions only:
+        // u_k = -(z/(k(k+1))) u_{k-1}, d_k = -(z/(k(k+1)))(d_{k-1} + u_{k-1}/k); term k is
+        // u_k (H_k + H_{k+1}) = 2 d_k + u_k/(k+1), of size at least |u_k| (k >= 1), and J_1 = (x/2) sum u_k
+        // (10.2.2) comes from the same terms, ended by the same test.
+        let mut u = Self::from_word(1, p)?;
+        let mut d = Self::from_word(0, p)?;
         let mut sum = Self::from_word(0, p)?;
+        let mut ju = Self::from_word(1, p)?;
         // Cap or divergence without meeting the bound: never use the partial sum.
-        let mut hk = Self::from_word(0, p)?;
         let mut k: usize = 0;
         loop {
-            let hkp1 = hk.add(
-                &Self::from_word((k + 1) as Word, p)?.reciprocal(p, RoundingMode::None)?,
+            let k1 = Word::try_from(k.checked_add(1).ok_or(Error::PrecisionRetryExhausted)?)
+                .map_err(|_| Error::PrecisionRetryExhausted)?;
+            let term = d.mul(&two, p, RoundingMode::None)?.add(
+                &u.div(&Self::from_word(k1, p)?, p, RoundingMode::None)?,
                 p,
                 RoundingMode::None,
             )?;
-            let mut term = hk
-                .add(&hkp1, p, RoundingMode::None)?
-                .div(
-                    &kfact.mul(&kp1fact, p, RoundingMode::None)?,
-                    p,
-                    RoundingMode::None,
-                )?
-                .mul(&zk, p, RoundingMode::None)?;
-            if k % 2 == 1 {
-                term = term.neg()?;
-            }
             sum = sum.add(&term, p, RoundingMode::None)?;
             if (term.is_zero() || term.exponent() + (p as i64) < 0) && k > 0 {
                 break;
             }
-            let kp = k.checked_add(1).ok_or(Error::PrecisionRetryExhausted)?;
-            kfact = kfact.mul(
-                &Self::from_word(
-                    Word::try_from(kp).map_err(|_| Error::PrecisionRetryExhausted)?,
-                    p,
-                )?,
+            let kk1 = Self::from_word(
+                k1.checked_mul(k1.checked_add(1).ok_or(Error::PrecisionRetryExhausted)?)
+                    .ok_or(Error::PrecisionRetryExhausted)?,
                 p,
-                RoundingMode::None,
             )?;
-            kp1fact = kp1fact.mul(
-                &Self::from_word(
-                    Word::try_from(kp.checked_add(1).ok_or(Error::PrecisionRetryExhausted)?)
-                        .map_err(|_| Error::PrecisionRetryExhausted)?,
-                    p,
-                )?,
-                p,
-                RoundingMode::None,
-            )?;
-            zk = zk.mul(&z, p, RoundingMode::None)?;
-            hk = harmonic_next(&hk, kp, p)?;
-            k = kp;
+            let u_k = u.div(&Self::from_word(k1, p)?, p, RoundingMode::None)?;
+            d = d
+                .add(&u_k, p, RoundingMode::None)?
+                .mul(&z, p, RoundingMode::None)?
+                .div(&kk1, p, RoundingMode::None)?
+                .neg()?;
+            u = u
+                .mul(&z, p, RoundingMode::None)?
+                .div(&kk1, p, RoundingMode::None)?
+                .neg()?;
+            ju = ju.add(&u, p, RoundingMode::None)?;
+            k = k.checked_add(1).ok_or(Error::PrecisionRetryExhausted)?;
         }
+        let j1 = half.mul(&ju, p, RoundingMode::None)?;
         let a = two_pi.mul(
             &prefix.mul(&j1, p, RoundingMode::None)?,
             p,
@@ -7006,16 +6992,6 @@ fn as_i32_exact(x: &ExactNumNumber, p: usize) -> Result<Option<i32>, Error> {
     }
     let n = u as i32;
     Ok(Some(if x.is_negative() { -n } else { n }))
-}
-
-/// \(H_k = H_{k-1} + 1/k\): one step of the running harmonic sum, rounded like a fresh left-to-right sum.
-fn harmonic_next(h: &ExactNumNumber, k: usize, p: usize) -> Result<ExactNumNumber, Error> {
-    let t = ExactNumNumber::from_word(1, p)?.div(
-        &ExactNumNumber::from_word(k as Word, p)?,
-        p,
-        RoundingMode::None,
-    )?;
-    h.add(&t, p, RoundingMode::None)
 }
 
 fn half_integer_n(nu: &ExactNumNumber, p: usize) -> Result<Option<u32>, Error> {
