@@ -1665,7 +1665,9 @@ fn struve_tail_after_small(t_exp: i128, wp: usize) -> Option<i128> {
 /// rounding ln S adds 2^−wp. The total, (2n+4) 2^−wp, is at most 2^(bitlen(n+2)+1−wp); the result,
 /// bitlen(n+2)+2−wp, allows twice that.
 fn struve_sum_err_exp(n_terms: i128, wp: usize) -> i128 {
-    i128::from(bitlen_u128(n_terms as u128 + 2)) + 2 - wp as i128
+    // A negative count cannot occur; map it to the widest bound rather than wrap (sound in every profile).
+    let n2 = u128::try_from(n_terms).map_or(u128::MAX, |n| n.saturating_add(2));
+    i128::from(bitlen_u128(n2)) + 2 - wp as i128
 }
 
 fn clamp_exp(e: i128) -> i64 {
