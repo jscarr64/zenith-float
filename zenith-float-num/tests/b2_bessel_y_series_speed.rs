@@ -8,7 +8,8 @@
 //! the Y sum and the J sum: 0.040 s, 0.342 s, and 3.836 s at p = 65536, x = 22975 (783bbd01: 259.974 s).
 //! Gold: mpmath 1.3.0 bessely at p + 256 and p + 512 bits, both rounding the same (ww/bysp-gold.py),
 //! p = 64 at x in {60, 61, 62} and p = 4096 at x in {1471, 1472}: one x on each
-//! side of the switch; orders 0, 1, 2; ToEven, Up, Down.
+//! side of the switch; orders 0, 1, 2; ToEven, Up, Down. p = 16384 at x = 5772 (just below the switch), orders
+//! 0 and 1, ToEven, Up, Down (mpmath took 273.5 s and 2716.2 s for them, ww/bysp-gold-16384.txt).
 use std::time::{Duration, Instant};
 use zenith_float_num::{Consts, ExactNum, RoundingMode as R};
 use zenith_float_testkit::test_time;
@@ -62,7 +63,7 @@ fn integer_bessel_y_on_both_sides_of_the_hankel_switch_matches_mpmath() {
         }
         n_rows += 1;
     }
-    assert!(n_rows >= 45, "only {n_rows} gold rows");
+    assert!(n_rows >= 51, "only {n_rows} gold rows");
     assert!(
         bad.is_empty(),
         "{} wrong: {:?}",
