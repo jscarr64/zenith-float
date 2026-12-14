@@ -3612,14 +3612,15 @@ where
 /// fallback returned NaN. Rounding pi nu so that cos(pi nu) and sin(pi nu) come out to p bits takes about
 /// 2 exp(nu) + p bits (Rusty round 9 item B: nu = 2^8190 + 1/2 at p = sigbits(nu) = 8192 needs about 24584,
 /// past 3 base = 24576), so for non-integer nu with exp(nu) <= 2^22 the cap is at least 2 exp(nu) + p + 128.
-/// Integer nu never rounds pi nu; a larger exp(nu) would need widths past 2^23 bits and stays refused.
+/// Integer nu never rounds pi nu; anger_weber_tiny_nonint refuses exp(nu) > 2^22 (widths past 2^23 bits) before
+/// it asks for a cap.
 fn tiny_wp_cap(p: usize, z: &ExactNum, nu: &ExactNum) -> usize {
     let base = p
         .max(nu_significant_bits(z).unwrap_or(0))
         .max(nu_significant_bits(nu).unwrap_or(0));
     let cap = base.saturating_add(crate::common::util::prec_retry_budget(base));
     let e_nu = nu.exponent().unwrap_or(0);
-    if nu.is_int() || !(0..=1i64 << 22).contains(&e_nu) {
+    if nu.is_int() || e_nu < 0 {
         return cap;
     }
     let e_nu = usize::try_from(e_nu).unwrap_or(0);
@@ -3713,6 +3714,10 @@ fn anger_weber_tiny_nonint(
 ) -> Option<ExactNum> {
     if nu.is_int() || z.exponent()? > -(1i64 << 40) {
         return None;
+    }
+    // Rounding pi nu takes about 2 exp(nu) + p bits: past exp(nu) = 2^22 that is over 2^23 bits, so refuse.
+    if nu.exponent().is_some_and(|e| e > 1i64 << 22) {
+        return Some(cat_nan());
     }
     let mut wp = p.saturating_add(64).max(128);
     let cap = tiny_wp_cap(p, z, nu);
