@@ -3601,6 +3601,22 @@ where
     }
 }
 
+/// Ziv cap for the tiny-z certifiers (weber_tiny_int, anger_weber_tiny_nonint). It counts the significant bits of
+/// z and nu as well as p: a near-tie of c z needs about as many bits as z carries, and the rounding of pi nu
+/// needs exp(nu) more. With a cap from p alone, a 17001-bit z or nu = 2^9000 + 1/2 ran out at p = 64, and the
+/// fallback returned NaN.
+fn tiny_wp_cap(p: usize, z: &ExactNum, nu: &ExactNum) -> usize {
+    let base = p
+        .max(nu_significant_bits(z).unwrap_or(0))
+        .max(nu_significant_bits(nu).unwrap_or(0));
+    base.saturating_add(crate::common::util::prec_retry_budget(base))
+}
+
+/// The next width: doubled, with the last pass landing exactly on the cap; None once the cap has run.
+fn next_tiny_wp(wp: usize, cap: usize) -> Option<usize> {
+    (wp < cap).then(|| wp.saturating_mul(2).min(cap))
+}
+
 /// \(\mathbf{E}_n(z)\) for integer n with |n| < 2^(2^40) and 0 < z ≤ 2^(−2^40) (from the 11.10 S1/S2 series).
 ///
 /// For odd n, E_n(z) = 2/(nπ) (1 + η). For even n, E_n(z) = 2z/(π(n²−1)) (1 + η), using
@@ -3625,7 +3641,8 @@ fn weber_tiny_int(
     let mut wp = p.saturating_add(64).max(128);
     // Double up to the Ziv retry cap: a near-tie c z needs about as many bits as the distance to the
     // rounding boundary (z_tie: about 4500), past the old six passes (wp 4096).
-    while !crate::common::util::prec_retry_exhausted(wp, p) {
+    let cap = tiny_wp_cap(p, z, nu);
+    loop {
         let pi = cc.pi_body(wp, N);
         let den = if even {
             nu.sqr_body(wp, N).sub_body(&one(wp), wp, N)
@@ -3657,9 +3674,8 @@ fn weber_tiny_int(
             v.set_inexact(true);
             return Some(v);
         }
-        wp = wp.saturating_mul(2);
+        wp = next_tiny_wp(wp, cap)?;
     }
-    None
 }
 
 /// Anger and Weber functions at tiny |z| (exponent at most -2^40) with a non-integer order of any size: the value
@@ -3685,7 +3701,8 @@ fn anger_weber_tiny_nonint(
         return None;
     }
     let mut wp = p.saturating_add(64).max(128);
-    while !crate::common::util::prec_retry_exhausted(wp, p) {
+    let cap = tiny_wp_cap(p, z, nu);
+    loop {
         let pi = cc.pi_body(wp, N);
         let a = ExactNum::mul_ref_body(nu, &pi, wp, N);
         let half_a = ExactNum::div_ref_body(&a, &two(wp), wp, N);
@@ -3742,9 +3759,8 @@ fn anger_weber_tiny_nonint(
             out.set_inexact(true);
             return Some(out);
         }
-        wp = wp.saturating_mul(2);
+        wp = next_tiny_wp(wp, cap)?;
     }
-    None
 }
 
 fn anger_weber_positive(
