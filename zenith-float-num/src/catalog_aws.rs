@@ -3662,6 +3662,84 @@ fn weber_tiny_int(
     None
 }
 
+/// Anger and Weber functions at tiny |z| (exponent at most -2^40) with a non-integer order of modest size
+/// (|nu| < 2^20): the value is the z = 0 value, E_nu(0) = 2 sin^2(pi nu/2)/(pi nu) or J_nu(0) = sin(pi nu)/(pi nu)
+/// (11.10.10-11, term k = 0 of S1), plus the S2 term k = 0, (z/2)/(Gamma(3/2 + nu/2) Gamma(3/2 - nu/2)) times
+/// -cos(pi nu/2) or sin(pi nu/2). The rest of both sums carries (z/2)^2 and stays under one minpos. Both orders
+/// of nu near the poles of those Gammas are odd integers, which this path never sees. The bound: d/da of
+/// 2 sin^2(a/2)/a and of sin(a)/a stay under 2 in size, so the rounding of a = pi nu adds at most
+/// 2^(exp(a) + 2 - wp); the evaluation adds 2^(exp(v0) + 8 - wp). Accept when value -/+ slack round alike.
+fn anger_weber_tiny_nonint(
+    weber: bool,
+    z: &ExactNum,
+    nu: &ExactNum,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNum> {
+    if nu.is_int() || !nu.exponent().is_some_and(|e| e <= 20) || z.exponent()? > -(1i64 << 40) {
+        return None;
+    }
+    let mut wp = p.saturating_add(64).max(128);
+    while !crate::common::util::prec_retry_exhausted(wp, p) {
+        let pi = cc.pi_body(wp, N);
+        let a = ExactNum::mul_ref_body(nu, &pi, wp, N);
+        let half_a = ExactNum::div_ref_body(&a, &two(wp), wp, N);
+        let s_half = half_a.sin_body(wp, N, cc);
+        let c_half = half_a.cos_body(wp, N, cc);
+        let v0 = if weber {
+            let s2 = ExactNum::mul_ref_body(&s_half, &s_half, wp, N);
+            two(wp).mul_body(&s2, wp, N).div_body(&a, wp, N)
+        } else {
+            a.sin_body(wp, N, cc).div_body(&a, wp, N)
+        };
+        let h = ExactNum::div_ref_body(nu, &two(wp), wp, N);
+        let three_half = ExactNum::from_u8_body(3, wp).div_body(&two(wp), wp, N);
+        let g1 = gamma_or_pole(&ExactNum::add_ref_body(&three_half, &h, wp, N), wp, cc)?;
+        let g2 = gamma_or_pole(&ExactNum::sub_ref_body(&three_half, &h, wp, N), wp, cc)?;
+        let halfz = ExactNum::div_ref_body(z, &two(wp), wp, N);
+        let s20 = halfz.div_body(&g1.mul_body(&g2, wp, N), wp, N);
+        let lin = if weber {
+            ExactNum::mul_ref_body(&c_half, &s20, wp, N).neg()
+        } else {
+            ExactNum::mul_ref_body(&s_half, &s20, wp, N)
+        };
+        if !finite(&v0) || v0.is_zero() || !finite(&lin) {
+            return None;
+        }
+        let v = ExactNum::add_ref_body(&v0, &lin, wp, N);
+        let e_eval = one(wp).ldexp_body(
+            exp_of(&v0).saturating_add(8).saturating_sub(wp as i64),
+            wp,
+            UP,
+        );
+        let e_a = one(wp).ldexp_body(
+            exp_of(&a).saturating_add(2).saturating_sub(wp as i64),
+            wp,
+            UP,
+        );
+        let tail = ExactNum::min_positive(wp);
+        let lin4 = lin.abs_ref().ldexp_body(2, wp, UP);
+        let slack = e_eval
+            .add_body(&e_a, wp, UP)
+            .add_body(&lin4, wp, UP)
+            .add_body(&tail, wp, UP);
+        let lo = ExactNum::sub_ref_body(&v, &slack, wp, DN);
+        let hi = ExactNum::add_ref_body(&v, &slack, wp, UP);
+        let (v_lo, v_hi) = (finish(lo, p, rm), finish(hi, p, rm));
+        if finite(&v_lo)
+            && v_lo.compare(&v_hi) == Some(0)
+            && v_lo.is_negative() == v_hi.is_negative()
+        {
+            let mut out = v_lo;
+            out.set_inexact(true);
+            return Some(out);
+        }
+        wp = wp.saturating_mul(2);
+    }
+    None
+}
+
 fn anger_weber_positive(
     weber: bool,
     z: &ExactNum,
@@ -3674,6 +3752,9 @@ fn anger_weber_positive(
         if let Some(v) = weber_tiny_int(z, nu, p, rm, cc) {
             return v;
         }
+    }
+    if let Some(v) = anger_weber_tiny_nonint(weber, z, nu, p, rm, cc) {
+        return v;
     }
     let cheap = series_cheap(z, nu, p);
     if !weber && nu.is_int() {
