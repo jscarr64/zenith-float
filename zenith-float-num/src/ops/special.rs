@@ -2313,8 +2313,12 @@ impl ExactNumNumber {
         let guard = bessel_cancel_bits(self, 3, 2)?;
         loop {
             let p_x = p_wrk + WORD_BIT_SIZE + guard;
-            let mut ret = self.bessel_y_at(nu, p_x, cc)?;
-            if ret.try_set_precision(p, rm, p_wrk)? {
+            let (mut ret, scale) = self.bessel_y_at(nu, p_x, cc)?;
+            let ok = match bessel_eff_bits(&ret, scale, p_wrk, p) {
+                Some(bits) => ret.try_set_precision(p, rm, bits)?,
+                None => false,
+            };
+            if ok {
                 ret.set_inexact(ret.inexact() | self.inexact() | nu.inexact());
                 return Ok(ret);
             }
@@ -2334,8 +2338,12 @@ impl ExactNumNumber {
         let mut p_wrk = p.max(self.mantissa_max_bit_len()) + p_inc;
         loop {
             let p_x = p_wrk + WORD_BIT_SIZE;
-            let mut ret = self.bessel_y_int_hankel_at(n, p_x, cc)?;
-            if ret.try_set_precision(p, rm, p_wrk)? {
+            let (mut ret, scale) = self.bessel_y_int_hankel_at(n, p_x, cc)?;
+            let ok = match bessel_eff_bits(&ret, scale, p_wrk, p) {
+                Some(bits) => ret.try_set_precision(p, rm, bits)?,
+                None => false,
+            };
+            if ok {
                 ret.set_inexact(ret.inexact() | self.inexact());
                 return Ok(ret);
             }
@@ -2343,11 +2351,18 @@ impl ExactNumNumber {
         }
     }
 
-    fn bessel_y_int_hankel_at(&self, n: i32, p: usize, cc: &mut Consts) -> Result<Self, Error> {
+    /// Y_n by Hankel Y_0, Y_1 and the forward recurrence, with the error scale of
+    /// bessel_eff_bits carried through the recurrence (bessel_y_recur).
+    fn bessel_y_int_hankel_at(
+        &self,
+        n: i32,
+        p: usize,
+        cc: &mut Consts,
+    ) -> Result<(Self, Exponent), Error> {
         let an = n.unsigned_abs();
         let zero = Self::from_word(0, p)?;
         let y0 = self.bessel_hankel_y(&zero, p, cc)?;
-        let y = if an == 0 {
+        let (y, sc) = if an == 0 {
             y0
         } else {
             let one = Self::from_word(1, p)?;
@@ -2355,35 +2370,58 @@ impl ExactNumNumber {
             if an == 1 {
                 y1
             } else {
-                let mut ym2 = y0;
-                let mut ym1 = y1;
-                for m in 1..an {
-                    let two_m = Self::from_word((2 * m) as Word, p)?;
-                    let ym = two_m
-                        .div(self, p, RoundingMode::None)?
-                        .mul(&ym1, p, RoundingMode::None)?
-                        .sub(&ym2, p, RoundingMode::None)?;
-                    ym2 = ym1;
-                    ym1 = ym;
-                }
-                ym1
+                self.bessel_y_recur(y0, y1, an, p)?
             }
         };
         if n >= 0 || n % 2 == 0 {
-            Ok(y)
+            Ok((y, sc))
         } else {
-            y.neg()
+            Ok((y.neg()?, sc))
         }
     }
 
-    fn bessel_y_at(&self, nu: &Self, p: usize, cc: &mut Consts) -> Result<Self, Error> {
+    /// Forward recurrence Y_{m+1} = (2m/x) Y_m - Y_{m-1} from (Y_0, Y_1) to Y_n, n >= 2, each with its error
+    /// scale S (absolute error at most 2^(S - p + c)). Step m: S_{m+1} = max(e(2m/x) + S_m, S_{m-1}) + 1, which
+    /// also covers the rounding of the new value (its exponent is at most that maximum plus one). Near a zero of
+    /// Y_n the value is far below 2^S and the claim shrinks by the difference.
+    fn bessel_y_recur(
+        &self,
+        y0: (Self, Exponent),
+        y1: (Self, Exponent),
+        n: u32,
+        p: usize,
+    ) -> Result<(Self, Exponent), Error> {
+        let (mut ym2, mut s2) = y0;
+        let (mut ym1, mut s1) = y1;
+        for m in 1..n {
+            let two_m = Self::from_word((2 * m) as Word, p)?;
+            let f = two_m.div(self, p, RoundingMode::None)?;
+            let ym = f
+                .mul(&ym1, p, RoundingMode::None)?
+                .sub(&ym2, p, RoundingMode::None)?;
+            let sm = bessel_exp_or_min(&f)
+                .saturating_add(s1)
+                .max(s2)
+                .max(bessel_exp_or_min(&ym))
+                .saturating_add(1);
+            ym2 = ym1;
+            s2 = s1;
+            ym1 = ym;
+            s1 = sm;
+        }
+        Ok((ym1, s1))
+    }
+
+    /// Y_nu at working width p with its error scale S (absolute error at most 2^(S - p + c), c covered by the
+    /// callers' word of slack); see bessel_eff_bits.
+    fn bessel_y_at(&self, nu: &Self, p: usize, cc: &mut Consts) -> Result<(Self, Exponent), Error> {
         if let Some(n) = as_i32_exact(nu, p)? {
             let an = n.unsigned_abs();
-            let y = self.bessel_y_int(an, p, cc)?;
+            let (y, sc) = self.bessel_y_int(an, p, cc)?;
             if n >= 0 || n % 2 == 0 {
-                Ok(y)
+                Ok((y, sc))
             } else {
-                y.neg()
+                Ok((y.neg()?, sc))
             }
         } else {
             let pi = cc.pi_num(p, RoundingMode::None)?;
@@ -2396,9 +2434,18 @@ impl ExactNumNumber {
             let nneg = nu.with_sign(if nu.is_positive() { Sign::Neg } else { Sign::Pos })?;
             let jm = self.bessel_jn_series(&nneg, p, cc, true)?;
             let c = nupi.cos(p, RoundingMode::None, cc)?;
-            jp.mul(&c, p, RoundingMode::None)?
+            // (J_nu cos - J_-nu)/sin: J_+-nu carry their own relative errors, cos and sin an absolute error of
+            // about |nu pi| 2^-p, and the difference cancels near a zero of Y_nu.
+            let jpc = jp.mul(&c, p, RoundingMode::None)?;
+            let v = jpc
                 .sub(&jm, p, RoundingMode::None)?
-                .div(&s, p, RoundingMode::None)
+                .div(&s, p, RoundingMode::None)?;
+            let sc = bessel_exp_or_min(&jp)
+                .max(bessel_exp_or_min(&jm))
+                .saturating_add(nu.exponent().max(0))
+                .saturating_add(3)
+                .saturating_sub(s.exponent());
+            Ok((v, sc))
         }
     }
 
@@ -2635,11 +2682,15 @@ impl ExactNumNumber {
             let p_x = p_wrk + WORD_BIT_SIZE + extra;
             let nu = from_usize_p(n, p_x)?;
             let ax = self.abs()?;
-            let mut ret = ax.bessel_hankel_j(&nu, p_x, cc)?;
+            let (mut ret, scale) = ax.bessel_hankel_j(&nu, p_x, cc)?;
             if self.is_negative() && n % 2 == 1 {
                 ret = ret.neg()?;
             }
-            if ret.try_set_precision(p, rm, p_wrk)? {
+            let ok = match bessel_eff_bits(&ret, scale, p_wrk, p) {
+                Some(bits) => ret.try_set_precision(p, rm, bits)?,
+                None => false,
+            };
+            if ok {
                 ret.set_inexact(ret.inexact() | self.inexact());
                 return Ok(ret);
             }
@@ -2662,12 +2713,16 @@ impl ExactNumNumber {
             + p_inc;
         loop {
             let p_x = p_wrk + WORD_BIT_SIZE;
-            let mut ret = if first_kind {
+            let (mut ret, scale) = if first_kind {
                 self.bessel_hankel_j(nu, p_x, cc)?
             } else {
                 self.bessel_hankel_y(nu, p_x, cc)?
             };
-            if ret.try_set_precision(p, rm, p_wrk)? {
+            let ok = match bessel_eff_bits(&ret, scale, p_wrk, p) {
+                Some(bits) => ret.try_set_precision(p, rm, bits)?,
+                None => false,
+            };
+            if ok {
                 ret.set_inexact(ret.inexact() | self.inexact() | nu.inexact());
                 return Ok(ret);
             }
@@ -2749,13 +2804,21 @@ impl ExactNumNumber {
     }
 
     /// `J_ν(self)` for `self > 0` via the Hankel expansion (DLMF 10.17.5).
-    fn bessel_hankel_j(&self, nu: &Self, p: usize, cc: &mut Consts) -> Result<Self, Error> {
+    fn bessel_hankel_j(
+        &self,
+        nu: &Self,
+        p: usize,
+        cc: &mut Consts,
+    ) -> Result<(Self, Exponent), Error> {
         let chi = self.bessel_hankel_chi(nu, p, cc)?;
         let omega = self.bessel_hankel_omega(p, cc)?;
         let (pp, qq) = self.bessel_hankel_pq(nu, p)?;
         let c = chi.cos(p, RoundingMode::None, cc)?;
         let s = chi.sin(p, RoundingMode::None, cc)?;
-        omega.mul(
+        // cos and sin of chi carry an absolute error of about |chi| 2^-p (chi = x - (2 nu + 1) pi/4 is rounded
+        // relative to its own size), and P cos -/+ Q sin cancels near a zero: the error scale is
+        // e(omega) + max(e(P), e(Q)) + max(e(chi), 0) + 2.
+        let v = omega.mul(
             &pp.mul(&c, p, RoundingMode::None)?.sub(
                 &qq.mul(&s, p, RoundingMode::None)?,
                 p,
@@ -2763,17 +2826,30 @@ impl ExactNumNumber {
             )?,
             p,
             RoundingMode::None,
-        )
+        )?;
+        let sc = bessel_exp_or_min(&omega)
+            .saturating_add(bessel_exp_or_min(&pp).max(bessel_exp_or_min(&qq)))
+            .saturating_add(bessel_exp_or_min(&chi).max(0))
+            .saturating_add(2);
+        Ok((v, sc))
     }
 
     /// `Y_ν(self)` for `self > 0` via the Hankel expansion (DLMF 10.17.6).
-    fn bessel_hankel_y(&self, nu: &Self, p: usize, cc: &mut Consts) -> Result<Self, Error> {
+    fn bessel_hankel_y(
+        &self,
+        nu: &Self,
+        p: usize,
+        cc: &mut Consts,
+    ) -> Result<(Self, Exponent), Error> {
         let chi = self.bessel_hankel_chi(nu, p, cc)?;
         let omega = self.bessel_hankel_omega(p, cc)?;
         let (pp, qq) = self.bessel_hankel_pq(nu, p)?;
         let c = chi.cos(p, RoundingMode::None, cc)?;
         let s = chi.sin(p, RoundingMode::None, cc)?;
-        omega.mul(
+        // cos and sin of chi carry an absolute error of about |chi| 2^-p (chi = x - (2 nu + 1) pi/4 is rounded
+        // relative to its own size), and P cos -/+ Q sin cancels near a zero: the error scale is
+        // e(omega) + max(e(P), e(Q)) + max(e(chi), 0) + 2.
+        let v = omega.mul(
             &pp.mul(&s, p, RoundingMode::None)?.add(
                 &qq.mul(&c, p, RoundingMode::None)?,
                 p,
@@ -2781,31 +2857,28 @@ impl ExactNumNumber {
             )?,
             p,
             RoundingMode::None,
-        )
+        )?;
+        let sc = bessel_exp_or_min(&omega)
+            .saturating_add(bessel_exp_or_min(&pp).max(bessel_exp_or_min(&qq)))
+            .saturating_add(bessel_exp_or_min(&chi).max(0))
+            .saturating_add(2);
+        Ok((v, sc))
     }
 
-    fn bessel_y_int(&self, n: u32, p: usize, cc: &mut Consts) -> Result<Self, Error> {
+    fn bessel_y_int(&self, n: u32, p: usize, cc: &mut Consts) -> Result<(Self, Exponent), Error> {
         if n == 0 {
             return self.bessel_y0(p, cc);
         }
         if n == 1 {
             return self.bessel_y1(p, cc);
         }
-        let mut ym2 = self.bessel_y0(p, cc)?;
-        let mut ym1 = self.bessel_y1(p, cc)?;
-        for m in 1..n {
-            let two_m = Self::from_word((2 * m) as Word, p)?;
-            let ym = two_m
-                .div(self, p, RoundingMode::None)?
-                .mul(&ym1, p, RoundingMode::None)?
-                .sub(&ym2, p, RoundingMode::None)?;
-            ym2 = ym1;
-            ym1 = ym;
-        }
-        Ok(ym1)
+        let y0 = self.bessel_y0(p, cc)?;
+        let y1 = self.bessel_y1(p, cc)?;
+        self.bessel_y_recur(y0, y1, n, p)
     }
 
-    fn bessel_y0(&self, p: usize, cc: &mut Consts) -> Result<Self, Error> {
+    /// Y_0 by 10.8.2 with its error scale: the larger exponent of (gamma + ln(x/2)) J_0 and the sum, plus one.
+    fn bessel_y0(&self, p: usize, cc: &mut Consts) -> Result<(Self, Exponent), Error> {
         let pi = cc.pi_num(p, RoundingMode::None)?;
         let two = Self::from_word(2, p)?;
         let two_pi = two.div(&pi, p, RoundingMode::None)?;
@@ -2842,16 +2915,16 @@ impl ExactNumNumber {
             }
             m = m.checked_add(1).ok_or(Error::PrecisionRetryExhausted)?;
         }
-        two_pi.mul(
-            &prefix
-                .mul(&j0, p, RoundingMode::None)?
-                .add(&sum, p, RoundingMode::None)?,
-            p,
-            RoundingMode::None,
-        )
+        let pj = prefix.mul(&j0, p, RoundingMode::None)?;
+        let sc = bessel_exp_or_min(&pj)
+            .max(bessel_exp_or_min(&sum))
+            .saturating_add(1);
+        let v = two_pi.mul(&pj.add(&sum, p, RoundingMode::None)?, p, RoundingMode::None)?;
+        Ok((v, sc))
     }
 
-    fn bessel_y1(&self, p: usize, cc: &mut Consts) -> Result<Self, Error> {
+    /// Y_1 by 10.8.2 with its error scale: the largest exponent of its three parts, plus one.
+    fn bessel_y1(&self, p: usize, cc: &mut Consts) -> Result<(Self, Exponent), Error> {
         let pi = cc.pi_num(p, RoundingMode::None)?;
         let two = Self::from_word(2, p)?;
         let two_pi = two.div(&pi, p, RoundingMode::None)?;
@@ -2909,8 +2982,14 @@ impl ExactNumNumber {
         let c = self
             .div(&two.mul(&pi, p, RoundingMode::None)?, p, RoundingMode::None)?
             .mul(&sum, p, RoundingMode::None)?;
-        a.sub(&b, p, RoundingMode::None)?
-            .sub(&c, p, RoundingMode::None)
+        let sc = bessel_exp_or_min(&a)
+            .max(bessel_exp_or_min(&b))
+            .max(bessel_exp_or_min(&c))
+            .saturating_add(1);
+        let v = a
+            .sub(&b, p, RoundingMode::None)?
+            .sub(&c, p, RoundingMode::None)?;
+        Ok((v, sc))
     }
 
     fn k_half_integer(&self, n: u32, p: usize, cc: &mut Consts) -> Result<Self, Error> {
@@ -6157,6 +6236,31 @@ fn from_usize_p(n: usize, p: usize) -> Result<ExactNumNumber, Error> {
 
 /// `⌈num/den · |x|⌉ + 16` guard bits for a series whose terms grow like `e^{c|x|}`
 /// (`num/den ≥ c·log2(e)`); 16 for `|x| < 1`.
+/// Exponent of v, or a floor far below every real scale for zero (so it never wins a max).
+fn bessel_exp_or_min(v: &ExactNumNumber) -> Exponent {
+    if v.is_zero() {
+        Exponent::MIN / 4
+    } else {
+        v.exponent()
+    }
+}
+
+/// Bits a Bessel Ziv loop may claim for a value v whose absolute error is at most 2^(scale - p_x + c), where
+/// p_x = p_wrk + one word (+ the series guards) and c fits in that word: p_wrk minus the cancellation
+/// scale - e(v). A zero value, or a claim of at most p + 1 bits, is None (retry wider): near a zero of the
+/// function the pieces cancel and their relative accuracy is not the result's (Rusty round 9 item A).
+fn bessel_eff_bits(v: &ExactNumNumber, scale: Exponent, p_wrk: usize, p: usize) -> Option<usize> {
+    if v.is_zero() {
+        return None;
+    }
+    let loss = usize::try_from(scale.saturating_sub(v.exponent()).max(0)).ok()?;
+    let bits = p_wrk.checked_sub(loss)?;
+    if bits <= p + 1 {
+        return None;
+    }
+    Some(bits)
+}
+
 fn bessel_cancel_bits(x: &ExactNumNumber, num: usize, den: usize) -> Result<usize, Error> {
     if x.is_zero() || x.exponent() <= 0 {
         return Ok(16);
