@@ -2071,6 +2071,25 @@ impl ExactNum {
         }
     }
 
+    /// An exact copy at the width of its significant words: trailing zero words of the mantissa are dropped (the
+    /// value does not change), so kernels that size their working width from the storage width
+    /// (mantissa_max_bit_len) do not pay for them. z = 1000 stored at 4096 bits made bessel_y(1000) run its
+    /// series at over 4096 bits (5.3 s) instead of the Hankel expansion at the 64-bit width.
+    pub(crate) fn exact_narrow(&self) -> Self {
+        let mut c = self.exact_copy_ext();
+        let keep = self.mantissa_digits().and_then(|d| {
+            let i = d.iter().position(|w| *w != 0)?;
+            d.len().checked_sub(i)?.checked_mul(WORD_BIT_SIZE)
+        });
+        if let (Some(k), Some(m)) = (keep, self.mantissa_max_bit_len()) {
+            if k < m {
+                // Only zero words go, so the rounding mode never acts and the call cannot round.
+                let _ = c.set_precision(k, RoundingMode::ToEven);
+            }
+        }
+        c
+    }
+
     /// A copy of `self` with both inexact flags cleared, for [`Self::round_exact`].
     pub(crate) fn exact_copy_ext(&self) -> Self {
         let mut c = self.clone();
@@ -4776,8 +4795,8 @@ Accuracy: correctly-rounded",
         rm: RoundingMode,
         cc: &mut Consts,
     ) -> Self {
-        let this = self.exact_copy_ext();
-        let nu_c = nu.exact_copy_ext();
+        let this = self.exact_narrow();
+        let nu_c = nu.exact_narrow();
         Self::round_exact(
             self.inexact_accumulated() || nu.inexact_accumulated(),
             p,
@@ -4817,8 +4836,8 @@ Accuracy: correctly-rounded",
         rm: RoundingMode,
         cc: &mut Consts,
     ) -> Self {
-        let this = self.exact_copy_ext();
-        let nu_c = nu.exact_copy_ext();
+        let this = self.exact_narrow();
+        let nu_c = nu.exact_narrow();
         Self::round_exact(
             self.inexact_accumulated() || nu.inexact_accumulated(),
             p,
