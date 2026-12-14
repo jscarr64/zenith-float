@@ -6231,38 +6231,80 @@ Accuracy: correctly-rounded",
 }
 
 macro_rules! impl_int_conv {
-    ($s:ty, $from_s:ident, $body:ident) => {
+    ($s:ty, $from_s:ident, $body:ident, $from_rm:ident) => {
         impl ExactNum {
-            /// Constructs ExactNum with precision `p` from an integer value `i`.
-            /// Precision is rounded upwards to the word size.
+            /// Constructs ExactNum with precision `p` from an integer value `i`. When `p` is below the
+            /// integer's bit width the value is rounded once to `p` bits, to nearest, ties to even, and the
+            /// result is flagged inexact when rounding changed it, like MPFR `set_ui`/`set_si`.
             /// The function returns NaN if the precision `p` is incorrect.
             pub fn $from_s(i: $s, p: usize) -> Self {
                 if !crate::defs::precision_in_range(p) {
                     return crate::defs::Refuse::refused();
                 }
-                Self::$body(i, p)
+                Self::result_to_ext(with_prec(p, || ExactNumNumber::$from_s(i, p)), false, true)
             }
 
             /// Body of the public conversion of the same name: the same computation without the
             /// ceiling check, for the kernels at working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+            /// Kernels need the integer exactly, so below the integer's bit width it is built at that width
+            /// instead of being rounded to `p`.
             pub(crate) fn $body(i: $s, p: usize) -> Self {
-                Self::result_to_ext(with_prec(p, || ExactNumNumber::$from_s(i, p)), false, true)
+                let w = p.max(core::mem::size_of::<$s>() * 8);
+                Self::result_to_ext(with_prec(w, || ExactNumNumber::$from_s(i, w)), false, true)
+            }
+
+            /// Constructs ExactNum with precision `p` from an integer value `i`, rounded once to `p` bits in
+            /// `rm` when `p` is below the integer's bit width (exact otherwise), and flagged inexact when
+            /// rounding changed it, like MPFR `set_ui`/`set_si` with a rounding mode.
+            /// The function returns NaN if the precision `p` is incorrect.
+            pub fn $from_rm(i: $s, p: usize, rm: RoundingMode) -> Self {
+                if !crate::defs::precision_in_range(p) {
+                    return crate::defs::Refuse::refused();
+                }
+                Self::result_to_ext(
+                    with_prec(p, || ExactNumNumber::$from_rm(i, p, rm)),
+                    false,
+                    true,
+                )
             }
         }
     };
 }
 
-impl_int_conv!(i8, from_i8, from_i8_body);
-impl_int_conv!(i16, from_i16, from_i16_body);
-impl_int_conv!(i32, from_i32, from_i32_body);
-impl_int_conv!(i64, from_i64, from_i64_body);
-impl_int_conv!(i128, from_i128, from_i128_body);
+impl_int_conv!(i8, from_i8, from_i8_body, from_i8_rm);
+impl_int_conv!(i16, from_i16, from_i16_body, from_i16_rm);
+impl_int_conv!(i32, from_i32, from_i32_body, from_i32_rm);
+impl_int_conv!(i64, from_i64, from_i64_body, from_i64_rm);
+impl_int_conv!(i128, from_i128, from_i128_body, from_i128_rm);
 
-impl_int_conv!(u8, from_u8, from_u8_body);
-impl_int_conv!(u16, from_u16, from_u16_body);
-impl_int_conv!(u32, from_u32, from_u32_body);
-impl_int_conv!(u64, from_u64, from_u64_body);
-impl_int_conv!(u128, from_u128, from_u128_body);
+impl_int_conv!(u8, from_u8, from_u8_body, from_u8_rm);
+impl_int_conv!(u16, from_u16, from_u16_body, from_u16_rm);
+impl_int_conv!(u32, from_u32, from_u32_body, from_u32_rm);
+impl_int_conv!(u64, from_u64, from_u64_body, from_u64_rm);
+impl_int_conv!(u128, from_u128, from_u128_body, from_u128_rm);
+
+#[cfg(test)]
+mod int_ctor_body_exact {
+    use super::ExactNum;
+
+    // The kernel constructors build the integer exactly below its bit width (they do not round to `p`),
+    // while the public ones round to `p` bits: 1000 has 10 bits, -127 has 7, u64::MAX has 64.
+    #[test]
+    fn body_constructors_are_exact_below_the_width() {
+        let exact = ExactNum::from_u64(1000, 64);
+        assert_eq!(ExactNum::from_u64_body(1000, 1).compare(&exact), Some(0));
+        assert_ne!(ExactNum::from_u64(1000, 1).compare(&exact), Some(0));
+        let m127 = ExactNum::from_i8(-127, 8);
+        assert_eq!(ExactNum::from_i8_body(-127, 1).compare(&m127), Some(0));
+        let max = ExactNum::from_u64(u64::MAX, 64);
+        assert_eq!(ExactNum::from_u64_body(u64::MAX, 63).compare(&max), Some(0));
+        let big = ExactNum::from_u128(u128::MAX, 128);
+        assert_eq!(
+            ExactNum::from_u128_body(u128::MAX, 64).compare(&big),
+            Some(0)
+        );
+    }
+}
 
 impl From<ExactNumNumber> for ExactNum {
     fn from(x: ExactNumNumber) -> Self {

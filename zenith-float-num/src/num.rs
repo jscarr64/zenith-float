@@ -2117,9 +2117,24 @@ impl ExactNumNumber {
     ///  - MemoryAllocation: failed to allocate memory for mantissa.
     ///  - InvalidArgument: the precision is incorrect.
     pub fn from_i128(i: i128, p: usize) -> Result<Self, Error> {
+        Self::from_i128_rm(i, p, RoundingMode::ToEven)
+    }
+
+    /// Constructs ExactNumNumber with precision `p` from a signed integer value `i`. Below 128 bits the
+    /// value is built exactly and rounded once to `p` bits in `rm`.
+    ///
+    /// ## Errors
+    ///
+    ///  - MemoryAllocation: failed to allocate memory for mantissa.
+    ///  - InvalidArgument: the precision is incorrect.
+    pub fn from_i128_rm(i: i128, p: usize, rm: RoundingMode) -> Result<Self, Error> {
+        Self::p_assertion(p)?;
         let sign = if i < 0 { Sign::Neg } else { Sign::Pos };
-        let mut ret = Self::from_u128(i.unsigned_abs(), p)?;
+        let mut ret = Self::from_u128(i.unsigned_abs(), p.max(128))?;
         ret.set_sign(sign);
+        if p < 128 {
+            ret.set_precision(p, rm)?;
+        }
         Ok(ret)
     }
 
@@ -2130,15 +2145,26 @@ impl ExactNumNumber {
     ///
     ///  - MemoryAllocation: failed to allocate memory for mantissa.
     ///  - InvalidArgument: the precision is incorrect.        
-    pub fn from_u128(mut v: u128, p: usize) -> Result<Self, Error> {
+    pub fn from_u128(v: u128, p: usize) -> Result<Self, Error> {
+        Self::from_u128_rm(v, p, RoundingMode::ToEven)
+    }
+
+    /// Constructs ExactNumNumber with precision `p` from an unsigned integer value `v`. Below 128 bits the
+    /// value is built exactly and rounded once to `p` bits in `rm`.
+    ///
+    /// ## Errors
+    ///
+    ///  - MemoryAllocation: failed to allocate memory for mantissa.
+    ///  - InvalidArgument: the precision is incorrect.
+    pub fn from_u128_rm(mut v: u128, p: usize, rm: RoundingMode) -> Result<Self, Error> {
         const SZ: usize = core::mem::size_of::<u128>() * 8;
 
         Self::p_assertion(p)?;
 
         if p < SZ {
-            // Build at the full 128 bits, then round once to `p` (to nearest, ties to even).
+            // Build at the full 128 bits, then round once to `p`.
             let mut ret = Self::from_u128(v, SZ)?;
-            ret.set_precision(p, RoundingMode::ToEven)?;
+            ret.set_precision(p, rm)?;
             return Ok(ret);
         }
 
@@ -2234,46 +2260,73 @@ impl ExactNumNumber {
 }
 
 macro_rules! impl_int_conv {
-    ($s:ty, $u:ty, $from_s:ident, $from_u:ident) => {
+    ($s:ty, $u:ty, $from_s:ident, $from_u:ident, $from_s_rm:ident, $from_u_rm:ident) => {
         impl ExactNumNumber {
-            /// Constructs ExactNumNumber with precision `p` from a signed integer value `i`.
-            /// Precision is rounded upwards to the word size.
+            /// Constructs ExactNumNumber with precision `p` from a signed integer value `i`, rounded to
+            /// nearest, ties to even, when `p` is below the integer's bit width.
             ///
             /// ## Errors
             ///
             ///  - MemoryAllocation: failed to allocate memory for mantissa.
             ///  - InvalidArgument: the precision is incorrect.
             pub fn $from_s(i: $s, p: usize) -> Result<Self, Error> {
-                let sign = if i < 0 { Sign::Neg } else { Sign::Pos };
-                let mut ret = Self::$from_u(i.unsigned_abs(), p)?;
-                ret.set_sign(sign);
-                Ok(ret)
+                Self::$from_s_rm(i, p, RoundingMode::ToEven)
             }
 
-            /// Constructs ExactNumNumber with precision `p` from an unsigned integer value `u`.
-            /// Precision is rounded upwards to the word size.
+            /// Constructs ExactNumNumber with precision `p` from an unsigned integer value `u`, rounded to
+            /// nearest, ties to even, when `p` is below the integer's bit width.
             ///
             /// ## Errors
             ///
             ///  - MemoryAllocation: failed to allocate memory for mantissa.
             ///  - InvalidArgument: the precision is incorrect.
             pub fn $from_u(u: $u, p: usize) -> Result<Self, Error> {
-                const SZ: usize = core::mem::size_of::<$u>() * 8;
+                Self::$from_u_rm(u, p, RoundingMode::ToEven)
+            }
 
+            /// Constructs ExactNumNumber with precision `p` from a signed integer value `i`. Below the
+            /// integer's bit width the value is built exactly and rounded once to `p` bits in `rm`.
+            ///
+            /// ## Errors
+            ///
+            ///  - MemoryAllocation: failed to allocate memory for mantissa.
+            ///  - InvalidArgument: the precision is incorrect.
+            pub fn $from_s_rm(i: $s, p: usize, rm: RoundingMode) -> Result<Self, Error> {
+                const SZ: usize = core::mem::size_of::<$s>() * 8;
+                Self::p_assertion(p)?;
+                let sign = if i < 0 { Sign::Neg } else { Sign::Pos };
+                let mut ret = Self::from_u64_internal(u64::from(i.unsigned_abs()), p.max(SZ))?;
+                ret.set_sign(sign);
                 if p < SZ {
-                    return Err(Error::InvalidArgument);
+                    ret.set_precision(p, rm)?;
                 }
+                Ok(ret)
+            }
 
-                Self::from_u64_internal(u as u64, p)
+            /// Constructs ExactNumNumber with precision `p` from an unsigned integer value `u`. Below the
+            /// integer's bit width the value is built exactly and rounded once to `p` bits in `rm`.
+            ///
+            /// ## Errors
+            ///
+            ///  - MemoryAllocation: failed to allocate memory for mantissa.
+            ///  - InvalidArgument: the precision is incorrect.
+            pub fn $from_u_rm(u: $u, p: usize, rm: RoundingMode) -> Result<Self, Error> {
+                const SZ: usize = core::mem::size_of::<$u>() * 8;
+                Self::p_assertion(p)?;
+                let mut ret = Self::from_u64_internal(u64::from(u), p.max(SZ))?;
+                if p < SZ {
+                    ret.set_precision(p, rm)?;
+                }
+                Ok(ret)
             }
         }
     };
 }
 
-impl_int_conv!(i8, u8, from_i8, from_u8);
-impl_int_conv!(i16, u16, from_i16, from_u16);
-impl_int_conv!(i32, u32, from_i32, from_u32);
-impl_int_conv!(i64, u64, from_i64, from_u64);
+impl_int_conv!(i8, u8, from_i8, from_u8, from_i8_rm, from_u8_rm);
+impl_int_conv!(i16, u16, from_i16, from_u16, from_i16_rm, from_u16_rm);
+impl_int_conv!(i32, u32, from_i32, from_u32, from_i32_rm, from_u32_rm);
+impl_int_conv!(i64, u64, from_i64, from_u64, from_i64_rm, from_u64_rm);
 
 #[cfg(test)]
 mod tests {

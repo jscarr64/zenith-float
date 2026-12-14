@@ -115,7 +115,8 @@ fn struve_h_negative_half_integer_order_matches_mpmath() -> Result<(), zenith_fl
 
 /// struve_h(1000; 1) with 64-bit inputs: H_1(1000) is about 0.6118 (mpmath 1.3.0 struveh at 600 bits,
 /// ww/h1000-gold.py). Rusty's NaN came from building the inputs at fewer than 64 bits: ExactNum::from_u64(x, p)
-/// with p < 64 returns NaN(InvalidArgument), and struve_h passes that NaN on.
+/// with p < 64 returned NaN(InvalidArgument) before the integer-constructor fix, and struve_h passed that NaN
+/// on; tests/b2_struve_h1000_low_p.rs covers p < 64.
 #[test]
 fn struve_h_1_at_1000_matches_mpmath() -> Result<(), zenith_float_num::Error> {
     let mut cc = Consts::new()?;
