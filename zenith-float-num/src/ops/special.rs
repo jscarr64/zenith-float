@@ -760,12 +760,127 @@ impl ExactNumNumber {
     }
 
     fn gamma_positive(&self, p: usize, cc: &mut Consts) -> Result<Self, Error> {
+        if let Some(g) = self.gamma_brent(p, cc)? {
+            return Ok(g);
+        }
         // Term count and shift target come from the remainder bound
         // (`gamma_stirling_plan` / `asymp_min_exponent`). The step count is
         // 2^{e_min-1}+2, the walk needed to reach 2^{e_min-1}, not a
         // separate 2^20 cap (P9).
         let e_min = gamma_stirling_plan(p).1;
         self.gamma_positive_capped(p, cc, stirling_shift_count(e_min))
+    }
+
+    /// Gamma(x) for a short positive dyadic x = A/2^s (A < 2^64, 0 <= s <= 32, floor(x) < p/8)
+    /// at p >= GAMMA_BRENT_MIN_P, from the lower incomplete gamma function (Brent 2006; Brent and Zimmermann,
+    /// Modern Computer Arithmetic, 4.12):
+    ///
+    /// Gamma(x) = gamma(x, N) + Gamma(x, N), gamma(x, N) = N^x e^(-N) S, S = sum_{k>=0} t_k,
+    /// t_0 = 1/x, t_k = t_{k-1} N/(x+k).
+    ///
+    /// Memory is O(p) (one term and one sum), against the O(p^2) Bernoulli cache of the Stirling path (185 MB
+    /// for Gamma(5/4) at p = 65536). Error budget, relative, at wp = p + 128 + bitlen(24N):
+    /// - Gamma(x, N) <= 2 N^(x-1) e^(-N) for N >= 2x, so dropping it costs at most 2/(N S) < 2^(1 - e(S)); the
+    ///   code checks e(S) >= wp + 1 on the computed sum (N is chosen so that it holds: N - x ln N >= wp ln 2 + 1
+    ///   with x_up >= x and ln N <= 0.6933 bitlen(N), and Gamma(x) >= 0.885), and otherwise returns None;
+    /// - t_k carries 2k roundings (one multiply by the integer N 2^s, one divide by the integer A + k 2^s),
+    ///   each under 2^(1-wp); the sum adds k more: at most 6K 2^(-wp) with K <= 4N;
+    /// - the loop stops at k >= 2N (every later ratio N/(x+k) is at most 1/2, so the tail is at most t_k)
+    ///   with t_k < 2^(-wp-1) S. By k = 4N, t_k <= N^k/(x k!) is below 2^(-2 wp) S, so the cap is never the
+    ///   stop; reaching it returns PrecisionRetryExhausted, never the partial sum;
+    /// - x ln N - N is formed at wp + 64 bits (|x ln N - N| < 2^(bitlen(p) + 4) for x < p/8), so exp adds
+    ///   about 2^(bitlen(p) + 4 - wp - 64), under 2^(-wp) for p < 2^60.
+    ///
+    /// The total is below 2^(-p-100): the callers' Ziv loops see the same contract as the Stirling path.
+    /// None: x outside that shape, an integer (Gamma(n) = (n-1)! is exact and the series sum never is, so the
+    /// callers' rounding test could not settle it), or p below the crossover; the Stirling path decides.
+    fn gamma_brent(&self, p: usize, cc: &mut Consts) -> Result<Option<Self>, Error> {
+        let nr = RoundingMode::None;
+        // Callers pass x > 0. Gamma(n) = (n-1)! is exact and the series sum never is, so integers stay with the
+        // exact path.
+        if p < GAMMA_BRENT_MIN_P || self.is_int() {
+            return Ok(None);
+        }
+        // x = A / 2^s with A the mantissa read as an integer: s = sigbits - exp(x), at most 32; A must fit a word.
+        let Ok(sbe) = Exponent::try_from(gamma_sig_bits(self)) else {
+            return Ok(None);
+        };
+        let s = sbe - self.exponent();
+        let Ok(s) = u32::try_from(s) else {
+            return Ok(None);
+        };
+        if s > 32 {
+            return Ok(None);
+        }
+        // A = x 2^s, exact: the multiply runs at sigbits(x) bits, rounded up to a word.
+        let mut a = self.mul(
+            &Self::from_u128(1u128 << s, WORD_BIT_SIZE)?,
+            round_p(gamma_sig_bits(self)),
+            nr,
+        )?;
+        a.set_inexact(false);
+        let Ok(big_a) = a.int_as_usize() else {
+            return Ok(None);
+        };
+        let Ok(big_a) = u128::try_from(big_a) else {
+            return Ok(None);
+        };
+        // x < x_up = floor(A / 2^s) + 1.
+        let x_up = (big_a >> s) + 1;
+        // Past p/8 the x ln N terms outgrow the p-bit series and the Stirling path (few Bernoulli numbers at
+        // large x) is cheaper.
+        if x_up > (p / 8) as u128 {
+            return Ok(None);
+        }
+        let wp0 = p + 128;
+        // The truncation check below wants e(S) >= wp + 1 with wp = wp0 + bitlen(24N) <= wp0 + 31 (N < 2^26 for
+        // p <= 2^24), so N is sized for wp0 + 32: from wp0 alone x = 5/4 at p = 8192 fell short and went to Stirling.
+        let n0 = ((wp0 + 32) as u128) * 7099 / 10240 + 2;
+        // N >= n0 > 0.69 p >= 2 x_up (x_up <= p/8): the N >= 2x condition of the truncation bound below holds.
+        let mut n = n0;
+        loop {
+            let ln_ub = u128::from(128 - n.leading_zeros()) * 7099 / 10240 + 1;
+            let nn = n0 + x_up * ln_ub;
+            if nn <= n {
+                break;
+            }
+            n = nn;
+        }
+        let k_max = 4 * n;
+        let wp = wp0 + (128 - (6 * k_max).leading_zeros()) as usize;
+        let numer = Self::from_u128(n << s, wp)?;
+        let t0 = || Self::from_u128(1u128 << s, wp)?.div(&Self::from_u128(big_a, wp)?, wp, nr);
+        let mut t = t0()?;
+        let mut sum = t0()?;
+        let wpe = Exponent::try_from(wp).map_err(|_| Error::InvalidArgument)?;
+        let mut done = false;
+        let mut k: u128 = 1;
+        while k <= k_max {
+            let den = big_a + (k << s);
+            t = t
+                .mul(&numer, wp, nr)?
+                .div(&Self::from_u128(den, wp)?, wp, nr)?;
+            sum = sum.add(&t, wp, nr)?;
+            if k >= 2 * n && t.exponent() + wpe + 2 < sum.exponent() {
+                done = true;
+                break;
+            }
+            k += 1;
+        }
+        if !done {
+            return Err(Error::PrecisionRetryExhausted);
+        }
+        // Gamma(x, N) <= 2 N^(x-1) e^(-N) for N >= 2x, so Gamma(x, N)/gamma(x, N) <= 2/(N S) < 2^(1 - e(S)): the
+        // truncation is under 2^-wp once e(S) >= wp + 1. Checked on the sum itself, so it does not rest on the
+        // choice of N above; a short sum leaves x to the Stirling path.
+        if sum.exponent() < wpe + 1 {
+            return Ok(None);
+        }
+        let wq = wp + 64;
+        let nq = Self::from_u128(n, wq)?;
+        let ex = self.mul(&nq.ln(wq, nr, cc)?, wq, nr)?.sub(&nq, wq, nr)?;
+        let pf = ex.exp(wp, nr, cc)?;
+        Ok(Some(pf.mul(&sum, p, nr)?))
     }
 
     /// [`Self::gamma_positive`] with the Stirling shift cap as a parameter (tests force it).
@@ -5008,6 +5123,23 @@ pub(crate) fn digamma_terms(p: usize) -> usize {
 /// term and the digamma term [`asymp_min_exponent`] measures. Bound at
 /// `p + WORD_BIT_SIZE`, the precision `ln_gamma_stirling` checks its
 /// stop rule against.
+/// Smallest p at which ExactNumNumber::gamma_brent replaces the Stirling path for short x.
+const GAMMA_BRENT_MIN_P: usize = 8192;
+
+/// Bits from the leading one to the lowest one of the mantissa (0 for zero).
+fn gamma_sig_bits(v: &ExactNumNumber) -> usize {
+    let mut tz = 0usize;
+    for w in v.mantissa().digits() {
+        if *w == 0 {
+            tz += WORD_BIT_SIZE;
+        } else {
+            tz += w.trailing_zeros() as usize;
+            break;
+        }
+    }
+    v.mantissa_max_bit_len().saturating_sub(tz)
+}
+
 pub(crate) fn gamma_stirling_plan(p: usize) -> (usize, Exponent) {
     let pw = p + WORD_BIT_SIZE;
     let e64 = stirling_min_exponent(pw, 372, 127, 6);
@@ -10021,6 +10153,70 @@ mod tests {
             None,
             "estimate should refuse a pole after 256-bit rounding"
         );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod gamma_brent_limits {
+    use super::*;
+
+    /// x = a / 2^s, exact.
+    fn dyadic(a: u128, s: Exponent) -> Result<ExactNumNumber, Error> {
+        let mut x = ExactNumNumber::from_u128(a, 192)?;
+        let e = x.exponent();
+        x.set_exponent(e - s);
+        Ok(x)
+    }
+
+    /// Which shapes gamma_brent takes, at each limit and one past it: p = GAMMA_BRENT_MIN_P (8192) and 8191;
+    /// s = 32 (x = 1 + 2^-32) and 33; x_up = p/8 = 1024 (x = 1023.5) and 1025 (x = 1024.5).
+    #[test]
+    fn takes_short_dyadics_up_to_each_limit() -> Result<(), Error> {
+        let mut cc = Consts::new()?;
+        let p = GAMMA_BRENT_MIN_P;
+        let rows: [(u128, Exponent, usize, bool, &str); 6] = [
+            (5, 2, p, true, "x = 5/4, p = 8192"),
+            (5, 2, p - 1, false, "x = 5/4, p = 8191"),
+            ((1 << 32) + 1, 32, p, true, "s = 32"),
+            ((1 << 33) + 1, 33, p, false, "s = 33"),
+            (2047, 1, p, true, "x_up = p/8"),
+            (2049, 1, p, false, "x_up = p/8 + 1"),
+        ];
+        let mut bad = Vec::new();
+        for (a, s, q, want, tag) in rows {
+            if dyadic(a, s)?.gamma_brent(q, &mut cc)?.is_some() != want {
+                bad.push(tag);
+            }
+        }
+        assert!(bad.is_empty(), "wrong shape decisions: {bad:?}");
+        Ok(())
+    }
+
+    /// An accepted value carries p bits: |G(p) - G(2p)| / G(2p) < 2^(4-p), with G(2p) as the reference (its own
+    /// error is near 2^(-2p)). A working precision below p (p - 128 for p + 128) misses by about 2^124.
+    #[test]
+    fn accepted_values_carry_p_bits() -> Result<(), Error> {
+        let mut cc = Consts::new()?;
+        let p = GAMMA_BRENT_MIN_P;
+        let lim = 4 - Exponent::try_from(p).map_err(|_| Error::InvalidArgument)?;
+        let mut bad = Vec::new();
+        for (a, s) in [(5u128, 2), (3, 10), ((1 << 32) + 1, 32), (2047, 1)] {
+            let x = dyadic(a, s)?;
+            match (x.gamma_brent(p, &mut cc)?, x.gamma_brent(2 * p, &mut cc)?) {
+                (Some(g), Some(r)) => {
+                    let d = g.sub(&r, 4 * p, RoundingMode::None)?;
+                    if !d.is_zero() && d.exponent() - r.exponent() > lim {
+                        bad.push(format!(
+                            "x = {a}/2^{s}: error 2^{}",
+                            d.exponent() - r.exponent()
+                        ));
+                    }
+                }
+                _ => bad.push(format!("x = {a}/2^{s}: not taken")),
+            }
+        }
+        assert!(bad.is_empty(), "{bad:?}");
         Ok(())
     }
 }
