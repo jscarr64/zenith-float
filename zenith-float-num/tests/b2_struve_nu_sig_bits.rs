@@ -63,3 +63,25 @@ fn struve_h_1_at_1000_with_nu_stored_at_100000_bits_matches_mpmath() {
         assert_eq!(got.compare(&want), Some(0), "{got:?}");
     }
 }
+
+/// MC2 / MC3 (storage width instead of significant bits) stopped failing the 10 s cap once bessel_y got fast
+/// (13103308): measured at 61f3a1e7, release, Pop: nu = 1 at 100000 bits 1.6-2.7 ms (storage width: 1.96-2.01 s),
+/// nu = 3/2 at 30000 bits 0.10-0.11 ms (storage width: 251-510 ms), log ww/mc3-time.log. Limits sit about 90x above
+/// the head times and 8x below the storage-width times.
+#[test]
+fn struve_h_with_a_short_nu_stored_wide_costs_its_significant_bits_only() {
+    let mut bad = Vec::new();
+    for (n, d, width, limit_ms) in [(1u64, 1u64, 100_000usize, 250u128), (3, 2, 30_000, 30)] {
+        for rm in [R::ToEven, R::Up, R::Down] {
+            match timed(n, d, width, rm) {
+                Some((got, want, dt)) => {
+                    if got.is_nan() || got.compare(&want) != Some(0) || dt.as_millis() > limit_ms {
+                        bad.push(format!("nu={n}/{d} width={width} {rm:?}: {dt:?} (limit {limit_ms} ms) got {got:?}"));
+                    }
+                }
+                None => bad.push(format!("nu={n}/{d} width={width} {rm:?}: over 10 s")),
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
