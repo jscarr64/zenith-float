@@ -1464,7 +1464,10 @@ fn struve_tiny_z(
     let w0 = nu_exact_wp(nu, p.saturating_add(128));
     let three_half = ExactNum::from_u8_body(3, w0).div_body(&two(w0), w0, N);
     let x_lo = ExactNum::add_ref_body(nu, &three_half, w0, DN);
-    if struve_far_underflow_certain(ez, &x_lo) {
+    let mp = ExactNum::min_positive_body(p);
+    let e_mp = mp.exponent()?;
+    let lmin = i128::from(e_mp) + i128::from(mp.ldexp_ref_body(-e_mp, w0, N).exponent()?) - 1;
+    if struve_far_underflow_certain(ez, &x_lo, lmin) {
         return Some(super::kelvin_underflow(false, p, rm));
     }
     // k0 and d.
@@ -1502,9 +1505,6 @@ fn struve_tiny_z(
         return None;
     }
     let k0_odd = k0 % 2 == 1;
-    let mp = ExactNum::min_positive_body(p);
-    let e_mp = mp.exponent()?;
-    let lmin = i128::from(e_mp) + i128::from(mp.ldexp_ref_body(-e_mp, w0, N).exponent()?) - 1;
     let lmin_abs = u64::try_from(-lmin).ok()?;
     let mut wp = w0;
     for _ in 0..6 {
@@ -1684,8 +1684,11 @@ fn bitlen_u128(n: u128) -> u32 {
 /// 0 < H ≤ (4/3) t0. Stirling's bound Γ(x) ≥ √(2π/x)(x/e)^x ≥ (x/e)^(x−1) holds for x ≥ e²/(2π), and
 /// −log2 Γ(3/2) < 0.18. Then log2 t0 ≤ 0.18 + (x−1/2) Lu − (x−1) Lg, where Lu = ez−1 ≥ log2(z/2) and
 /// Lg = ex−3 ≤ log2(x/e). That is ≤ 0.18 + 2^(ex−2) D + (ez−1)/2 with D = ez−ex+2 < 0, using x−1 ≥ 2^(ex−2).
-/// |H| < min_positive/2 = 2^(−2^62−1) follows when 2^(ex−1) D + ez ≤ −2^63 − 4.
-fn struve_far_underflow_certain(ez: i128, x_lo: &ExactNum) -> bool {
+/// With lmin = log2 min_positive(p) (−2^62 − max(p, 64) + 1), log2 |H| ≤ 0.42 + log2 t0 < lmin − 1, so |H| < min_positive/2,
+/// follows when 2^(ex−1) D + ez ≤ 2 lmin − 4. (The old bound −2^63 − 4 took min_positive as 2^(−2^62): wrong by p − 1
+/// bits, so it zeroed values up to about 2^(p−2) min_positive.) For ex > 64 the left side is at most −2^63 + (ex−1)/2
+/// below −2^64, which clears 2 lmin − 4 ≥ −2^63 − 2^26 for every p ≤ 2^24.
+fn struve_far_underflow_certain(ez: i128, x_lo: &ExactNum, lmin: i128) -> bool {
     if x_lo.compare(&two(64)).is_none_or(|o| o < 0) {
         return false;
     }
@@ -1699,7 +1702,7 @@ fn struve_far_underflow_certain(ez: i128, x_lo: &ExactNum) -> bool {
     if ex > 64 {
         return true;
     }
-    (1i128 << (ex - 1)) * d + ez <= -(1i128 << 63) - 4
+    (1i128 << (ex - 1)) * d + ez <= 2 * lmin - 4
 }
 
 /// Struve \(\mathbf{H}_\nu(z)\).

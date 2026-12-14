@@ -640,22 +640,41 @@ mod struve_h_tiny_z_contract {
         assert_eq!(bitlen_u128(u128::MAX), 128);
     }
 
-    /// Far-underflow certificate at its boundaries:
-    /// - with x_lo = 2 (ex = 2), 3 ez <= -2^63 - 4 holds exactly at ez = -(2^63+4)/3 and fails one above;
+    /// Far-underflow certificate at its boundaries, with lmin = log2 min_positive(p) = -2^62 - max(p, 64) + 1:
+    /// - with x_lo = 2 (ex = 2), 3 ez <= 2 lmin - 4 holds at ez = floor((2 lmin - 4)/3) and fails one above, at p = 1,
+    ///   64 and 2^24 (the old -2^63 - 4 bound, lmin taken as -2^62, accepted ez up to 42 above the p = 64 edge);
     /// - x_lo = 3/2 is refused (x_lo < 2);
     /// - with ez = 40, r_exp = 2ez - ex - 1 is -2 for x_lo = 2^80 (accepted, ex = 81 > 64) and -1 for x_lo = 2^79.
     #[test]
     fn struve_h_tiny_z_far_underflow_boundaries() {
-        let ez0: i128 = -((1i128 << 63) + 4) / 3;
         let two_ = ExactNum::from_u8_body(2, 64);
-        assert!(struve_far_underflow_certain(ez0, &two_));
-        assert!(!struve_far_underflow_certain(ez0 + 1, &two_));
-        assert!(!struve_far_underflow_certain(-(1i128 << 70), &qq(3, 2)));
-        let p80 = ExactNum::from_u8_body(1, 64).ldexp_body(80, 64, N);
-        let p79 = ExactNum::from_u8_body(1, 64).ldexp_body(79, 64, N);
-        assert!(struve_far_underflow_certain(40, &p80));
-        assert!(!struve_far_underflow_certain(40, &p79));
-        assert!(!struve_far_underflow_certain(41, &p80));
+        for p in [1usize, 64, 1 << 24] {
+            let mp = ExactNum::min_positive_body(p);
+            let e_mp = mp.exponent().unwrap();
+            let lmin = i128::from(e_mp)
+                + i128::from(mp.ldexp_ref_body(-e_mp, 64, N).exponent().unwrap())
+                - 1;
+            assert_eq!(lmin, -(1i128 << 62) - p.max(64) as i128 + 1, "p={p}");
+            let ez0 = (2 * lmin - 4).div_euclid(3);
+            assert!(struve_far_underflow_certain(ez0, &two_, lmin), "p={p}");
+            assert!(!struve_far_underflow_certain(ez0 + 1, &two_, lmin), "p={p}");
+            assert!(!struve_far_underflow_certain(
+                -(1i128 << 70),
+                &qq(3, 2),
+                lmin
+            ));
+            let p80 = ExactNum::from_u8_body(1, 64).ldexp_body(80, 64, N);
+            let p79 = ExactNum::from_u8_body(1, 64).ldexp_body(79, 64, N);
+            assert!(struve_far_underflow_certain(40, &p80, lmin));
+            assert!(!struve_far_underflow_certain(40, &p79, lmin));
+            assert!(!struve_far_underflow_certain(41, &p80, lmin));
+        }
+        let l64 = -(1i128 << 62) - 63;
+        assert!(!struve_far_underflow_certain(
+            -((1i128 << 63) + 4) / 3,
+            &two_,
+            l64
+        ));
     }
 
     /// struve_at_zero pole branch: H_nu(-0) at nu = -3/2 and -5/2 (half-integers, so no integer parity) is +0.
