@@ -97,3 +97,57 @@ fn series_cap_edge_at_p_65536() {
     assert_eq!(refused, 4, "{bad:?}");
     assert!(bad.is_empty(), "{} wrong: {bad:?}", bad.len());
 }
+
+/// Rusty r12 bug 3: at f4018061 Y of order 153349/2 at x = 44739232 (series guard 67108864 = 2^26, the old cap) ran past
+/// 30 s at p = 64 and J had no cap at all. Now ceil(nu^2/(2x)) = 66 is inside the widened Hankel gate (8192 at p = 64),
+/// so both give values at once (gold: mpmath besselj/bessely at 400 and 600 bits, same rounding; ww/b3-gold.py), and
+/// orders past the gate there (nu = 10^6 and 10^6 + 1/2, r_up 11176) refuse at once at the series cap, J and Y, both
+/// signs. Release on Pop: about 1 ms per value row, 0 ms per refusal (ww/cl-b3.out).
+#[test]
+fn rusty_r12_bug3_rows() {
+    let m = |neg: bool, mant: u64| {
+        let v = ExactNum::from_u64(mant, 64).ldexp(-77, 64, R::ToEven);
+        if neg {
+            -v
+        } else {
+            v
+        }
+    };
+    let (ja, jb) = (0xab6b_8287_7dea_ac2a_u64, 0xab6b_8287_7dea_ac2b_u64);
+    let (ya, yb) = (0xb633_b738_b0eb_3b97_u64, 0xb633_b738_b0eb_3b98_u64);
+    // (J?, nu negative, [ToEven, Up, Down])
+    let rows = [
+        (true, false, [m(true, ja), m(true, ja), m(true, jb)]),
+        (false, false, [m(true, ya), m(true, ya), m(true, yb)]),
+        (true, true, [m(false, ya), m(false, yb), m(false, ya)]),
+        (false, true, [m(true, ja), m(true, ja), m(true, jb)]),
+    ];
+    let mut bad = Vec::new();
+    for (j, neg, golds) in rows {
+        for (rm, want) in [R::ToEven, R::Up, R::Down].into_iter().zip(golds) {
+            match f(j, 44_739_232, 153_349, neg, 64, rm, 60) {
+                Some(v) if v.compare(&want) == Some(0) => {}
+                Some(v) => bad.push(format!(
+                    "j={j} neg={neg} {rm:?}: got {}",
+                    format!("{v:?}").chars().take(100).collect::<String>()
+                )),
+                None => bad.push(format!("j={j} neg={neg} {rm:?}: over 60 s")),
+            }
+        }
+    }
+    for two_nu in [2_000_000u64, 2_000_001] {
+        for j in [true, false] {
+            for neg in [false, true] {
+                match f(j, 44_739_232, two_nu, neg, 64, R::ToEven, 60) {
+                    Some(v) if v.is_nan() && v.err() == Some(Error::MemoryAllocation) => {}
+                    Some(v) => bad.push(format!(
+                        "2nu={two_nu} j={j} neg={neg}: got {}",
+                        format!("{v:?}").chars().take(100).collect::<String>()
+                    )),
+                    None => bad.push(format!("2nu={two_nu} j={j} neg={neg}: over 60 s")),
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} wrong: {bad:?}", bad.len());
+}
