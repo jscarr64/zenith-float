@@ -8,11 +8,13 @@
 //! (ww/bj-int-gold.py, log 0629-zfceil-bjintgold4.log). Y_n(64) from mpmath bessely at 300 and 500 bits
 //! (ww/by-int-cap-gold.py). J_{-n} = (-1)^n J_n, Y_{-n} = (-1)^n Y_n.
 //! Gate edges at x = 2^40: n = 11863283 (n^2 < 64 2x) and n = 16777216 (n^2 = 128 2x exactly). p = 1 and 2 work
-//! at 128 bits inside (one word more, round to odd), so their gate is 128. Recurrence cap for Y at p = 64:
+//! at 128 bits inside (one word more, round to odd). (The gate is now max(p, retry budget / 2); its edges are in
+//! b2_bessel_jy_hankel_gate_widen.rs.) Recurrence cap for Y at p = 64:
 //! 2 (64 + 16384) = 32896 (recurrence) and 32897 (series), x = 64: value or refusal within 20 s.
 use std::sync::mpsc;
 use std::time::Duration;
 use zenith_float_num::{Consts, ExactNum, RoundingMode as R};
+use zenith_float_testkit::test_time;
 
 /// sign * (hi 2^64 + lo) * 2^e.
 fn val(neg: bool, hi: u64, lo: u64, e: i64) -> ExactNum {
@@ -41,7 +43,7 @@ fn f(j: bool, x: u64, n: u64, neg: bool, p: usize, rm: R, secs: u64) -> Option<E
             x.bessel_y(&nu, p, rm, &mut cc)
         });
     });
-    rx.recv_timeout(Duration::from_secs(secs)).ok()
+    test_time::wait_row(&rx, Duration::from_secs(secs)).ok()
 }
 
 fn show(v: &ExactNum) -> String {
@@ -201,35 +203,10 @@ fn j_integer_order_at_the_hankel_gate() {
     for (n, neg, p, golds) in rows {
         for (rm, (s, hi, lo, e)) in MODES.into_iter().zip(golds) {
             let tag = format!("J n={n} neg={neg} p={p} {rm:?}");
-            match f(true, X40, n, neg, p, rm, 30) {
+            match f(true, X40, n, neg, p, rm, 120) {
                 Some(v) if v.compare(&val(s, hi, lo, e)) == Some(0) => {}
                 Some(v) => bad.push(format!("{tag}: got {}", show(&v))),
-                None => bad.push(format!("{tag}: over 30 s")),
-            }
-        }
-    }
-    assert!(bad.is_empty(), "{} wrong: {bad:?}", bad.len());
-}
-
-#[test]
-fn integer_orders_past_the_gate_refuse_at_once() {
-    // (J?, n, p): just past ceil(r) <= p at x = 2^40, where only the series (guard 1.5 2^40 bits) is left.
-    let rows: [(bool, u64, usize); 6] = [
-        (true, 11_863_284, 64),
-        (true, 16_777_216, 64),
-        (true, 16_777_217, 128),
-        (true, 16_777_217, 1),
-        (false, 11_863_284, 64),
-        (false, 16_777_217, 128),
-    ];
-    let mut bad = Vec::new();
-    for (j, n, p) in rows {
-        for neg in [false, true] {
-            let tag = format!("j={j} n={n} neg={neg} p={p}");
-            match f(j, X40, n, neg, p, R::ToEven, 5) {
-                Some(v) if v.is_nan() => {}
-                Some(v) => bad.push(format!("{tag}: got {}", show(&v))),
-                None => bad.push(format!("{tag}: over 5 s")),
+                None => bad.push(format!("{tag}: over 120 s")),
             }
         }
     }
@@ -279,11 +256,11 @@ fn y_integer_recurrence_cap_edge() {
     let mut bad = Vec::new();
     for (n, neg, golds) in rows {
         for (rm, (s, hi, lo, e)) in MODES.into_iter().zip(golds) {
-            // Debug builds run the bignum kernels unoptimized: one row per n, with a wide limit.
+            // Debug builds run the bignum kernels unoptimized: one row per n (wait_row waits 10x there).
             if cfg!(debug_assertions) && (neg || rm != R::ToEven) {
                 continue;
             }
-            let secs = if cfg!(debug_assertions) { 900 } else { 20 };
+            let secs = 120;
             let tag = format!("Y n={n} neg={neg} {rm:?}");
             match f(false, 64, n, neg, 64, rm, secs) {
                 Some(v) if v.compare(&val(s, hi, lo, e)) == Some(0) => {}

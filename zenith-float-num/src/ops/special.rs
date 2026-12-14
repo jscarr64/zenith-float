@@ -2244,7 +2244,7 @@ impl ExactNumNumber {
         let mut p_wrk = p.max(self.mantissa_max_bit_len()) + p_inc + extra;
         // The power series cancels: terms reach ≈ e^{|x|}
         // while |J_n(x)| ≈ (π|x|/2)^{-1/2}.
-        let guard = bessel_cancel_bits(self, 3, 2)?;
+        let guard = bessel_series_guard(self)?;
         let mut lost_done = 0;
 
         loop {
@@ -2433,12 +2433,7 @@ impl ExactNumNumber {
             .max(self.mantissa_max_bit_len())
             .max(nu.mantissa_max_bit_len())
             + p_inc;
-        let guard = bessel_cancel_bits(self, 3, 2)?;
-        // The convergent series needs about 1.5 x guard bits. Past BESSEL_SERIES_GUARD_MAX it cannot finish
-        // (x = 192153584101141152 built pi at 2^58-bit widths for minutes), so refuse at once.
-        if guard > BESSEL_SERIES_GUARD_MAX {
-            return Err(Error::MemoryAllocation);
-        }
+        let guard = bessel_series_guard(self)?;
         loop {
             let p_x = p_wrk + WORD_BIT_SIZE + guard;
             let (mut ret, scale) = self.bessel_y_at(nu, p_x, cc)?;
@@ -2709,7 +2704,7 @@ impl ExactNumNumber {
             .max(self.mantissa_max_bit_len())
             .max(nu.mantissa_max_bit_len())
             + p_inc;
-        let guard = if alternating { bessel_cancel_bits(self, 3, 2)? } else { 0 };
+        let guard = if alternating { bessel_series_guard(self)? } else { 0 };
         loop {
             let p_x = p_wrk + WORD_BIT_SIZE + guard;
             let (mut ret, peak, terms) = self.bessel_jn_series_peak(nu, p_x, cc, alternating)?;
@@ -4314,9 +4309,6 @@ impl ExactNumNumber {
     fn legendre_p_at(&self, n: u32, p: usize) -> Result<Self, Error> {
         if n == 0 {
             return Self::from_word(1, p);
-        }
-        if n == 1 {
-            return self.clone();
         }
         let mut pm2 = Self::from_word(1, p)?;
         let mut pm1 = self.clone()?;
@@ -6359,8 +6351,27 @@ fn hankel_mag_ok(x: &ExactNumNumber, dest_p: usize) -> bool {
 /// Y_n by forward recurrence from Hankel Y_0, Y_1 only for |n| up to this times (p + retry budget).
 const BESSEL_Y_RECUR_MAX_FACTOR: usize = 2;
 
-/// Widest guard (bits) the Y series path takes: 4 times the largest p (2^24).
-const BESSEL_SERIES_GUARD_MAX: usize = 1 << 26;
+/// Largest ceil(nu^2/(2|x|)) the Hankel path takes at destination p: p, or half the Ziv retry budget when that is wider.
+/// The amplitude terms peak near e^r (about 1.443 r bits of cancellation, reported as e_max and added to the error
+/// scale), so r up to half the budget still certifies within it, and bessel_hankel_pq refuses when the terms do not get
+/// small enough. Past it only the convergent series is left.
+fn hankel_r_max(dest_p: usize) -> usize {
+    dest_p.max(1).max(prec_retry_budget(dest_p) / 2)
+}
+
+/// Widest cancellation guard (bits) the convergent J/Y series take: the guard is about 1.5 x, and the series runs about x
+/// terms at that width, so its time grows like x^2. Measured at p = 64 (ww/cl-new1.out): x = 16000 (guard 24016) 2.6 s
+/// for Y; x = 2^20 runs for hours. Past this the series refuses at once (Rusty r12: the 2^26 cap left x up to 44739232).
+const BESSEL_SERIES_GUARD_MAX: usize = 1 << 15;
+
+/// bessel_cancel_bits(x, 3, 2), refused with MemoryAllocation past BESSEL_SERIES_GUARD_MAX.
+fn bessel_series_guard(x: &ExactNumNumber) -> Result<usize, Error> {
+    let guard = bessel_cancel_bits(x, 3, 2)?;
+    if guard > BESSEL_SERIES_GUARD_MAX {
+        return Err(Error::MemoryAllocation);
+    }
+    Ok(guard)
+}
 
 /// ceil(nu^2 / (2|x|)) rounded up, or usize::MAX when it does not fit: the Hankel growth ratio r.
 fn hankel_r_up(x: &ExactNumNumber, nu: &ExactNumNumber) -> usize {
@@ -6377,7 +6388,7 @@ fn hankel_r_up(x: &ExactNumNumber, nu: &ExactNumNumber) -> usize {
 }
 
 fn use_bessel_hankel_real(x: &ExactNumNumber, nu: &ExactNumNumber, dest_p: usize) -> bool {
-    if x.is_zero() || hankel_r_up(x, nu) > dest_p.max(1) {
+    if x.is_zero() || hankel_r_up(x, nu) > hankel_r_max(dest_p) {
         return false;
     }
     hankel_mag_ok(x, dest_p)
