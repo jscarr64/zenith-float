@@ -640,6 +640,13 @@ mod struve_h_tiny_z_contract {
         assert_eq!(bitlen_u128(u128::MAX), 128);
     }
 
+    /// log2 min_positive(p), read off the representation as struve_tiny_z does.
+    fn lmin_of(p: usize) -> Option<i128> {
+        let mp = ExactNum::min_positive_body(p);
+        let e_mp = mp.exponent()?;
+        Some(i128::from(e_mp) + i128::from(mp.ldexp_ref_body(-e_mp, 64, N).exponent()?) - 1)
+    }
+
     /// Far-underflow certificate at its boundaries, with lmin = log2 min_positive(p) = -2^62 - max(p, 64) + 1:
     /// - with x_lo = 2 (ex = 2), 3 ez <= 2 lmin - 4 holds at ez = floor((2 lmin - 4)/3) and fails one above, at p = 1,
     ///   64 and 2^24 (the old -2^63 - 4 bound, lmin taken as -2^62, accepted ez up to 42 above the p = 64 edge);
@@ -649,12 +656,8 @@ mod struve_h_tiny_z_contract {
     fn struve_h_tiny_z_far_underflow_boundaries() {
         let two_ = ExactNum::from_u8_body(2, 64);
         for p in [1usize, 64, 1 << 24] {
-            let mp = ExactNum::min_positive_body(p);
-            let e_mp = mp.exponent().unwrap();
-            let lmin = i128::from(e_mp)
-                + i128::from(mp.ldexp_ref_body(-e_mp, 64, N).exponent().unwrap())
-                - 1;
-            assert_eq!(lmin, -(1i128 << 62) - p.max(64) as i128 + 1, "p={p}");
+            let lmin = -(1i128 << 62) - p.max(64) as i128 + 1;
+            assert_eq!(lmin_of(p), Some(lmin), "p={p}");
             let ez0 = (2 * lmin - 4).div_euclid(3);
             assert!(struve_far_underflow_certain(ez0, &two_, lmin), "p={p}");
             assert!(!struve_far_underflow_certain(ez0 + 1, &two_, lmin), "p={p}");
