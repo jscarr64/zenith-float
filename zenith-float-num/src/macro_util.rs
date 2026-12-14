@@ -8,6 +8,141 @@ use crate::{
     Consts, ExactNum, Exponent, RoundingMode, Sign, EXPONENT_BIT_SIZE, INF_NEG, INF_POS,
 };
 
+/// A path leaf of `expr!` at the working precision `p` (rounded ToEven). The docs say an input is interpreted as
+/// exact, so the leaf's own exactness flags are dropped; the result is flagged inexact exactly when `p` bits cannot
+/// hold the leaf, so the error estimates see this rounding like any operation's. (Marking every leaf exact hid it:
+/// tan(x * 3) with a 321-bit x within 2^-130 of pi/2 got no extra precision.)
+pub trait ExprLeaf {
+    /// Converts `self` to `p` bits; see [`ExprLeaf`].
+    fn expr_leaf(&self, p: usize, cc: &mut Consts) -> ExactNum;
+}
+
+impl ExprLeaf for ExactNum {
+    fn expr_leaf(&self, p: usize, _cc: &mut Consts) -> ExactNum {
+        let mut leaf = self.rounded_to(p, RoundingMode::ToEven);
+        // NaN compares as None: set_inexact does nothing on NaN.
+        leaf.set_inexact(leaf.compare(self) != Some(0));
+        leaf
+    }
+}
+
+impl<T: Copy> ExprLeaf for T
+where
+    ExactNum: From<T>,
+{
+    fn expr_leaf(&self, p: usize, cc: &mut Consts) -> ExactNum {
+        ExactNum::from(*self).expr_leaf(p, cc)
+    }
+}
+
+impl ExprLeaf for str {
+    fn expr_leaf(&self, p: usize, cc: &mut Consts) -> ExactNum {
+        // A fresh parse: its inexact flag is exactly "this parse rounded".
+        ExactNum::parse_body(self, crate::Radix::Dec, p, RoundingMode::ToEven, cc)
+    }
+}
+
+/// A path leaf of `cexpr!` at the working precision `p`: each part as in [`ExprLeaf`], so each part is flagged
+/// inexact exactly when `p` bits cannot hold it (a real leaf gets an exact zero imaginary part).
+pub trait CexprLeaf {
+    /// Converts `self` to `p` bits; see [`CexprLeaf`].
+    fn cexpr_leaf(&self, p: usize, cc: &mut Consts) -> crate::ExactComplex;
+}
+
+impl CexprLeaf for crate::ExactComplex {
+    fn cexpr_leaf(&self, p: usize, cc: &mut Consts) -> crate::ExactComplex {
+        crate::ExactComplex::new(self.re().expr_leaf(p, cc), self.im().expr_leaf(p, cc))
+    }
+}
+
+impl<T: ExprLeaf + ?Sized> CexprLeaf for T {
+    fn cexpr_leaf(&self, p: usize, cc: &mut Consts) -> crate::ExactComplex {
+        crate::ExactComplex::from_real_body(self.expr_leaf(p, cc), p)
+    }
+}
+
+/// The `cexpr!` Ziv check: an evaluation whose parts carry no inexact flag (before the final rounding) is the
+/// exact value, so it is accepted at once.
+pub fn complex_is_exact(v: &crate::ExactComplex) -> bool {
+    !v.re().inexact_accumulated() && !v.im().inexact_accumulated()
+}
+
+/// The `cexpr!` Ziv check: `cur` (an inexact evaluation before its final rounding, at working width `w`) is settled
+/// when every value within `|cur - prev|` of it (`prev`: the evaluation one widening narrower) rounds to the same
+/// `p`-bit result under `rm`, with neither end of that interval exactly on a rounding boundary (a midpoint for the
+/// nearest modes, a `p`-bit value for the directed ones). The difference stands in for the error: the fixed budgets
+/// carry no conditioning. NaN parts settle only against NaN, infinite parts only against the same infinity.
+pub fn complex_settled(
+    prev: &crate::ExactComplex,
+    cur: &crate::ExactComplex,
+    p: usize,
+    w: usize,
+    rm: RoundingMode,
+) -> bool {
+    part_settled(prev.re(), cur.re(), p, w, rm) && part_settled(prev.im(), cur.im(), p, w, rm)
+}
+
+fn part_settled(prev: &ExactNum, cur: &ExactNum, p: usize, w: usize, rm: RoundingMode) -> bool {
+    if cur.is_nan() || prev.is_nan() {
+        return cur.is_nan() && prev.is_nan();
+    }
+    if cur.is_zero() && prev.is_zero() {
+        // A zero part (an exact-zero imaginary part of a real-input function, flagged inexact by its inputs) is
+        // kept as computed.
+        return true;
+    }
+    if cur.exponent().is_none() || prev.exponent().is_none() {
+        // An infinity, or one zero against a nonzero: settled only on the same infinity.
+        return cur.compare(prev) == Some(0);
+    }
+    let mut d = ExactNum::sub_ref_body(cur, prev, crate::WORD_BIT_SIZE, RoundingMode::FromZero);
+    d.set_sign(Sign::Pos);
+    let lo = ExactNum::sub_ref_body(cur, &d, w, RoundingMode::Down);
+    let hi = ExactNum::add_ref_body(cur, &d, w, RoundingMode::Up);
+    let (lo_p, hi_p) = (lo.rounded_to(p, rm), hi.rounded_to(p, rm));
+    !on_boundary(&lo, p, rm)
+        && !on_boundary(&hi, p, rm)
+        && lo_p.compare(&hi_p) == Some(0)
+        && lo_p.is_positive() == hi_p.is_positive()
+}
+
+/// True when the nonzero finite `x` is a midpoint of `p`-bit values (nearest modes) or a `p`-bit value (directed
+/// modes): the rounding of a value known only to lie near `x` is then undecided.
+fn on_boundary(x: &ExactNum, p: usize, rm: RoundingMode) -> bool {
+    if x.is_zero() || x.exponent().is_none() {
+        return false;
+    }
+    let fits = |q: usize| x.rounded_to(q, RoundingMode::ToZero).compare(x) == Some(0);
+    match rm {
+        RoundingMode::None => false,
+        RoundingMode::ToEven | RoundingMode::ToOdd => fits(p + 1) && !fits(p),
+        RoundingMode::Up | RoundingMode::Down | RoundingMode::ToZero | RoundingMode::FromZero => {
+            fits(p)
+        }
+    }
+}
+
+/// The most extra bits the `cexpr!` Ziv check adds: 64, then doubling, so at most 10 widenings. 2^15 settles tan within
+/// 2^-4300 of pi/2 at p = 4096 (2^14 does not). It is not a multiple of p: a cap of 8 p made a refusal at p = 2^17 cost
+/// 47 to 63 times one settled evaluation (measured 2026-12-14); a fixed count of widenings keeps that ratio
+/// bounded. It bounds the climb for a value that never settles (an exact result computed inexactly under a directed
+/// mode, such as `ln(exp(2))` rounded `Up`, sits on a rounding boundary at every width).
+pub const ZIV_CAP: usize = 1 << 15;
+
+/// The `cexpr!` Ziv budget after two evaluations disagree: one word, then doubling.
+///
+/// # Errors
+///
+/// [`Error::InvalidArgument`](crate::Error::InvalidArgument) once the budget would pass [`ZIV_CAP`]: the value did
+/// not settle and `cexpr!` refuses it. [`working_precision`] still refuses a width past `MAX_PRECISION` first.
+pub fn ziv_next(extra: usize) -> Result<usize, crate::Error> {
+    let next = if extra == 0 { crate::WORD_BIT_SIZE } else { extra.saturating_mul(2) };
+    if next > ZIV_CAP {
+        return Err(crate::Error::InvalidArgument);
+    }
+    Ok(next)
+}
+
 /// Computes error for ExactNum values near 1. This function is for internal use by macro `expr`.
 pub fn compute_added_err_near_one(arg: &ExactNum, emin: Exponent) -> usize {
     if arg.is_zero() {
@@ -107,11 +242,11 @@ pub fn compute_added_err(algo: ErrAlgo<'_>) -> usize {
                     } else {
                         let err = match fun {
                             TrigFun::Sin => {
-                                let pi = cc.pi(p, RoundingMode::None);
+                                let pi = cc.pi_body(p, RoundingMode::None);
                                 let mut argrem = arg.rem(&pi);
                                 argrem.set_sign(Sign::Pos);
                                 if argrem.exponent().unwrap_or(0) > 1 {
-                                    argrem = argrem.sub(&pi, p, RoundingMode::None);
+                                    argrem = argrem.sub_body(&pi, p, RoundingMode::None);
                                 }
                                 if argrem.is_zero() {
                                     if p > emin.unsigned_abs() as usize {
@@ -130,12 +265,12 @@ pub fn compute_added_err(algo: ErrAlgo<'_>) -> usize {
                                 }
                             }
                             TrigFun::Cos => {
-                                let mut pi = cc.pi(p, RoundingMode::None);
+                                let mut pi = cc.pi_body(p, RoundingMode::None);
                                 let mut argrem = arg.rem(&pi);
                                 if argrem.exponent().unwrap_or(0) == 1 {
                                     argrem.set_sign(Sign::Pos);
                                     pi.set_exponent(1);
-                                    argrem = argrem.sub(&pi, p, RoundingMode::None);
+                                    argrem = argrem.sub_body(&pi, p, RoundingMode::None);
                                     if argrem.is_zero() {
                                         if p > emin.unsigned_abs() as usize {
                                             0
@@ -156,12 +291,12 @@ pub fn compute_added_err(algo: ErrAlgo<'_>) -> usize {
                                 }
                             }
                             TrigFun::Tan => {
-                                let mut pi = cc.pi(p, RoundingMode::None);
+                                let mut pi = cc.pi_body(p, RoundingMode::None);
                                 pi.set_exponent(1);
                                 let mut argrem = arg.rem(&pi);
                                 argrem.set_sign(Sign::Pos);
                                 if argrem.exponent().unwrap_or(0) > 0 {
-                                    argrem = argrem.sub(&pi, p, RoundingMode::None);
+                                    argrem = argrem.sub_body(&pi, p, RoundingMode::None);
                                 }
                                 if argrem.is_zero() {
                                     if p > emin.unsigned_abs() as usize {
@@ -225,6 +360,29 @@ pub fn compute_added_err(algo: ErrAlgo<'_>) -> usize {
     }
 }
 
+/// The working precision of `expr!` / `cexpr!`: the context precision `p` plus one word of guard bits plus the
+/// summed error budget `errs` of the expression's leaves.
+///
+/// `p` is the caller's precision: outside `MIN_PRECISION..=MAX_PRECISION` it is `InvalidArgument`. The expansion
+/// runs in the caller's crate and calls the public operations at this width, which accept at most `MAX_PRECISION`;
+/// a narrower width than the budget asks for would break correct rounding, so a width above `MAX_PRECISION` (or a
+/// sum that overflows) is [`Error::PrecisionRetryExhausted`] and nothing is computed. The effective limit of the
+/// macros is therefore `p <= MAX_PRECISION - WORD_BIT_SIZE - budget`; `p = MAX_PRECISION` itself is
+/// `PrecisionRetryExhausted`.
+///
+/// # Errors
+///
+/// `InvalidArgument` or `PrecisionRetryExhausted` as above.
+pub fn working_precision(p: usize, errs: &[usize]) -> Result<usize, crate::Error> {
+    if !crate::defs::precision_in_range(p) {
+        return Err(crate::Error::InvalidArgument);
+    }
+    p.checked_add(crate::WORD_BIT_SIZE)
+        .and_then(|w| errs.iter().try_fold(w, |acc, e| acc.checked_add(*e)))
+        .filter(|w| *w <= crate::defs::MAX_PRECISION)
+        .ok_or(crate::Error::PrecisionRetryExhausted)
+}
+
 /// Checks if the number's exponent is in the given exponent range.
 /// Returns Inf if the exponent of `n` is larger than `emax`.
 /// The sign of the infinity is determined by the sign of `n`.
@@ -240,7 +398,7 @@ pub fn check_exponent_range(n: ExactNum, emin: Exponent, emax: Exponent) -> Exac
                 INF_NEG
             }
         } else if e < emin {
-            ExactNum::new(n.mantissa_max_bit_len().unwrap_or(DEFAULT_P))
+            ExactNum::new_body(n.mantissa_max_bit_len().unwrap_or(DEFAULT_P))
         } else {
             n
         }
@@ -893,5 +1051,50 @@ mod tests {
             "imaginary part should report cancellation"
         );
         Ok(())
+    }
+
+    #[test]
+    fn working_precision_checks_the_caller_precision_and_the_width_public_ops_accept() {
+        use super::working_precision;
+        use crate::defs::MAX_PRECISION;
+        use crate::Error;
+        assert_eq!(working_precision(0, &[]), Err(Error::InvalidArgument));
+        assert_eq!(
+            working_precision(MAX_PRECISION + 1, &[]),
+            Err(Error::InvalidArgument)
+        );
+        assert_eq!(
+            working_precision(usize::MAX, &[]),
+            Err(Error::InvalidArgument)
+        );
+        assert_eq!(working_precision(1, &[]), Ok(1 + WORD_BIT_SIZE));
+        assert_eq!(working_precision(1, &[3, 4]), Ok(1 + WORD_BIT_SIZE + 7));
+        // The highest p that fits, exactly at MAX_PRECISION, and one above it.
+        let top = MAX_PRECISION - WORD_BIT_SIZE - 7;
+        assert_eq!(working_precision(top, &[3, 4]), Ok(MAX_PRECISION));
+        assert_eq!(
+            working_precision(top + 1, &[3, 4]),
+            Err(Error::PrecisionRetryExhausted)
+        );
+        assert_eq!(
+            working_precision(MAX_PRECISION - WORD_BIT_SIZE, &[]),
+            Ok(MAX_PRECISION)
+        );
+        assert_eq!(
+            working_precision(MAX_PRECISION - WORD_BIT_SIZE + 1, &[]),
+            Err(Error::PrecisionRetryExhausted)
+        );
+        assert_eq!(
+            working_precision(MAX_PRECISION, &[]),
+            Err(Error::PrecisionRetryExhausted)
+        );
+        assert_eq!(
+            working_precision(1, &[usize::MAX]),
+            Err(Error::PrecisionRetryExhausted)
+        );
+        assert_eq!(
+            working_precision(1, &[usize::MAX, 1]),
+            Err(Error::PrecisionRetryExhausted)
+        );
     }
 }

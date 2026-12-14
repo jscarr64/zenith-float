@@ -17,7 +17,7 @@ pub(super) fn to_exact(bits: u64, f: Format, p: usize) -> ExactNum {
             }
         }
         Class::Zero => {
-            let z = ExactNum::from_u8(0, p);
+            let z = ExactNum::from_u8_body(0, p);
             if u.sign {
                 z.neg()
             } else {
@@ -25,9 +25,9 @@ pub(super) fn to_exact(bits: u64, f: Format, p: usize) -> ExactNum {
             }
         }
         Class::Norm | Class::Sub => {
-            let mut x = ExactNum::from_u64(u.sig, p);
+            let mut x = ExactNum::from_u64_body(u.sig, p);
             let sh = u.exp - f.bias - f.frac as i32;
-            x = x.ldexp(Exponent::from(sh), p, RoundingMode::None);
+            x = x.ldexp_body(Exponent::from(sh), p, RoundingMode::None);
             if u.sign {
                 x.neg()
             } else {

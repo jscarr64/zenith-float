@@ -131,8 +131,8 @@ fn limits_are_62_bit_and_match_mpfr() {
     assert_eq!(EXPONENT_MAX as i128, (1i128 << 62) - 1);
     assert_eq!(EXPONENT_MIN as i128, -((1i128 << 62) - 1));
     assert_eq!(size_of::<Exponent>(), 8);
-    // The fixed 2^60 - 1, no usize-width cap (order 3, 2026-11-10).
-    assert_eq!(MAX_PRECISION, (1usize << 60) - 1);
+    // The fixed ceiling 2^24, no usize-width cap (Jeff's ruling 2026-12-07).
+    assert_eq!(MAX_PRECISION, 1usize << 24);
     unsafe {
         assert_eq!(mpfr::get_emax_max() as i128, EXPONENT_MAX as i128);
         assert_eq!(mpfr::get_emin_min() as i128, EXPONENT_MIN as i128);

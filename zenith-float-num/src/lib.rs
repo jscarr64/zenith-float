@@ -87,6 +87,8 @@ mod for_3rd;
 
 #[doc(hidden)]
 pub mod macro_util;
+#[doc(hidden)]
+pub mod working_width;
 
 pub use crate::accuracy::accuracy_of;
 pub use crate::accuracy::Accuracy;

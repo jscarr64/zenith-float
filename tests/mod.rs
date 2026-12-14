@@ -58,7 +58,7 @@ fn tiny_part(x: &ExactNum, p: usize) -> bool {
 
 #[test]
 fn cexpr_i_squared() -> Result<(), Box<dyn std::error::Error>> {
-    let mut ctx = Context::new(256, RoundingMode::ToEven, Consts::new()?, -10000, 10000);
+    let mut ctx = Context::new(256, RoundingMode::ToEven, Consts::new()?, -10000, 10000)?;
     let z = cexpr!(I * I, &mut ctx);
     assert_eq!(z.re().compare(&ExactNum::from_i8(-1, 256)), Some(0));
     assert!(z.im().is_zero());
@@ -75,7 +75,7 @@ fn macro_run_cexpr_tests() -> Result<(), Box<dyn std::error::Error>> {
     let p = 320;
     let rm = RoundingMode::None;
     let mut cc = Consts::new()?;
-    let mut ctx = Context::new(p, rm, Consts::new()?, -1000000, 1000000);
+    let mut ctx = Context::new(p, rm, Consts::new()?, -1000000, 1000000)?;
 
     let x = ExactComplex::from_real(ExactNum::from(2), p);
     let y = ExactComplex::from_real(ExactNum::from(5), p);
@@ -354,7 +354,7 @@ fn macro_run_cexpr_tests() -> Result<(), Box<dyn std::error::Error>> {
         &two.exp2(p, rm, &mut cc),
     );
 
-    let mut tight = Context::new(p, RoundingMode::ToEven, Consts::new()?, -10, 10);
+    let mut tight = Context::new(p, RoundingMode::ToEven, Consts::new()?, -10, 10)?;
     let huge = cexpr!(exp(40), &mut tight);
     assert!(huge.re().is_inf() || huge.im().is_inf() || huge.is_nan() || huge.re().is_zero());
     Ok(())
@@ -365,7 +365,7 @@ fn cexpr_cancellation_matches_high_prec() -> Result<(), Box<dyn std::error::Erro
     let p = 192;
     let rm = RoundingMode::ToEven;
     let mut cc = Consts::new()?;
-    let mut ctx = Context::new(p, rm, Consts::new()?, EXPONENT_MIN, EXPONENT_MAX);
+    let mut ctx = Context::new(p, rm, Consts::new()?, EXPONENT_MIN, EXPONENT_MAX)?;
 
     let x = ExactNum::parse(
         "0.00000000000000000000000000000000000001",
@@ -424,7 +424,7 @@ fn macro_run_basic_tests() -> Result<(), Box<dyn std::error::Error>> {
     let rm = RoundingMode::None;
     let mut cc = Consts::new()?;
 
-    let mut ctx = Context::new(p, rm, Consts::new()?, -1000000, 1000000);
+    let mut ctx = Context::new(p, rm, Consts::new()?, -1000000, 1000000)?;
 
     let x = ExactNum::from(2);
     let y = ExactNum::from(5); // Change 4.56 to 5
@@ -658,7 +658,7 @@ fn macro_run_err_test() -> Result<(), Box<dyn std::error::Error>> {
 
     // Extra-precision cases below produce exponents far outside ±10k; Inf would
     // mask the compensation the test is actually checking.
-    let mut ctx = Context::new(p, rm, Consts::new()?, EXPONENT_MIN, EXPONENT_MAX);
+    let mut ctx = Context::new(p, rm, Consts::new()?, EXPONENT_MIN, EXPONENT_MAX)?;
 
     let two = ExactNum::from(2);
     let ten = ExactNum::from(10);
@@ -1101,7 +1101,7 @@ fn macro_run_misc_test() -> Result<(), Box<dyn std::error::Error>> {
     let pi1 = cc.pi(p, RoundingMode::None);
     let mut pi2 = cc.pi(p, RoundingMode::None);
     pi2.set_exponent(1);
-    let mut ctx = Context::new(p, rm, cc, -1000, 1000);
+    let mut ctx = Context::new(p, rm, cc, -1000, 1000)?;
     let one = ExactNum::from_u32(1, p);
 
     // literals: float
@@ -1255,7 +1255,7 @@ fn macro_run_misc_test() -> Result<(), Box<dyn std::error::Error>> {
 fn expr_erf_plus_erfc_is_one_at_256() -> Result<(), Box<dyn std::error::Error>> {
     let p = 256;
     let rm = RoundingMode::ToEven;
-    let mut ctx = Context::new(p, rm, Consts::new()?, -100000, 100000);
+    let mut ctx = Context::new(p, rm, Consts::new()?, -100000, 100000)?;
     let one = ExactNum::from_u8(1, p);
     let x = ExactNum::from_u8(1, p);
     let res: ExactNum = expr!(erf(x) + erfc(x), &mut ctx);
@@ -1268,7 +1268,7 @@ fn expr_erf_plus_erfc_is_one_at_256() -> Result<(), Box<dyn std::error::Error>> 
 fn expr_bessel_j0_y0_sq_working_prec() -> Result<(), Box<dyn std::error::Error>> {
     let p = 256;
     let rm = RoundingMode::ToEven;
-    let mut ctx = Context::new(p, rm, Consts::new()?, -100000, 100000);
+    let mut ctx = Context::new(p, rm, Consts::new()?, -100000, 100000)?;
     let mut cc = Consts::new()?;
     let x = ExactNum::from_u8(1, p);
     let nu0 = ExactNum::from_u8(0, p);
@@ -1294,7 +1294,7 @@ fn expr_bessel_j0_y0_sq_working_prec() -> Result<(), Box<dyn std::error::Error>>
 fn cexpr_erf_uses_p_wrk() -> Result<(), Box<dyn std::error::Error>> {
     let p = 256;
     let rm = RoundingMode::ToEven;
-    let mut ctx = Context::new(p, rm, Consts::new()?, -100000, 100000);
+    let mut ctx = Context::new(p, rm, Consts::new()?, -100000, 100000)?;
     let mut cc = Consts::new()?;
     let z = ExactComplex::new(ExactNum::from_u8(1, p), ExactNum::from_u8(1, p));
     let got = cexpr!(erf(z), &mut ctx);
@@ -1306,3 +1306,6 @@ fn cexpr_erf_uses_p_wrk() -> Result<(), Box<dyn std::error::Error>> {
     assert!(got.im().err().is_none());
     Ok(())
 }
+
+#[path = "ceiling/macros.rs"]
+mod ceiling_macros;

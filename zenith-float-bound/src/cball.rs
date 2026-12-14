@@ -4,6 +4,7 @@
 //! `acb_inv` radius bounds they use, so they carry their own `Mag` radius arithmetic (Jeff ruling 2026-11-17).
 //! Ownership is O9 (16.CB.0): an op takes `self` and borrows its second operand.
 
+use zenith_float_num::working_width::WorkingWidth;
 use zenith_float_num::{Error, ExactNum, RoundingMode, EXPONENT_MAX, EXPONENT_MIN};
 
 use std::ops::Neg;
@@ -767,7 +768,7 @@ fn scaled(b: &Ball, k: i64) -> BoundResult<Ball> {
         return ball_again(b);
     }
     let wp = b.mid().precision().unwrap_or(1).max(b.prec());
-    ball_again(b)?.mul_2exp(k.checked_neg().unwrap_or(i64::MAX), wp)
+    ball_again(b)?.mul_2exp_w(k.checked_neg().unwrap_or(i64::MAX), wp)
 }
 
 /// `2^-k · b` at `prec` (`Ball::mul_2exp`: exact in range, overflow all reals, underflow the bottom ε).
@@ -788,7 +789,7 @@ fn acb_inv_scaled(c: &Ball, d: &Ball, prec: Precision) -> BoundResult<Parts> {
     let (a, b) = (c.mid(), d.mid());
     let (aa, bb) = (a.mul_full_prec(a), b.mul_full_prec(b));
     let lost = aa.inexact() || bb.inexact();
-    let raw = aa.add(&bb, hprec, RoundingMode::Down);
+    let raw = aa.add_w(&bb, hprec, RoundingMode::Down);
     let inexact = lost || raw.inexact();
     let Some(a2b2) = classify("cball_div", raw)? else {
         return all();

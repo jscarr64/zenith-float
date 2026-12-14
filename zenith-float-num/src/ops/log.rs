@@ -1347,7 +1347,7 @@ mod cost_overflow_tests {
             1625,
             2_643_876,
             1usize << 28,
-            crate::defs::MAX_PRECISION,
+            crate::defs::MAX_INTERNAL_WORKING_WIDTH,
         ];
         for p in ps {
             let per = ln_per(p);
@@ -1385,9 +1385,9 @@ mod cost_overflow_tests {
                 "p={p}"
             );
         }
-        // MAX_PRECISION: the `p`-bit mantissas cannot be allocated, so construction is refused
+        // MAX_INTERNAL_WORKING_WIDTH: the `p`-bit mantissas cannot be allocated, so construction is refused
         // with `MemoryAllocation` before an iter cost exists.
-        let p = crate::defs::MAX_PRECISION;
+        let p = crate::defs::MAX_INTERNAL_WORKING_WIDTH;
         assert!(matches!(
             super::AtanhPolycoeffGen::new(p),
             Err(crate::defs::Error::MemoryAllocation)

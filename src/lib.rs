@@ -71,7 +71,7 @@
 //! // and exponent range from -100000 to 100000.
 //! let mut ctx = Context::new(1024, RoundingMode::ToEven,
 //!     Consts::new().expect("Constants cache initialized"),
-//!     -100000, 100000);
+//!     -100000, 100000).expect("precision in range");
 //!
 //! // Compute pi: pi = 6*arctan(1/sqrt(3))
 //! let pi = expr!(6 * atan(1 / sqrt(3)), &mut ctx);
@@ -266,6 +266,15 @@ compile_error!("zenith-float requires a 64-bit target (target_pointer_width = 64
 ///
 /// Per-operation rounding is documented in `doc/EXPR.md`.
 ///
+/// ## Precision limit
+///
+/// A `Context` holds a precision in `MIN_PRECISION..=MAX_PRECISION` (`Context::new` refuses any other); with a tuple
+/// context, a precision outside that range gives `NaN(InvalidArgument)`. The macros work at the context precision
+/// plus one word of guard bits plus the expression's error budget, and that working width must itself be at most
+/// `MAX_PRECISION`, so `expr!` and `cexpr!` refuse a context precision above `MAX_PRECISION - 64 - budget` with
+/// `NaN(PrecisionRetryExhausted)` and compute nothing. In particular `expr!` refuses `p = MAX_PRECISION`, while the
+/// plain number operations (`ExactNum::add`, `ExactNum::log`, ...) compute at `p = MAX_PRECISION`.
+///
 /// A tuple `(usize, RoundingMode, &mut Consts)`, or `(usize, RoundingMode, &mut Consts, Exponent, Exponent)` can be used as a temporary context (see examples below).
 ///
 /// Any input argument in the expression is interpreted as exact
@@ -287,7 +296,7 @@ compile_error!("zenith-float requires a 64-bit target (target_pointer_width = 64
 /// let emax = 10000;
 ///
 /// // Create a context.
-/// let mut ctx = Context::new(p, rm, cc, emin, emax);
+/// let mut ctx = Context::new(p, rm, cc, emin, emax).expect("precision in range");
 ///
 /// let x = 1;
 /// let y = 4;
@@ -318,6 +327,15 @@ compile_error!("zenith-float requires a 64-bit target (target_pointer_width = 64
 /// ## Complex expressions
 ///
 /// [`cexpr`] is the same working-precision loop as [`expr`], for [`ExactComplex`].
+/// Its per-function budgets are fixed, so it adds a Ziv check: an evaluation that is not exact is accepted only
+/// when every value within its distance from the previous evaluation (one widening narrower; the extra width starts
+/// at 64 bits and doubles) rounds to the same result in both parts, with neither end of that interval exactly on a
+/// rounding boundary; an exact evaluation is accepted at once. When the extra width would pass 2^15 bits
+/// (`macro_util::ZIV_CAP`, at most 10 widenings), `cexpr!` refuses with `NaN(InvalidArgument)`; when the next
+/// width would pass `MAX_PRECISION`, it refuses with `NaN(PrecisionRetryExhausted)`, so an inexact result needs
+/// `p + 64 + budget + 64 <= MAX_PRECISION`. A result that is exactly on a rounding boundary but computed inexactly
+/// (`ln(exp(2))` rounded `Up`) is refused. With [`RoundingMode::None`] (no rounding) there is no result to
+/// settle and the check is skipped.
 /// Cancellation is measured on both the real and imaginary parts.
 /// The imaginary unit in the expression is `I` (so `i` remains a variable name).
 /// Leaves include roots, logs/exps, elementary and inverse functions, `hypot`/`fma`,

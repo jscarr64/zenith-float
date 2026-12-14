@@ -764,13 +764,10 @@ fn traverse_path(expr: &ExprPath) -> Result<TokenStream, Error> {
         }))
     } else {
         quote!({
-            let mut arg = zenith_float::ExactComplex::from_ext(
-                (#expr).clone(),
-                p_wrk,
-                zenith_float::RoundingMode::ToEven,
-                cc,
-            );
-            arg.set_inexact(false);
+            let mut arg = {
+                use zenith_float::macro_util::CexprLeaf as _;
+                (#expr).cexpr_leaf(p_wrk, cc)
+            };
             arg = zenith_float::macro_util::check_complex_exponent_range(arg, emin, emax);
             arg
         })
@@ -830,6 +827,9 @@ pub fn cexpr(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
         Err(ts) => return ts.into(),
     };
     let expr = traverse_expr(&expr, &mut err, &mut cc).unwrap_or_else(|e| e.to_compile_error());
+    // The last budget slot is the Ziv check's: 0 until two evaluations disagree (see the loop below).
+    let ziv_id = err.len();
+    err.push(0);
     let err_sz = err.len();
     quote!({
         use zenith_float::FromExt;
@@ -842,12 +842,38 @@ pub fn cexpr(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
         let emax = ctx.emax();
         let cc = ctx.consts();
 
-        let mut p_rnd = p + zenith_float::WORD_BIT_SIZE;
         let mut errs: [usize; #err_sz] = [#(#err, )*];
+        let mut prev: Option<zenith_float::ExactComplex> = None;
 
         loop {
-            let p_wrk = p_rnd.saturating_add(errs.iter().sum());
-            let mut ret: zenith_float::ExactComplex = #expr;
+            let p_wrk = match zenith_float::macro_util::working_precision(p, &errs) {
+                Ok(w) => w,
+                Err(err) => break zenith_float::ExactComplex::new(
+                    zenith_float::ExactNum::nan(Some(err)),
+                    zenith_float::ExactNum::nan(Some(err)),
+                ),
+            };
+            let raw: zenith_float::ExactComplex = #expr;
+            // Ziv check: the fixed budgets carry no conditioning, so an inexact evaluation is accepted only when it is
+            // settled against the previous one (narrower by one widening): see macro_util::complex_settled.
+            // RoundingMode::None skips rounding, so there is no p-bit result to settle: the first evaluation stands.
+            if rm != zenith_float::RoundingMode::None
+                && !zenith_float::macro_util::complex_is_exact(&raw)
+                && !prev
+                    .as_ref()
+                    .is_some_and(|q| zenith_float::macro_util::complex_settled(q, &raw, p, p_wrk, rm))
+            {
+                errs[#ziv_id] = match zenith_float::macro_util::ziv_next(errs[#ziv_id]) {
+                    Ok(next) => next,
+                    Err(err) => break zenith_float::ExactComplex::new(
+                        zenith_float::ExactNum::nan(Some(err)),
+                        zenith_float::ExactNum::nan(Some(err)),
+                    ),
+                };
+                prev = Some(raw);
+                continue;
+            }
+            let mut ret = raw;
             if let Err(err) = ret.set_precision(p, rm) {
                 ret = zenith_float::ExactComplex::new(
                     zenith_float::ExactNum::nan(Some(err)),

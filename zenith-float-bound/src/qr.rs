@@ -59,7 +59,7 @@ fn at<'a>(
 }
 
 fn exact(v: i64, prec: Precision) -> BoundResult<Ball> {
-    Ball::exact(ExactNum::from(v), prec)
+    Ball::exact_w(ExactNum::from(v), prec)
 }
 
 fn size(op: &'static str, a: usize, b: usize) -> BoundResult<usize> {
@@ -115,7 +115,7 @@ fn factor(op: &'static str, a: &[Ball], m: usize, p: usize, w: Precision) -> Bou
         if !excludes_zero(&sigma2) {
             return Err(resource(op, "undecided_rank"));
         }
-        let sigma = sigma2.sqrt(w, &DomainPolicy::Strict)?;
+        let sigma = sigma2.sqrt_w(w, &DomainPolicy::Strict)?;
         if !excludes_zero(&sigma) {
             return Err(resource(op, "undecided_rank"));
         }
@@ -136,7 +136,7 @@ fn factor(op: &'static str, a: &[Ball], m: usize, p: usize, w: Precision) -> Bou
                 .map(|i| at(op, level, i, j, cols))
                 .collect::<BoundResult<Vec<&Ball>>>()?;
             let tau = dot_pairs(op, v.iter().zip(col.iter()).map(|(a, c)| (*a, *c)), rows, w)?;
-            f.push(tau.mul_2exp(1, w)?.div(&vtv, w)?);
+            f.push(tau.mul_2exp_w(1, w)?.div_w(&vtv, w)?);
         }
         // Row k of R: σ on the diagonal (−s·σ after the sign fix), then a_kj − f_j·v_1, negated when s = +1.
         let mut row = reserve::<Ball>(op, cols)?;
@@ -238,7 +238,7 @@ fn accumulate_q(
                 .map(|i| at(op, &y, i, c, p))
                 .collect::<BoundResult<Vec<&Ball>>>()?;
             let tau = dot_pairs(op, v.iter().zip(col.iter()).map(|(a, c)| (*a, *c)), rows, w)?;
-            f.push(tau.mul_2exp(1, w)?.div(&h.vtv, w)?);
+            f.push(tau.mul_2exp_w(1, w)?.div_w(&h.vtv, w)?);
         }
         let mut upd = reserve::<Ball>(op, size(op, rows, p)?)?;
         for (i, vi) in (k..m).zip(v.iter()) {
