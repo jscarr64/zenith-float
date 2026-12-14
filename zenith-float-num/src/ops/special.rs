@@ -2818,6 +2818,7 @@ impl ExactNumNumber {
         let mut zk = Self::from_word(1, p)?;
         let mut sum = Self::from_word(0, p)?;
         // Cap or divergence without meeting the bound: never use the partial sum.
+        let mut h = Self::from_word(0, p)?;
         let mut m: usize = 1;
         loop {
             fact = fact.mul(
@@ -2829,7 +2830,7 @@ impl ExactNumNumber {
                 RoundingMode::None,
             )?;
             zk = zk.mul(&z, p, RoundingMode::None)?;
-            let h = harmonic_u(m, p)?;
+            h = harmonic_next(&h, m, p)?;
             let mut term = h.div(
                 &fact.mul(&fact, p, RoundingMode::None)?,
                 p,
@@ -2868,9 +2869,9 @@ impl ExactNumNumber {
         let mut zk = Self::from_word(1, p)?;
         let mut sum = Self::from_word(0, p)?;
         // Cap or divergence without meeting the bound: never use the partial sum.
+        let mut hk = Self::from_word(0, p)?;
         let mut k: usize = 0;
         loop {
-            let hk = harmonic_u(k, p)?;
             let hkp1 = hk.add(
                 &Self::from_word((k + 1) as Word, p)?.reciprocal(p, RoundingMode::None)?,
                 p,
@@ -2910,6 +2911,7 @@ impl ExactNumNumber {
                 RoundingMode::None,
             )?;
             zk = zk.mul(&z, p, RoundingMode::None)?;
+            hk = harmonic_next(&hk, kp, p)?;
             k = kp;
         }
         let a = two_pi.mul(
@@ -7006,17 +7008,14 @@ fn as_i32_exact(x: &ExactNumNumber, p: usize) -> Result<Option<i32>, Error> {
     Ok(Some(if x.is_negative() { -n } else { n }))
 }
 
-fn harmonic_u(n: usize, p: usize) -> Result<ExactNumNumber, Error> {
-    let mut h = ExactNumNumber::from_word(0, p)?;
-    for k in 1..=n {
-        let t = ExactNumNumber::from_word(1, p)?.div(
-            &ExactNumNumber::from_word(k as Word, p)?,
-            p,
-            RoundingMode::None,
-        )?;
-        h = h.add(&t, p, RoundingMode::None)?;
-    }
-    Ok(h)
+/// \(H_k = H_{k-1} + 1/k\): one step of the running harmonic sum, rounded like a fresh left-to-right sum.
+fn harmonic_next(h: &ExactNumNumber, k: usize, p: usize) -> Result<ExactNumNumber, Error> {
+    let t = ExactNumNumber::from_word(1, p)?.div(
+        &ExactNumNumber::from_word(k as Word, p)?,
+        p,
+        RoundingMode::None,
+    )?;
+    h.add(&t, p, RoundingMode::None)
 }
 
 fn half_integer_n(nu: &ExactNumNumber, p: usize) -> Result<Option<u32>, Error> {
