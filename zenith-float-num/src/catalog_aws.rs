@@ -1794,6 +1794,10 @@ fn maclaurin_s(
 ) -> Option<((ExactNum, ExactNum), i64)> {
     let halfz = ExactNum::div_ref_body(z, &two(wp), wp, N);
     let z2 = halfz.sqr_body(wp, N);
+    // (z/2)^2 underflowed to zero: the term-ratio bounds never shrink, so the sum cannot be certified.
+    if z2.is_zero() {
+        return None;
+    }
     let half_nu = ExactNum::div_ref_body(nu, &two(wp), wp, N);
     let mut s1 = ExactNum::new_body(wp);
     let mut s2 = ExactNum::new_body(wp);
@@ -3608,7 +3612,9 @@ fn weber_tiny_int(
     }
     let even = !is_odd_int(nu, 64);
     let mut wp = p.saturating_add(64).max(128);
-    for _ in 0..6 {
+    // Double up to the Ziv retry cap: a near-tie c z needs about as many bits as the distance to the
+    // rounding boundary (z_tie: about 4500), past the old six passes (wp 4096).
+    while !crate::common::util::prec_retry_exhausted(wp, p) {
         let pi = cc.pi_body(wp, N);
         let den = if even {
             nu.sqr_body(wp, N).sub_body(&one(wp), wp, N)

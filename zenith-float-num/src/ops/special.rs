@@ -2256,7 +2256,12 @@ impl ExactNumNumber {
         } else if let Some(v) = bessel_ji_scaled(self, nu, p, rm, cc, false)? {
             Ok(v)
         } else if use_bessel_hankel_real(self, nu, p) {
-            self.bessel_jy_hankel(nu, p, rm, cc, true)
+            // The Hankel amplitude series stops at its smallest term (about e^{-2|x|}); near the switch that is
+            // short of the Ziv width and it refuses with PrecisionRetryExhausted. The series converges: use it.
+            match self.bessel_jy_hankel(nu, p, rm, cc, true) {
+                Err(Error::PrecisionRetryExhausted) => self.bessel_series(nu, p, rm, cc, true),
+                r => r,
+            }
         } else {
             self.bessel_series(nu, p, rm, cc, true)
         }
@@ -2282,14 +2287,22 @@ impl ExactNumNumber {
             return Ok(v);
         }
         if use_bessel_hankel_real(self, nu, p) {
-            return self.bessel_jy_hankel(nu, p, rm, cc, false);
+            // Near the switch the Hankel amplitude series (smallest term about e^{-2|x|}) can be short of the
+            // Ziv width and refuses with PrecisionRetryExhausted; fall through to the convergent series then.
+            match self.bessel_jy_hankel(nu, p, rm, cc, false) {
+                Err(Error::PrecisionRetryExhausted) => {}
+                r => return r,
+            }
         }
         // Integer |ν| can fail hankel_order_ok (|ν|² ≥ 2|x|) while |x| is still
         // in the Hankel range for Y_0 and Y_1. Form those by Hankel and recur
         // up (Y is dominant in ν, and ν < |x| in the cases this reaches).
         if hankel_mag_ok(self, p) {
             if let Some(n) = as_i32_exact(nu, p)? {
-                return self.bessel_y_int_via_hankel01(n, p, rm, cc);
+                match self.bessel_y_int_via_hankel01(n, p, rm, cc) {
+                    Err(Error::PrecisionRetryExhausted) => {}
+                    r => return r,
+                }
             }
         }
         let mut p_inc = WORD_BIT_SIZE;
