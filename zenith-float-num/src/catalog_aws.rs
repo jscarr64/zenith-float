@@ -3662,13 +3662,17 @@ fn weber_tiny_int(
     None
 }
 
-/// Anger and Weber functions at tiny |z| (exponent at most -2^40) with a non-integer order of modest size
-/// (|nu| < 2^20): the value is the z = 0 value, E_nu(0) = 2 sin^2(pi nu/2)/(pi nu) or J_nu(0) = sin(pi nu)/(pi nu)
-/// (11.10.10-11, term k = 0 of S1), plus the S2 term k = 0, (z/2)/(Gamma(3/2 + nu/2) Gamma(3/2 - nu/2)) times
-/// -cos(pi nu/2) or sin(pi nu/2). The rest of both sums carries (z/2)^2 and stays under one minpos. Both orders
-/// of nu near the poles of those Gammas are odd integers, which this path never sees. The bound: d/da of
-/// 2 sin^2(a/2)/a and of sin(a)/a stay under 2 in size, so the rounding of a = pi nu adds at most
-/// 2^(exp(a) + 2 - wp); the evaluation adds 2^(exp(v0) + 8 - wp). Accept when value -/+ slack round alike.
+/// Anger and Weber functions at tiny |z| (exponent at most -2^40) with a non-integer order of any size: the value
+/// is the z = 0 value, E_nu(0) = 2 sin^2(pi nu/2)/(pi nu) or J_nu(0) = sin(pi nu)/(pi nu) (11.10.10-11, term k = 0
+/// of S1), plus the S2 term k = 0, (z/2)/(Gamma(3/2 + nu/2) Gamma(3/2 - nu/2)) times -cos(pi nu/2) or
+/// sin(pi nu/2). That Gamma product is (1/2 + nu/2)(1/2 - nu/2) pi / cos(pi nu/2) (5.5.3), formed without any
+/// Gamma, so a large nu cannot overflow it; it vanishes only at the odd integers nu = -/+1, which this path never
+/// sees. The rest of both sums carries a further (z/2)^2. It is not always under one minpos (z near 2^-(2^40) is
+/// far above it); the slack term 4|lin| covers it unless nu has more than 2^39 significant bits, and one minpos
+/// more is kept. The bound: d/da of 2 sin^2(a/2)/a and of sin(a)/a stay under 2 in size for every a, so the
+/// rounding of a = pi nu adds at most 2^(exp(a) + 2 - wp) whatever nu; the evaluation adds
+/// 2^(exp(v0) + 8 - wp).
+/// Accept when value -/+ slack round alike.
 fn anger_weber_tiny_nonint(
     weber: bool,
     z: &ExactNum,
@@ -3677,7 +3681,7 @@ fn anger_weber_tiny_nonint(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Option<ExactNum> {
-    if nu.is_int() || !nu.exponent().is_some_and(|e| e <= 20) || z.exponent()? > -(1i64 << 40) {
+    if nu.is_int() || z.exponent()? > -(1i64 << 40) {
         return None;
     }
     let mut wp = p.saturating_add(64).max(128);
@@ -3694,11 +3698,14 @@ fn anger_weber_tiny_nonint(
             a.sin_body(wp, N, cc).div_body(&a, wp, N)
         };
         let h = ExactNum::div_ref_body(nu, &two(wp), wp, N);
-        let three_half = ExactNum::from_u8_body(3, wp).div_body(&two(wp), wp, N);
-        let g1 = gamma_or_pole(&ExactNum::add_ref_body(&three_half, &h, wp, N), wp, cc)?;
-        let g2 = gamma_or_pole(&ExactNum::sub_ref_body(&three_half, &h, wp, N), wp, cc)?;
+        let q = ExactNum::add_ref_body(&half(wp), &h, wp, N).mul_body(
+            &ExactNum::sub_ref_body(&half(wp), &h, wp, N),
+            wp,
+            N,
+        );
         let halfz = ExactNum::div_ref_body(z, &two(wp), wp, N);
-        let s20 = halfz.div_body(&g1.mul_body(&g2, wp, N), wp, N);
+        let s20 =
+            ExactNum::mul_ref_body(&halfz, &c_half, wp, N).div_body(&pi.mul_body(&q, wp, N), wp, N);
         let lin = if weber {
             ExactNum::mul_ref_body(&c_half, &s20, wp, N).neg()
         } else {
