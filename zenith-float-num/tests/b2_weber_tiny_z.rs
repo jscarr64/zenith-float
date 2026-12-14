@@ -1,5 +1,5 @@
 //! weber_e at tiny z and integer nu (0, 1, 2, 3, 4, 6, -2, -3), with z = min_positive(64) = 2^(-2^62-63),
-//! 3 min_positive and 2^(-2^41), in ToEven, Up and Down. Each call must finish within 20 s. Before the fix,
+//! 3 min_positive and 2^(-2^41), plus the gate edges (z = 1/8 and 2^(-2^40-1), n = 2^32 and 2^32 + 2), in ToEven, Up and Down. Each call must finish within 20 s. Before the fix,
 //! weber_e(min_positive, n) ran past 20 s in the 11.10 Maclaurin Ziv loop. Expected values: the 11.10 S1/S2
 //! series at 700 bits in mpmath 1.3.0 (cross-checked against webere at z = 2^-40), rounded to 64 bits or, below
 //! 2^-2^62, to the multiples of min_positive(64) (ww/weber-int-gold.py).
@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 use zenith_float_num::{Consts, ExactNum, RoundingMode as R};
 
-static ROWS: [(&str, i64, R, bool, u128, i64); 72] = [
+static ROWS: [(&str, i64, R, bool, u128, i64); 90] = [
     ("minpos", 0, R::ToEven, true, 1u128, -4611686018427387967),
     ("minpos", 0, R::Up, true, 0u128, -4611686018427387967),
     ("minpos", 0, R::Down, true, 1u128, -4611686018427387967),
@@ -228,6 +228,101 @@ static ROWS: [(&str, i64, R, bool, u128, i64); 72] = [
     ),
     ("3minpos", -3, R::Up, true, 15658082684170673207u128, -66),
     ("3minpos", -3, R::Down, true, 15658082684170673208u128, -66),
+    ("eighth", 2, R::ToEven, false, 15609187570516068546u128, -69),
+    ("eighth", 2, R::Up, false, 15609187570516068546u128, -69),
+    ("eighth", 2, R::Down, false, 15609187570516068545u128, -69),
+    ("eighth", 3, R::ToEven, false, 15706905033631059065u128, -66),
+    ("eighth", 3, R::Up, false, 15706905033631059065u128, -66),
+    ("eighth", 3, R::Down, false, 15706905033631059064u128, -66),
+    (
+        "2^-2^40-1",
+        2,
+        R::ToEven,
+        false,
+        15658082684170673208u128,
+        -1099511627843,
+    ),
+    (
+        "2^-2^40-1",
+        2,
+        R::Up,
+        false,
+        15658082684170673208u128,
+        -1099511627843,
+    ),
+    (
+        "2^-2^40-1",
+        2,
+        R::Down,
+        false,
+        15658082684170673207u128,
+        -1099511627843,
+    ),
+    (
+        "2^-2^40-1",
+        3,
+        R::ToEven,
+        false,
+        15658082684170673208u128,
+        -66,
+    ),
+    ("2^-2^40-1", 3, R::Up, false, 15658082684170673208u128, -66),
+    (
+        "2^-2^40-1",
+        3,
+        R::Down,
+        false,
+        15658082684170673207u128,
+        -66,
+    ),
+    (
+        "minpos",
+        4294967296,
+        R::ToEven,
+        false,
+        0u128,
+        -4611686018427387967,
+    ),
+    (
+        "minpos",
+        4294967296,
+        R::Up,
+        false,
+        1u128,
+        -4611686018427387967,
+    ),
+    (
+        "minpos",
+        4294967296,
+        R::Down,
+        false,
+        0u128,
+        -4611686018427387967,
+    ),
+    (
+        "minpos",
+        4294967298,
+        R::ToEven,
+        false,
+        0u128,
+        -4611686018427387967,
+    ),
+    (
+        "minpos",
+        4294967298,
+        R::Up,
+        false,
+        1u128,
+        -4611686018427387967,
+    ),
+    (
+        "minpos",
+        4294967298,
+        R::Down,
+        false,
+        0u128,
+        -4611686018427387967,
+    ),
 ];
 
 fn mk(neg: bool, man: u128, ex: i64) -> ExactNum {
@@ -254,6 +349,8 @@ fn timed(zl: &'static str, nu: i64, rm: R) -> Option<ExactNum> {
         let z = match zl {
             "minpos" => mp,
             "3minpos" => mp.mul(&ExactNum::from_u8(3, 64), 64, R::ToEven),
+            "eighth" => ExactNum::from_u8(1, 64).ldexp(-3, 64, R::ToEven),
+            "2^-2^40-1" => ExactNum::from_u8(1, 64).ldexp(-(1i64 << 40) - 1, 64, R::ToEven),
             _ => ExactNum::from_u8(1, 64).ldexp(-(1i64 << 41), 64, R::ToEven),
         };
         let _ = tx.send(z.weber_e(&n, 64, rm, &mut cc));

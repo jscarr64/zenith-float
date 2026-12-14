@@ -3586,13 +3586,13 @@ where
     }
 }
 
-/// \(\mathbf{E}_n(z)\) for integer n, 0 < z ≤ 2^(−2^40), and |n| ≤ 2^32 (from the 11.10 S1/S2 series).
+/// \(\mathbf{E}_n(z)\) for integer n with |n| < 2^(2^40) and 0 < z ≤ 2^(−2^40) (from the 11.10 S1/S2 series).
 ///
 /// For odd n, E_n(z) = 2/(nπ) (1 + η). For even n, E_n(z) = 2z/(π(n²−1)) (1 + η), using
 /// Γ(3/2+m)Γ(3/2−m) = π(1/4−m²)/cos(πm). Each later term is at most (4/3)(z/2)² times the previous one,
 /// because |k+3/2 ± n/2| ≥ 1/2 or |1 − n²/4| ≥ 3/4. So |η| < 2^(2 ez) ≤ 2^(−2^41), far below the 2^8-ulp
 /// slack c ± 2^(exp(c)+8−wp) placed around the constant. The constant takes at most 2 ulps of rounding (π, one
-/// product, one quotient; n² − 1 is exact). The result is rounded at both ends of that interval in the requested
+/// square, one difference with n² ≥ 4 or n = 0, one product, one quotient). The result is rounded at both ends of that interval in the requested
 /// mode, with the even-n product with z formed by one rounding, and is accepted when both ends agree. None:
 /// outside the region, or never certified.
 fn weber_tiny_int(
@@ -3602,26 +3602,20 @@ fn weber_tiny_int(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Option<ExactNum> {
-    if !nu.is_int() || z.exponent()? > -(1i64 << 40) {
+    let small_nu = nu.is_zero() || nu.exponent().is_some_and(|e| e <= 1i64 << 40);
+    if !nu.is_int() || !small_nu || z.exponent()? > -(1i64 << 40) {
         return None;
     }
-    let n = nu.abs_ref().to_u64(RoundingMode::None).ok()?;
-    if n > 1u64 << 32 {
-        return None;
-    }
-    let even = n % 2 == 0;
+    let even = !is_odd_int(nu, 64);
     let mut wp = p.saturating_add(64).max(128);
     for _ in 0..6 {
         let pi = cc.pi_body(wp, N);
         let den = if even {
-            ExactNum::from_u64_body(n, wp)
-                .sqr_body(wp, N)
-                .sub_body(&one(wp), wp, N)
+            nu.sqr_body(wp, N).sub_body(&one(wp), wp, N)
         } else {
-            ExactNum::from_u64_body(n, wp)
+            ExactNum::mul_ref_body(nu, &one(wp), wp, N)
         };
         let c = two(wp).div_body(&pi.mul_body(&den, wp, N), wp, N);
-        let c = if !even && nu.is_negative() { c.neg() } else { c };
         let slack = one(wp).ldexp_body(
             exp_of(&c).saturating_add(8).saturating_sub(wp as i64),
             wp,
