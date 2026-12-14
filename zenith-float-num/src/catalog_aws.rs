@@ -1362,6 +1362,29 @@ fn nu_exact_wp(nu: &ExactNum, wp: usize) -> usize {
     }
 }
 
+/// DLMF 11.4.4: \(\mathbf{H}_{-(n+1/2)}(z) = (-1)^n J_{n+1/2}(z)\) for n ≥ 0 and z > 0.
+///
+/// 11.5.2 needs Γ(ν+1/2), which is a pole at these orders, so without this the large-z path refuses. None when ν
+/// is not −(n+1/2); ν + 1/2 is formed exactly (nu_exact_wp).
+fn struve_neg_half_int(
+    z: &ExactNum,
+    nu: &ExactNum,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> Option<ExactNum> {
+    let w = nu_exact_wp(nu, 128);
+    let s = ExactNum::add_ref_body(nu, &half(w), w, N);
+    if !s.is_int() || (s.is_positive() && !s.is_zero()) {
+        return None;
+    }
+    let n = s.neg().to_u64(RoundingMode::None).ok()?;
+    let order = ExactNum::from_u64_body(n, 128).add_body(&half(128), 128, N);
+    let odd = n % 2 == 1;
+    let j = z.bessel_j_nu_body(&order, p, if odd { mode_for_neg(rm) } else { rm }, cc);
+    Some(if odd { j.neg() } else { j })
+}
+
 fn struve_h_positive(
     z: &ExactNum,
     nu: &ExactNum,
@@ -1370,6 +1393,9 @@ fn struve_h_positive(
     cc: &mut Consts,
 ) -> ExactNum {
     if let Some(v) = struve_tiny_z(z, nu, p, rm, cc) {
+        return v;
+    }
+    if let Some(v) = struve_neg_half_int(z, nu, p, rm, cc) {
         return v;
     }
     // Pick the method from (ν, z) before starting any kernel. 11.6.1 is
