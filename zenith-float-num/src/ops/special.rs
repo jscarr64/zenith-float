@@ -4306,13 +4306,12 @@ impl ExactNumNumber {
         }
     }
 
+    /// Bonnet's recurrence from P_{-1} = 0 (its coefficient k is 0 at the first step) and P_0 = 1, so P_1 = x comes out
+    /// of the first step exactly (p is at least the bits of x) and x is only borrowed.
     fn legendre_p_at(&self, n: u32, p: usize) -> Result<Self, Error> {
-        if n == 0 {
-            return Self::from_word(1, p);
-        }
-        let mut pm2 = Self::from_word(1, p)?;
-        let mut pm1 = self.clone()?;
-        let mut k = 1u32;
+        let mut pm2 = Self::from_word(0, p)?;
+        let mut pm1 = Self::from_word(1, p)?;
+        let mut k = 0u32;
         while k < n {
             let kk = Self::from_word(k as Word, p)?;
             let kp1 = Self::from_word((k + 1) as Word, p)?;
