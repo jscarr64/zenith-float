@@ -327,6 +327,15 @@ compile_error!("zenith-float requires a 64-bit target (target_pointer_width = 64
 /// ## Complex expressions
 ///
 /// [`cexpr`] is the same working-precision loop as [`expr`], for [`ExactComplex`].
+/// Its per-function budgets are fixed, so it adds a Ziv check: an evaluation that is not exact is accepted only
+/// when every value within its distance from the previous evaluation (one widening narrower; the extra width starts
+/// at 64 bits and doubles) rounds to the same result in both parts, with neither end of that interval exactly on a
+/// rounding boundary; an exact evaluation is accepted at once. When the extra width would pass 2^15 bits
+/// (`macro_util::ZIV_CAP`, at most 10 widenings), `cexpr!` refuses with `NaN(InvalidArgument)`; when the next
+/// width would pass `MAX_PRECISION`, it refuses with `NaN(PrecisionRetryExhausted)`, so an inexact result needs
+/// `p + 64 + budget + 64 <= MAX_PRECISION`. A result that is exactly on a rounding boundary but computed inexactly
+/// (`ln(exp(2))` rounded `Up`) is refused. With [`RoundingMode::None`] (no rounding) there is no result to
+/// settle and the check is skipped.
 /// Cancellation is measured on both the real and imaginary parts.
 /// The imaginary unit in the expression is `I` (so `i` remains a variable name).
 /// Leaves include roots, logs/exps, elementary and inverse functions, `hypot`/`fma`,

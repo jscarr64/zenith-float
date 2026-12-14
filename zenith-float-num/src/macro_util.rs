@@ -42,6 +42,107 @@ impl ExprLeaf for str {
     }
 }
 
+/// A path leaf of `cexpr!` at the working precision `p`: each part as in [`ExprLeaf`], so each part is flagged
+/// inexact exactly when `p` bits cannot hold it (a real leaf gets an exact zero imaginary part).
+pub trait CexprLeaf {
+    /// Converts `self` to `p` bits; see [`CexprLeaf`].
+    fn cexpr_leaf(&self, p: usize, cc: &mut Consts) -> crate::ExactComplex;
+}
+
+impl CexprLeaf for crate::ExactComplex {
+    fn cexpr_leaf(&self, p: usize, cc: &mut Consts) -> crate::ExactComplex {
+        crate::ExactComplex::new(self.re().expr_leaf(p, cc), self.im().expr_leaf(p, cc))
+    }
+}
+
+impl<T: ExprLeaf + ?Sized> CexprLeaf for T {
+    fn cexpr_leaf(&self, p: usize, cc: &mut Consts) -> crate::ExactComplex {
+        crate::ExactComplex::from_real_body(self.expr_leaf(p, cc), p)
+    }
+}
+
+/// The `cexpr!` Ziv check: an evaluation whose parts carry no inexact flag (before the final rounding) is the
+/// exact value, so it is accepted at once.
+pub fn complex_is_exact(v: &crate::ExactComplex) -> bool {
+    !v.re().inexact_accumulated() && !v.im().inexact_accumulated()
+}
+
+/// The `cexpr!` Ziv check: `cur` (an inexact evaluation before its final rounding, at working width `w`) is settled
+/// when every value within `|cur - prev|` of it (`prev`: the evaluation one widening narrower) rounds to the same
+/// `p`-bit result under `rm`, with neither end of that interval exactly on a rounding boundary (a midpoint for the
+/// nearest modes, a `p`-bit value for the directed ones). The difference stands in for the error: the fixed budgets
+/// carry no conditioning. NaN parts settle only against NaN, infinite parts only against the same infinity.
+pub fn complex_settled(
+    prev: &crate::ExactComplex,
+    cur: &crate::ExactComplex,
+    p: usize,
+    w: usize,
+    rm: RoundingMode,
+) -> bool {
+    part_settled(prev.re(), cur.re(), p, w, rm) && part_settled(prev.im(), cur.im(), p, w, rm)
+}
+
+fn part_settled(prev: &ExactNum, cur: &ExactNum, p: usize, w: usize, rm: RoundingMode) -> bool {
+    if cur.is_nan() || prev.is_nan() {
+        return cur.is_nan() && prev.is_nan();
+    }
+    if cur.is_zero() && prev.is_zero() {
+        // A zero part (an exact-zero imaginary part of a real-input function, flagged inexact by its inputs) is
+        // kept as computed.
+        return true;
+    }
+    if cur.exponent().is_none() || prev.exponent().is_none() {
+        // An infinity, or one zero against a nonzero: settled only on the same infinity.
+        return cur.compare(prev) == Some(0);
+    }
+    let mut d = ExactNum::sub_ref_body(cur, prev, crate::WORD_BIT_SIZE, RoundingMode::FromZero);
+    d.set_sign(Sign::Pos);
+    let lo = ExactNum::sub_ref_body(cur, &d, w, RoundingMode::Down);
+    let hi = ExactNum::add_ref_body(cur, &d, w, RoundingMode::Up);
+    let (lo_p, hi_p) = (lo.rounded_to(p, rm), hi.rounded_to(p, rm));
+    !on_boundary(&lo, p, rm)
+        && !on_boundary(&hi, p, rm)
+        && lo_p.compare(&hi_p) == Some(0)
+        && lo_p.is_positive() == hi_p.is_positive()
+}
+
+/// True when the nonzero finite `x` is a midpoint of `p`-bit values (nearest modes) or a `p`-bit value (directed
+/// modes): the rounding of a value known only to lie near `x` is then undecided.
+fn on_boundary(x: &ExactNum, p: usize, rm: RoundingMode) -> bool {
+    if x.is_zero() || x.exponent().is_none() {
+        return false;
+    }
+    let fits = |q: usize| x.rounded_to(q, RoundingMode::ToZero).compare(x) == Some(0);
+    match rm {
+        RoundingMode::None => false,
+        RoundingMode::ToEven | RoundingMode::ToOdd => fits(p + 1) && !fits(p),
+        RoundingMode::Up | RoundingMode::Down | RoundingMode::ToZero | RoundingMode::FromZero => {
+            fits(p)
+        }
+    }
+}
+
+/// The most extra bits the `cexpr!` Ziv check adds: 64, then doubling, so at most 10 widenings. 2^15 settles tan within
+/// 2^-4300 of pi/2 at p = 4096 (2^14 does not). It is not a multiple of p: a cap of 8 p made a refusal at p = 2^17 cost
+/// 47 to 63 times one settled evaluation (measured 2026-12-14); a fixed count of widenings keeps that ratio
+/// bounded. It bounds the climb for a value that never settles (an exact result computed inexactly under a directed
+/// mode, such as `ln(exp(2))` rounded `Up`, sits on a rounding boundary at every width).
+pub const ZIV_CAP: usize = 1 << 15;
+
+/// The `cexpr!` Ziv budget after two evaluations disagree: one word, then doubling.
+///
+/// # Errors
+///
+/// [`Error::InvalidArgument`](crate::Error::InvalidArgument) once the budget would pass [`ZIV_CAP`]: the value did
+/// not settle and `cexpr!` refuses it. [`working_precision`] still refuses a width past `MAX_PRECISION` first.
+pub fn ziv_next(extra: usize) -> Result<usize, crate::Error> {
+    let next = if extra == 0 { crate::WORD_BIT_SIZE } else { extra.saturating_mul(2) };
+    if next > ZIV_CAP {
+        return Err(crate::Error::InvalidArgument);
+    }
+    Ok(next)
+}
+
 /// Computes error for ExactNum values near 1. This function is for internal use by macro `expr`.
 pub fn compute_added_err_near_one(arg: &ExactNum, emin: Exponent) -> usize {
     if arg.is_zero() {
