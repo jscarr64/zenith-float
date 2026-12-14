@@ -392,6 +392,38 @@ fn struve_at_zero(
     overflow_signed(neg, p, rm)
 }
 
+/// Tail bound for 11.2.1 after t_k while k + x <= 0 (x = nu + 3/2), where a later |j + x| < 1 can make
+/// t_{j+1}/t_j huge (a near-pole spike, e.g. nu = -49/2 + 2^-121: t_24 is 2^121 t_23).
+///
+/// For j >= k, |t_{j+1}/t_j| = q/((j+3/2)|j+x|) <= rho/|j+x| with q = (z/2)^2 and rho = q/(k+3/2). With
+/// f = x - floor(x), |j+x| >= 1 except at the two j where j + x is f - 1 or f, and 1/(f(1-f)) <= 2/d for
+/// d = min(f, 1-f). So sum_{j>k} |t_j| <= |t_k| (2/d) rho/(1 - rho) when rho <= 1/2.
+/// None (keep summing) when rho > 1/2. d is never 0 here (x is not an integer while k + x <= 0: at the
+/// poles x = -m the loop starts at k = m + 1); a zero d would give a non-finite bound and None.
+fn struve_series_spike_tail(
+    term: &ExactNum,
+    z2: &ExactNum,
+    kp: &ExactNum,
+    x: &ExactNum,
+    wp: usize,
+) -> Option<i64> {
+    let rho = ExactNum::div_ref_body(z2, kp, wp, UP).abs();
+    if rho.compare(&half(wp)) == Some(1) {
+        return None;
+    }
+    let f = ExactNum::sub_ref_body(x, &x.floor_ref(), wp, DN);
+    let g = ExactNum::sub_ref_body(&one(wp), &f, wp, DN);
+    let d = if f.compare(&g) == Some(1) { g } else { f };
+    let one_m = ExactNum::sub_ref_body(&one(wp), &rho, wp, DN);
+    // Round |t_k| rho up: toward -inf when t_k < 0.
+    let away = if term.is_negative() { DN } else { UP };
+    let t = ExactNum::mul_ref_body(term, &rho, wp, away)
+        .abs()
+        .ldexp_body(1, wp, UP)
+        .div_body(&d.mul_body(&one_m, wp, DN), wp, UP);
+    finite(&t).then(|| exp_of(&t))
+}
+
 /// DLMF 11.2.1 Maclaurin series with a geometric tail and a cancellation guard.
 fn struve_series(
     z: &ExactNum,
@@ -464,7 +496,7 @@ fn struve_series(
     // An index that does not fit in usize is an index-type limit, not a cap.
     let nu_p0 = ExactNum::add_ref_body(nu, &three_half, wp, N);
     if nonpos_int(&nu_p0) {
-        let m = nu_p0.neg().to_u64(RoundingMode::None).ok()?;
+        let m = nu_p0.neg_ref().to_u64(RoundingMode::None).ok()?;
         let k0 = m.checked_add(1)?;
         k = usize::try_from(k0).ok()?;
     }
@@ -563,14 +595,23 @@ fn struve_series(
                     // r ≤ 1/2: the remaining tail after this term is at most
                     // |term| r / (1-r) ≤ |term|. Stop once that is 2^{-(wp-lost)}
                     // below the sum; otherwise keep adding terms at this wp.
-                    let one_m = ExactNum::sub_ref_body(&one(wp), &ratio_up, wp, DN);
-                    let tail_exp = if one_m.is_positive() {
-                        exp_of(
-                            &ExactNum::mul_ref_body(&term, &ratio_up, wp, UP)
-                                .div_body(&one_m, wp, UP),
-                        )
+                    // While k + x <= 0 (x = nu + 3/2) a later |j + x| < 1 can make a ratio huge, so the
+                    // next ratio alone does not bound the tail (struve_series_spike_tail).
+                    let tail_exp = if kpn.is_positive() && !kpn.is_zero() {
+                        let one_m = ExactNum::sub_ref_body(&one(wp), &ratio_up, wp, DN);
+                        if one_m.is_positive() {
+                            exp_of(
+                                &ExactNum::mul_ref_body(&term, &ratio_up, wp, UP)
+                                    .div_body(&one_m, wp, UP),
+                            )
+                        } else {
+                            exp_of(&term)
+                        }
+                    } else if let Some(e) = struve_series_spike_tail(&term, &z2, &kp, &nu_p0, wp) {
+                        e
                     } else {
-                        exp_of(&term)
+                        k = k.checked_add(1)?;
+                        continue;
                     };
                     if !finite(&sum) {
                         return None;
