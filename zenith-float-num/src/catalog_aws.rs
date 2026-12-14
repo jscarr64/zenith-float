@@ -1354,12 +1354,23 @@ fn struve_via_k(
 /// (|ν| < 1/2, or ν a multiple of 2^0 with few bits) the sums stay at least 1/2 away from the poles or are
 /// already exact, and the width is left as it is.
 fn nu_exact_wp(nu: &ExactNum, wp: usize) -> usize {
-    match (nu.exponent(), nu.mantissa_max_bit_len()) {
+    match (nu.exponent(), nu_significant_bits(nu)) {
         (Some(e), Some(m)) if e >= 0 && i128::from(e) - (m as i128) <= -1 => {
             wp.max(m.saturating_add(66))
         }
         _ => wp,
     }
+}
+
+/// Bits of ν from its highest set bit down to its lowest set bit (not the storage width): ν = 1 stored at 100000
+/// bits has 1. None for zero and non-finite ν.
+fn nu_significant_bits(nu: &ExactNum) -> Option<usize> {
+    let d = nu.mantissa_digits()?;
+    let i = d.iter().position(|w| *w != 0)?;
+    let tz = usize::try_from(d.get(i)?.trailing_zeros()).ok()?;
+    d.len()
+        .checked_mul(crate::defs::WORD_BIT_SIZE)?
+        .checked_sub(i.checked_mul(crate::defs::WORD_BIT_SIZE)?.checked_add(tz)?)
 }
 
 /// DLMF 11.4.4: \(\mathbf{H}_{-(n+1/2)}(z) = (-1)^n J_{n+1/2}(z)\) for n ≥ 0 and z > 0.
