@@ -2244,7 +2244,7 @@ impl ExactNumNumber {
         let mut p_wrk = p.max(self.mantissa_max_bit_len()) + p_inc + extra;
         // The power series cancels: terms reach ≈ e^{|x|}
         // while |J_n(x)| ≈ (π|x|/2)^{-1/2}.
-        let guard = bessel_series_guard(self)?;
+        let guard = bessel_series_guard(self, p)?;
         let mut lost_done = 0;
 
         loop {
@@ -2433,7 +2433,7 @@ impl ExactNumNumber {
             .max(self.mantissa_max_bit_len())
             .max(nu.mantissa_max_bit_len())
             + p_inc;
-        let guard = bessel_series_guard(self)?;
+        let guard = bessel_series_guard(self, p)?;
         loop {
             let p_x = p_wrk + WORD_BIT_SIZE + guard;
             let (mut ret, scale) = self.bessel_y_at(nu, p_x, cc)?;
@@ -2704,7 +2704,7 @@ impl ExactNumNumber {
             .max(self.mantissa_max_bit_len())
             .max(nu.mantissa_max_bit_len())
             + p_inc;
-        let guard = if alternating { bessel_series_guard(self)? } else { 0 };
+        let guard = if alternating { bessel_series_guard(self, p)? } else { 0 };
         loop {
             let p_x = p_wrk + WORD_BIT_SIZE + guard;
             let (mut ret, peak, terms) = self.bessel_jn_series_peak(nu, p_x, cc, alternating)?;
@@ -6358,15 +6358,17 @@ fn hankel_r_max(dest_p: usize) -> usize {
     dest_p.max(1).max(prec_retry_budget(dest_p) / 2)
 }
 
-/// Widest cancellation guard (bits) the convergent J/Y series take: the guard is about 1.5 x, and the series runs about x
-/// terms at that width, so its time grows like x^2. Measured at p = 64 (ww/cl-new1.out): x = 16000 (guard 24016) 2.6 s
-/// for Y; x = 2^20 runs for hours. Past this the series refuses at once (Rusty r12: the 2^26 cap left x up to 44739232).
+/// Widest cancellation guard (bits) the convergent J/Y series take at small p: the guard is about 1.5 x, and the series
+/// runs about x terms at width p + guard, so its time grows like x (p + x). Measured at p = 64 (ww/cl-new3.out): x = 21835
+/// (guard 2^15) 3.6 s for Y, 0.8 s for J; x = 2^20 runs for hours (Rusty r12: the old 2^26 cap left x up to 44739232).
 const BESSEL_SERIES_GUARD_MAX: usize = 1 << 15;
 
-/// bessel_cancel_bits(x, 3, 2), refused with MemoryAllocation past BESSEL_SERIES_GUARD_MAX.
-fn bessel_series_guard(x: &ExactNumNumber) -> Result<usize, Error> {
+/// bessel_cancel_bits(x, 3, 2), refused with MemoryAllocation past max(BESSEL_SERIES_GUARD_MAX, p): a guard up to p at most
+/// doubles the width the destination already costs (integer Y_1 just below the Hankel switch at p = 65536, x = 22975,
+/// guard 34478, takes about 4 s), while at small p the fixed cap keeps the x^2 series bounded.
+fn bessel_series_guard(x: &ExactNumNumber, p: usize) -> Result<usize, Error> {
     let guard = bessel_cancel_bits(x, 3, 2)?;
-    if guard > BESSEL_SERIES_GUARD_MAX {
+    if guard > BESSEL_SERIES_GUARD_MAX.max(p) {
         return Err(Error::MemoryAllocation);
     }
     Ok(guard)
