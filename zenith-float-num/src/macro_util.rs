@@ -8,6 +8,40 @@ use crate::{
     Consts, ExactNum, Exponent, RoundingMode, Sign, EXPONENT_BIT_SIZE, INF_NEG, INF_POS,
 };
 
+/// A path leaf of `expr!` at the working precision `p` (rounded ToEven). The docs say an input is interpreted as
+/// exact, so the leaf's own exactness flags are dropped; the result is flagged inexact exactly when `p` bits cannot
+/// hold the leaf, so the error estimates see this rounding like any operation's. (Marking every leaf exact hid it:
+/// tan(x * 3) with a 321-bit x within 2^-130 of pi/2 got no extra precision.)
+pub trait ExprLeaf {
+    /// Converts `self` to `p` bits; see [`ExprLeaf`].
+    fn expr_leaf(&self, p: usize, cc: &mut Consts) -> ExactNum;
+}
+
+impl ExprLeaf for ExactNum {
+    fn expr_leaf(&self, p: usize, _cc: &mut Consts) -> ExactNum {
+        let mut leaf = self.rounded_to(p, RoundingMode::ToEven);
+        // NaN compares as None: set_inexact does nothing on NaN.
+        leaf.set_inexact(leaf.compare(self) != Some(0));
+        leaf
+    }
+}
+
+impl<T: Copy> ExprLeaf for T
+where
+    ExactNum: From<T>,
+{
+    fn expr_leaf(&self, p: usize, cc: &mut Consts) -> ExactNum {
+        ExactNum::from(*self).expr_leaf(p, cc)
+    }
+}
+
+impl ExprLeaf for str {
+    fn expr_leaf(&self, p: usize, cc: &mut Consts) -> ExactNum {
+        // A fresh parse: its inexact flag is exactly "this parse rounded".
+        ExactNum::parse_body(self, crate::Radix::Dec, p, RoundingMode::ToEven, cc)
+    }
+}
+
 /// Computes error for ExactNum values near 1. This function is for internal use by macro `expr`.
 pub fn compute_added_err_near_one(arg: &ExactNum, emin: Exponent) -> usize {
     if arg.is_zero() {
