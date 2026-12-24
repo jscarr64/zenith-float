@@ -6,6 +6,7 @@
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use zenith_float_num::{Consts, ExactNum, RoundingMode as R};
+use zenith_float_testkit::test_time;
 
 fn timed(nu_num: u64, nu_den: u64, width: usize, rm: R) -> Option<(ExactNum, ExactNum, Duration)> {
     let (tx, rx) = mpsc::channel();
@@ -24,7 +25,7 @@ fn timed(nu_num: u64, nu_den: u64, width: usize, rm: R) -> Option<(ExactNum, Exa
         let got = z.struve_h(&wide, 64, rm, &mut cc);
         let _ = tx.send((got, want, t0.elapsed()));
     });
-    rx.recv_timeout(Duration::from_secs(10)).ok()
+    test_time::wait_row(&rx, Duration::from_secs(10)).ok()
 }
 
 #[test]

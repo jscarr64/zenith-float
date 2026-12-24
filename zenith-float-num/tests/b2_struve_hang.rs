@@ -6,6 +6,7 @@
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use zenith_float_num::{Consts, ExactNum, RoundingMode};
+use zenith_float_testkit::test_time;
 
 fn run(label: &'static str, z: ExactNum, nu: ExactNum) -> mpsc::Receiver<String> {
     let (tx, rx) = mpsc::channel();
@@ -36,11 +37,10 @@ fn struve_h_tiny_halfz_returns() {
         ),
     ];
     eprintln!("VALUE minpos(64) = {:?}", ExactNum::min_positive(p));
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + test_time::wait_row_budget(Duration::from_secs(20));
     let mut hung = Vec::new();
     for (i, rx) in jobs.iter().enumerate() {
-        let left = deadline.saturating_duration_since(Instant::now());
-        match rx.recv_timeout(left) {
+        match test_time::wait_until(&rx, deadline) {
             Ok(s) => eprintln!("VALUE {s}"),
             Err(_) => hung.push(i),
         }

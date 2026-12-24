@@ -13,6 +13,7 @@
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use zenith_float_num::{Consts, ExactNum, RoundingMode as R};
+use zenith_float_testkit::test_time;
 
 const DATA: &str = include_str!("b2_weber_r11_kills.txt");
 
@@ -35,7 +36,6 @@ fn from_hex(h: &str, e: i64, w: usize) -> ExactNum {
 
 #[test]
 fn weber_tiny_z_long_fraction_nu_at_p64_bfp_kill() {
-    let secs = if cfg!(debug_assertions) { 900 } else { 40 };
     let mut bad = Vec::new();
     for (rm, m) in [
         (R::ToEven, 0xa2f9_836e_4e44_1529u64),
@@ -52,13 +52,13 @@ fn weber_tiny_z_long_fraction_nu_at_p64_bfp_kill() {
             let _ = tx.send((v, t.elapsed()));
         });
         let want = ExactNum::from_u64(m, 64).ldexp(-20065, 64, R::ToEven);
-        match rx.recv_timeout(Duration::from_secs(secs)) {
+        match test_time::wait_row(&rx, Duration::from_secs(40)) {
             Ok((v, _)) if v.compare(&want) == Some(0) => {}
             Ok((v, dt)) => bad.push(format!(
                 "{rm:?}: got {} in {dt:?}",
                 format!("{v:?}").chars().take(80).collect::<String>()
             )),
-            Err(_) => bad.push(format!("{rm:?}: over {secs} s")),
+            Err(_) => bad.push(format!("{rm:?}: over 40 s")),
         }
     }
     assert!(bad.is_empty(), "{} wrong: {bad:?}", bad.len());
@@ -81,7 +81,7 @@ fn weber_tiny_z_even_order_at_p20000_mc6_kill() {
                 bad.push(format!("{rm:?}: wrong value"));
             }
         }
-        if !cfg!(debug_assertions) && best >= Duration::from_millis(100) {
+        if !test_time::limit_holds(best < Duration::from_millis(100)) {
             bad.push(format!("{rm:?}: best of 3 took {best:?}"));
         }
     }

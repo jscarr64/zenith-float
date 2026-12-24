@@ -716,7 +716,7 @@ mod anger_a_integral_width_guard {
             let _ = tx.send(r.is_none());
         });
         assert_eq!(
-            rx.recv_timeout(Duration::from_secs(10)).ok(),
+            crate::test_time::wait_row(&rx, Duration::from_secs(10)).ok(),
             Some(true),
             "no None within 10 s"
         );

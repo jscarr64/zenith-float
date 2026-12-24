@@ -1,5 +1,5 @@
 // Shared rows and the exact-rounding gold for the integer constructor tests at p below the type width.
-// The u8/i8 rows (every value, p 1..=8, six modes) come from Python exact rounding (ww/int-ctor-gold.py).
+// The u8/i8 rows (every value, p 1..=8, every non-None mode) come from Python exact rounding (ww/int-ctor-gold.py).
 // The wide grid is built here and checked against the same script by row count and an order-free hash.
 
 use std::collections::BTreeSet;

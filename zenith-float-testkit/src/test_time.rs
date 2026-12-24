@@ -128,13 +128,35 @@ pub fn wait_row_budget(limit: Duration) -> Duration {
 /// build: the limit is not enforced (Jeff 2026-11-23 23:04 CT); the wait stops only at the hang watchdog
 /// `limit` x [`DEBUG_WATCHDOG_FACTOR`] ([`RowWait::Hang`]), so a slow row still has its result checked.
 pub fn wait_row<T>(rx: &std::sync::mpsc::Receiver<T>, limit: Duration) -> Result<T, RowWait> {
+    rx.recv_timeout(wait_row_budget(limit))
+        .map_err(row_wait_err)
+}
+
+/// Waits for one result against a deadline shared by a whole loop of rows: the caller sets
+/// `deadline = Instant::now() + wait_row_budget(limit)`, so the release budget is `limit` for the
+/// loop and a debug build waits the hang watchdog (`limit` x [`DEBUG_WATCHDOG_FACTOR`]) instead.
+/// A missed deadline is [`RowWait::Limit`] in the release step and [`RowWait::Hang`] in debug,
+/// as in [`wait_row`].
+pub fn wait_until<T>(
+    rx: &std::sync::mpsc::Receiver<T>,
+    deadline: std::time::Instant,
+) -> Result<T, RowWait> {
+    let left = deadline.saturating_duration_since(std::time::Instant::now());
+    rx.recv_timeout(left).map_err(row_wait_err)
+}
+
+fn row_wait_err(e: std::sync::mpsc::RecvTimeoutError) -> RowWait {
     use std::sync::mpsc::RecvTimeoutError;
-    let wait = wait_row_budget(limit);
-    let missed = if LIMITS_ENFORCED { RowWait::Limit } else { RowWait::Hang };
-    rx.recv_timeout(wait).map_err(|e| match e {
-        RecvTimeoutError::Timeout => missed,
+    match e {
+        RecvTimeoutError::Timeout => {
+            if LIMITS_ENFORCED {
+                RowWait::Limit
+            } else {
+                RowWait::Hang
+            }
+        }
         RecvTimeoutError::Disconnected => RowWait::Gone,
-    })
+    }
 }
 
 #[cfg(test)]
@@ -260,6 +282,29 @@ mod tests {
             );
             assert_eq!(wait_row_budget(huge), Duration::MAX);
         }
+    }
+
+    /// A shared-deadline wait returns a result that arrives before the deadline, reports a missed
+    /// deadline as Limit (release) / Hang (debug), and a stopped worker as Gone.
+    #[test]
+    fn wait_until_uses_the_shared_deadline() {
+        use std::time::Instant;
+        let (tx, rx) = std::sync::mpsc::channel();
+        assert!(tx.send(7u8).is_ok());
+        assert_eq!(
+            wait_until(&rx, Instant::now() + Duration::from_secs(1)),
+            Ok(7)
+        );
+        let missed = wait_until(&rx, Instant::now());
+        assert_eq!(
+            missed,
+            Err(if LIMITS_ENFORCED { RowWait::Limit } else { RowWait::Hang })
+        );
+        drop(tx);
+        assert_eq!(
+            wait_until(&rx, Instant::now() + Duration::from_secs(1)),
+            Err(RowWait::Gone)
+        );
     }
 
     #[test]

@@ -550,9 +550,6 @@ fn widened_gate_gives_values() {
     let mut bad = Vec::new();
     for (j, x, two_nu, neg, p, golds) in rows {
         for (rm, (s, hi, lo, e)) in MODES.into_iter().zip(golds) {
-            if cfg!(debug_assertions) && rm != R::ToEven {
-                continue;
-            }
             let tag = format!("j={j} x={x} 2nu={two_nu} neg={neg} p={p} {rm:?}");
             match f(j, x, two_nu, neg, p, rm, LIMIT) {
                 Some(v) if v.compare(&val(s, hi, lo, e)) == Some(0) => {}

@@ -256,10 +256,6 @@ fn y_integer_recurrence_cap_edge() {
     let mut bad = Vec::new();
     for (n, neg, golds) in rows {
         for (rm, (s, hi, lo, e)) in MODES.into_iter().zip(golds) {
-            // Debug builds run the bignum kernels unoptimized: one row per n (wait_row waits 10x there).
-            if cfg!(debug_assertions) && (neg || rm != R::ToEven) {
-                continue;
-            }
             let secs = 120;
             let tag = format!("Y n={n} neg={neg} {rm:?}");
             match f(false, 64, n, neg, 64, rm, secs) {

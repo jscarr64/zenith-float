@@ -7,6 +7,7 @@
 use std::sync::mpsc;
 use std::time::Duration;
 use zenith_float_num::{Consts, ExactNum, RoundingMode as R};
+use zenith_float_testkit::test_time;
 
 static ROWS: [(&str, i64, R, bool, u128, i64); 90] = [
     ("minpos", 0, R::ToEven, true, 1u128, -4611686018427387967),
@@ -355,7 +356,7 @@ fn timed(zl: &'static str, nu: i64, rm: R) -> Option<ExactNum> {
         };
         let _ = tx.send(z.weber_e(&n, 64, rm, &mut cc));
     });
-    rx.recv_timeout(Duration::from_secs(20)).ok()
+    test_time::wait_row(&rx, Duration::from_secs(20)).ok()
 }
 
 #[test]

@@ -13,6 +13,7 @@
 use std::sync::mpsc;
 use std::time::Duration;
 use zenith_float_num::{Consts, ExactNum, RoundingMode as R};
+use zenith_float_testkit::test_time;
 
 fn nu_at(e: i64, neg: bool) -> ExactNum {
     let wd = (1usize << 22) + 64;
@@ -40,7 +41,7 @@ fn run(e: i64, neg: bool, weber: bool, p: usize, secs: u64) -> Option<ExactNum> 
         };
         let _ = tx.send(v);
     });
-    rx.recv_timeout(Duration::from_secs(secs)).ok()
+    test_time::wait_row(&rx, Duration::from_secs(secs)).ok()
 }
 
 #[test]

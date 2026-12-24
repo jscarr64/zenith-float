@@ -6,6 +6,7 @@
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use zenith_float_num::{Consts, ExactNum, RoundingMode as R};
+use zenith_float_testkit::test_time;
 
 fn nu_of(case: usize, width: usize) -> ExactNum {
     match case {
@@ -15,8 +16,8 @@ fn nu_of(case: usize, width: usize) -> ExactNum {
     }
 }
 
-/// (z width, nu case, both equal to the 64-bit form, detail, seconds for the pair); one worker, 120 s overall.
-fn run() -> Vec<(usize, usize, bool, String, f64)> {
+/// (z width, nu case, both equal to the 64-bit form, detail, time for the pair); one worker, 120 s overall.
+fn run() -> Vec<(usize, usize, bool, String, Duration)> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let Ok(mut cc) = Consts::new() else { return };
@@ -31,7 +32,7 @@ fn run() -> Vec<(usize, usize, bool, String, f64)> {
                 let t0 = Instant::now();
                 let h = z.struve_h(&nu, 64, R::ToEven, &mut cc);
                 let y = z.bessel_y(&nu, 64, R::ToEven, &mut cc);
-                let dt = t0.elapsed().as_secs_f64();
+                let dt = t0.elapsed();
                 let ok = !h.is_nan()
                     && !y.is_nan()
                     && h.compare(&h64) == Some(0)
@@ -45,10 +46,10 @@ fn run() -> Vec<(usize, usize, bool, String, f64)> {
             }
         }
     });
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = Instant::now() + test_time::wait_row_budget(Duration::from_secs(120));
     let mut out = Vec::new();
     while out.len() < 15 {
-        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        match test_time::wait_until(&rx, deadline) {
             Ok(r) => out.push(r),
             Err(_) => break,
         }
@@ -64,13 +65,13 @@ fn struve_h_and_bessel_y_with_z_stored_wide_match_the_64_bit_form_quickly() {
         bad.push(format!("only {} of 15 rows within 120 s", rows.len()));
     }
     for (w, case, ok, detail, dt) in &rows {
-        eprintln!("z width {w} nu case {case}: {dt:.3} s");
+        eprintln!("z width {w} nu case {case}: {dt:?}");
         if !ok {
             bad.push(format!("w={w} case={case}: {detail}"));
         }
-        if *dt > 1.0 {
+        if !test_time::limit_holds(*dt <= Duration::from_secs(1)) {
             bad.push(format!(
-                "w={w} case={case}: {dt:.3} s for the pair (bound 1 s)"
+                "w={w} case={case}: {dt:?} for the pair (bound 1 s)"
             ));
         }
     }

@@ -49,7 +49,15 @@ fn rm_ctor_rounds_in_all_six_modes_exhaustive_u8_i8_p1_to_8() {
 #[test]
 fn rm_ctor_refuses_p0_and_above_max() {
     for p in [0, MAX_PRECISION + 1] {
-        for rm in [RoundingMode::Up, RoundingMode::ToEven] {
+        for rm in [
+            RoundingMode::None,
+            RoundingMode::Up,
+            RoundingMode::Down,
+            RoundingMode::ToZero,
+            RoundingMode::FromZero,
+            RoundingMode::ToEven,
+            RoundingMode::ToOdd,
+        ] {
             assert!(ExactNum::from_u64_rm(1000, p, rm).is_nan());
             assert!(ExactNum::from_i64_rm(-7, p, rm).is_nan());
             assert!(ExactNum::from_u8_rm(3, p, rm).is_nan());

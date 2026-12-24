@@ -6,6 +6,7 @@
 use std::sync::mpsc;
 use std::time::Duration;
 use zenith_float_num::{Consts, ExactNum, RoundingMode as R};
+use zenith_float_testkit::test_time;
 
 const N_HEX: &str = include_str!("z_tie_n.hex");
 const E: i64 = -(1i64 << 62) - 4500;
@@ -26,7 +27,7 @@ fn run(rm: R) -> Option<ExactNum> {
         let Ok(mut cc) = Consts::new() else { return };
         let _ = tx.send(z_tie().weber_e(&ExactNum::from_u8(4, 64), 64, rm, &mut cc));
     });
-    rx.recv_timeout(Duration::from_secs(20)).ok()
+    test_time::wait_row(&rx, Duration::from_secs(20)).ok()
 }
 
 #[test]

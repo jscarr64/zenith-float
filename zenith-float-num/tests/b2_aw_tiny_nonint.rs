@@ -6,6 +6,7 @@
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use zenith_float_num::{Consts, ExactNum, RoundingMode as R};
+use zenith_float_testkit::test_time;
 
 type Row = (bool, i64, u64, bool, R, bool, u64, i64);
 
@@ -1638,12 +1639,11 @@ fn anger_weber_non_integer_order_at_tiny_z_matches_mpmath_in_time() {
             }
         }
     });
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + test_time::wait_row_budget(Duration::from_secs(60));
     let mut bad = Vec::new();
     let mut got = 0usize;
     while got < 2 * ROWS.len() {
-        let left = deadline.saturating_duration_since(Instant::now());
-        let Ok((i, j, v)) = rx.recv_timeout(left) else {
+        let Ok((i, j, v)) = test_time::wait_until(&rx, deadline) else {
             bad.push(format!(
                 "only {got} of {} results within 60 s",
                 2 * ROWS.len()
@@ -1678,7 +1678,7 @@ fn weber_e_large_non_integer_order_at_minpos_returns_in_time() {
                 ExactNum::from_u64((1 << 22) + 1, 64).div(&ExactNum::from_u8(2, 64), 64, R::ToEven);
             let _ = tx.send(ExactNum::min_positive(64).weber_e(&nu, 64, rm, &mut cc));
         });
-        let r = rx.recv_timeout(Duration::from_secs(20));
+        let r = test_time::wait_row(&rx, Duration::from_secs(20));
         assert!(r.is_ok(), "{rm:?}: over 20 s");
     }
 }

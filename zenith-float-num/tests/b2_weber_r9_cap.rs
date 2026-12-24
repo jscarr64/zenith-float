@@ -8,6 +8,7 @@
 use std::sync::mpsc;
 use std::time::Duration;
 use zenith_float_num::{Consts, ExactNum, RoundingMode as R};
+use zenith_float_testkit::test_time;
 
 const GOLD: &str = include_str!("b2_weber_r9_cap.txt");
 
@@ -48,7 +49,7 @@ fn weber_e_at_min_positive_with_huge_half_integer_nu_is_one_over_nu_pi() {
             let z = ExactNum::min_positive(64);
             let _ = tx.send(z.weber_e(&nu, p, rm, &mut cc));
         });
-        match rx.recv_timeout(Duration::from_secs(30)) {
+        match test_time::wait_row(&rx, Duration::from_secs(30)) {
             Ok(got) => {
                 if got.is_nan() || got.compare(&want) != Some(0) {
                     bad.push(format!("E={ee} W={wd} p={p} {rm:?}: got {got:?}"));
