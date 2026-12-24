@@ -5,7 +5,9 @@
 //! 2^23 bits. nu is the integer 2^(E+1) + 1 built at 2^22 + 64 bits, then halved. Refused rows: both signs, both
 //! functions, p = 64 and 2^24, each under 60 s. Accepted rows: E = 1 and 64 (fast), and E = 2^22 - 1
 //! (exp(nu) = 2^22 exactly: about 2^23-bit widths, no result after 58 min at p = 64,
-//! ignored by default; a 10 s row checks it is not refused). The value is
+//! ignored by default and env-gated: set ZF_WEBER_NU_HEAVY=1 under popslot to run it, unset or empty it
+//! skips with a visible SKIP line so the gate's --ignored stage does not run it ungated; a 10 s row
+//! checks it is not refused). The value is
 //! E_nu(0) = 2 sin^2(pi nu/2)/(pi nu) = 1/(pi nu) (odd in nu) and J_nu(0) = sin(pi nu)/(pi nu) = 1/(pi |nu|)
 //! (even), plus a term of order z. Expected 64-bit ToEven values: mpmath 1.3.0 1/(pi (2^E + 1/2)) at two
 //! precisions (E = 1: 0x826135f1d8367755 2^-66; E = 64: 0x517cc1b727220a95 2^-128; E = 2^22 - 1:
@@ -96,8 +98,20 @@ fn tiny_z_accepts_non_integer_order_below_the_limit() {
 }
 
 #[test]
-#[ignore = "no result after 58 min at p = 64: pi nu at about 2^23 bits"]
+#[ignore = "heavy: no result after 58 min at p = 64, pi nu at about 2^23 bits; set ZF_WEBER_NU_HEAVY=1, run under popslot"]
 fn tiny_z_accepts_non_integer_order_at_2_pow_22() {
+    match std::env::var("ZF_WEBER_NU_HEAVY") {
+        Ok(v) if !v.is_empty() => {}
+        Ok(_) | Err(std::env::VarError::NotPresent) => {
+            println!(
+                "SKIP tiny_z_accepts_non_integer_order_at_2_pow_22: ZF_WEBER_NU_HEAVY unset, nothing run"
+            );
+            return;
+        }
+        Err(std::env::VarError::NotUnicode(v)) => {
+            panic!("ZF_WEBER_NU_HEAVY is not unicode: {v:?}")
+        }
+    }
     accepted(
         &[((1 << 22) - 1, 0x517c_c1b7_2722_0a95, -4_194_367)],
         10_800,
