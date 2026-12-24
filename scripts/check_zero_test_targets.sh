@@ -16,8 +16,8 @@
 # chatter) fails, so an error cannot be swallowed between header and count.
 #
 # Expected counts on this branch (default features, no mpfr-tests): the
-# workspace list has 77 targets. The mpfr-tests pass below is only for
-# zenith-float-num, which has 60 targets with mpfr-tests on x86_64-linux,
+# workspace list has 129 targets. The mpfr-tests pass below is only for
+# zenith-float-num, which has 110 targets with mpfr-tests on x86_64-linux,
 # including integration_tests.
 #
 # The counts moved 52 -> 53 (46 -> 47 for mpfr-tests) when main brought in
@@ -41,7 +41,12 @@
 # zenith-float-num/tests/full_prec_exhaustive_small_p.rs (PR #57 review finding 5), then 75 -> 76 (58 -> 59) with
 # zenith-float-num/tests/audit_g1g5.rs (audit WRONG groups G1-G5), then 76 -> 77 (59 -> 60) with
 # zenith-float-num/tests/g1_reflection_enclosure.rs (PR #58 review finding 4), then 79 -> 80 (62 -> 63) with
-# zenith-float-num/tests/log_exact.rs (PR #61, exact logarithms); the count moves in the
+# zenith-float-num/tests/log_exact.rs (PR #61, exact logarithms), then 80 -> 129
+# (63 -> 110) with PR #63's added test targets: 49 new top-level tests/*.rs
+# files between 73d097ff and fe2d9421 (47 in zenith-float-num, which is the
+# mpfr-tests step, plus 2 facade tests/ targets; the other 18 added files
+# under tests/ paths are 8 nested submodule .rs files and 10 .txt/.hex data
+# files, not targets); the count moves in the
 # same PR that adds or removes a target; a count change without a target
 # change is a failure, not a pass).
 # integration_tests minor (Spence review of PR #18): that target's tests live
@@ -57,8 +62,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
-EXPECTED_TARGETS=80
-EXPECTED_MPFR_TARGETS=63
+EXPECTED_TARGETS=129
+EXPECTED_MPFR_TARGETS=110
 
 tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
