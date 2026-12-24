@@ -56,12 +56,17 @@ const MODES: [R; 3] = [R::ToEven, R::Up, R::Down];
 
 type Gold = (bool, u64, u64, i64);
 
-/// Hang watchdog per row (release; test_time::wait_row waits 10x in debug). The slowest rows (r = 8192) took about
-/// 4 s in release on Pop; native CI runners are slower, so this is a hang bound, not a speed claim.
+/// Hang watchdog per row (release; test_time::wait_row waits 10x in debug). The slowest rows (r = 8192 and the
+/// series-cap edge) took about 0.8 s in release and 11 s in debug on Pop (2026-12-24, hankel_p_wrk_seed);
+/// native CI runners are slower, so this is a hang bound, not a speed claim.
 const LIMIT: u64 = 120;
 
-#[test]
-fn widened_gate_gives_values() {
+/// One quarter of the widened-gate rows (row index mod 4), every rounding mode. The 20 heavy rows (r = 8192
+/// and the series-cap edge, about 11 s each in debug on Pop) sit at the end of the table, so interleaving
+/// balances them across the four tests and the gate's RUST_TEST_THREADS run them in parallel; sequential,
+/// this one test was about 11 min of the debug gate even after hankel_p_wrk_seed (about 50 min before it,
+/// when debug ran every mode). Every row and mode still runs in debug and release.
+fn widened_gate_gives_values(part: usize) {
     // (J?, x, 2 nu, nu negative, p, [ToEven, Up, Down])
     let rows: [(bool, u64, u64, bool, usize, [Gold; 3]); 40] = [
         (
@@ -548,8 +553,15 @@ fn widened_gate_gives_values() {
         ),
     ];
     let mut bad = Vec::new();
-    for (j, x, two_nu, neg, p, golds) in rows {
+    let mut n = 0;
+    for (j, x, two_nu, neg, p, golds) in rows
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| i % 4 == part)
+        .map(|(_, row)| row)
+    {
         for (rm, (s, hi, lo, e)) in MODES.into_iter().zip(golds) {
+            n += 1;
             let tag = format!("j={j} x={x} 2nu={two_nu} neg={neg} p={p} {rm:?}");
             match f(j, x, two_nu, neg, p, rm, LIMIT) {
                 Some(v) if v.compare(&val(s, hi, lo, e)) == Some(0) => {}
@@ -558,7 +570,28 @@ fn widened_gate_gives_values() {
             }
         }
     }
+    assert_eq!(n, 30, "part {part} ran {n} of 30 calls");
     assert!(bad.is_empty(), "{} wrong: {bad:?}", bad.len());
+}
+
+#[test]
+fn widened_gate_gives_values_0() {
+    widened_gate_gives_values(0);
+}
+
+#[test]
+fn widened_gate_gives_values_1() {
+    widened_gate_gives_values(1);
+}
+
+#[test]
+fn widened_gate_gives_values_2() {
+    widened_gate_gives_values(2);
+}
+
+#[test]
+fn widened_gate_gives_values_3() {
+    widened_gate_gives_values(3);
 }
 
 #[test]

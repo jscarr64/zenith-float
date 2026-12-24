@@ -213,8 +213,10 @@ fn j_integer_order_at_the_hankel_gate() {
     assert!(bad.is_empty(), "{} wrong: {bad:?}", bad.len());
 }
 
-#[test]
-fn y_integer_recurrence_cap_edge() {
+/// One row of the recurrence-cap edge (row index = part), every rounding mode. Each call is a refusal that
+/// takes about 12 s in debug on Pop (2026-12-24), so the four rows are four tests and the gate's
+/// RUST_TEST_THREADS run them in parallel; every row and mode still runs in debug and release.
+fn y_integer_recurrence_cap_edge(part: usize) {
     let rows: [(u64, bool, [Gold; 3]); 4] = [
         (
             32_896,
@@ -254,8 +256,15 @@ fn y_integer_recurrence_cap_edge() {
         ),
     ];
     let mut bad = Vec::new();
-    for (n, neg, golds) in rows {
+    let mut calls = 0;
+    for (n, neg, golds) in rows
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| *i == part)
+        .map(|(_, row)| row)
+    {
         for (rm, (s, hi, lo, e)) in MODES.into_iter().zip(golds) {
+            calls += 1;
             let secs = 120;
             let tag = format!("Y n={n} neg={neg} {rm:?}");
             match f(false, 64, n, neg, 64, rm, secs) {
@@ -269,5 +278,26 @@ fn y_integer_recurrence_cap_edge() {
             }
         }
     }
+    assert_eq!(calls, 3, "part {part} ran {calls} of 3 calls");
     assert!(bad.is_empty(), "{} wrong: {bad:?}", bad.len());
+}
+
+#[test]
+fn y_integer_recurrence_cap_edge_0() {
+    y_integer_recurrence_cap_edge(0);
+}
+
+#[test]
+fn y_integer_recurrence_cap_edge_1() {
+    y_integer_recurrence_cap_edge(1);
+}
+
+#[test]
+fn y_integer_recurrence_cap_edge_2() {
+    y_integer_recurrence_cap_edge(2);
+}
+
+#[test]
+fn y_integer_recurrence_cap_edge_3() {
+    y_integer_recurrence_cap_edge(3);
 }

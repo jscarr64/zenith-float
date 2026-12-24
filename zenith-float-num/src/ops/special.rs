@@ -2801,7 +2801,10 @@ impl ExactNumNumber {
         let mut p_inc = WORD_BIT_SIZE;
         // No order-sized guard here: the Hankel error scale (bessel_hankel_j, peak term included) covers the order.
         // round_p(n) bits, added twice, had J_11863283(2^40) at p = 64 work at about 2^24.5 bits for minutes.
-        let mut p_wrk = p.max(self.mantissa_max_bit_len()) + p_inc;
+        // The seed is r-sized, not order-sized (hankel_p_wrk_seed).
+        let nu_seed = from_usize_p(n, 128)?;
+        let mut p_wrk =
+            (p.max(self.mantissa_max_bit_len()) + p_inc).max(hankel_p_wrk_seed(self, &nu_seed, p));
         loop {
             let p_x = p_wrk + WORD_BIT_SIZE;
             let nu = from_usize_p(n, p_x)?;
@@ -2831,10 +2834,11 @@ impl ExactNumNumber {
         first_kind: bool,
     ) -> Result<Self, Error> {
         let mut p_inc = WORD_BIT_SIZE;
-        let mut p_wrk = p
+        let mut p_wrk = (p
             .max(self.mantissa_max_bit_len())
             .max(nu.mantissa_max_bit_len())
-            + p_inc;
+            + p_inc)
+            .max(hankel_p_wrk_seed(self, nu, p));
         loop {
             let p_x = p_wrk + WORD_BIT_SIZE;
             let (mut ret, scale) = if first_kind {
@@ -6356,6 +6360,20 @@ const BESSEL_Y_RECUR_MAX_FACTOR: usize = 2;
 /// small enough. Past it only the convergent series is left.
 fn hankel_r_max(dest_p: usize) -> usize {
     dest_p.max(1).max(prec_retry_budget(dest_p) / 2)
+}
+
+/// Working precision the Hankel retry loops start at: p plus the peak-term cancellation (about 1.443 r bits;
+/// hankel_r_max), so a call at the widened gate certifies on the first pass instead of re-running the amplitude
+/// series and the chi sin/cos at +20% precision about 25 times to reach the same width. Measured 2026-12-24 on
+/// Pop, unseeded: J and Y at x = 2^40, r = 8192, p = 64 or 128 took 3.9 s release and 59.6 s debug per call
+/// (every rounding mode alike), so the 48 such calls in b2_bessel_jy_hankel_gate_widen alone ran about 50 min
+/// in the debug gate once every mode ran there. The seed stays inside the retry budget (r <= hankel_r_max(p)
+/// keeps 1.443 r + 256 under prec_retry_budget(p) at every p), so a near-zero result still has budget to
+/// retry into; the certification (bessel_eff_bits) is unchanged.
+fn hankel_p_wrk_seed(x: &ExactNumNumber, nu: &ExactNumNumber, p: usize) -> usize {
+    let r = hankel_r_up(x, nu).min(hankel_r_max(p));
+    p.saturating_add(r.saturating_mul(1443) / 1000)
+        .saturating_add(256)
 }
 
 /// Widest cancellation guard (bits) the convergent J/Y series take at small p: the guard is about 1.5 x, and the series
