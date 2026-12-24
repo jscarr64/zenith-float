@@ -40,7 +40,7 @@ fn struve_h_tiny_halfz_returns() {
     let deadline = Instant::now() + test_time::wait_row_budget(Duration::from_secs(20));
     let mut hung = Vec::new();
     for (i, rx) in jobs.iter().enumerate() {
-        match test_time::wait_until(&rx, deadline) {
+        match test_time::wait_until(rx, deadline) {
             Ok(s) => eprintln!("VALUE {s}"),
             Err(_) => hung.push(i),
         }

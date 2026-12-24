@@ -394,7 +394,7 @@ fn struve_h_tiny_z_p1() -> Result<(), zenith_float_num::Error> {
 /// so the gate's --ignored stage does not run it ungated.
 #[test]
 #[ignore = "heavy: struve_h H_-1(minpos) at p = 2^24; set ZF_STRUVE_TINY_HEAVY=1, run under popslot"]
-fn struve_h_tiny_z_p2_24() -> Result<(), zenith_float_num::Error> {
+fn struve_h_tiny_z_p2_24() -> Result<(), String> {
     match std::env::var("ZF_STRUVE_TINY_HEAVY") {
         Ok(v) if !v.is_empty() => {}
         Ok(_) | Err(std::env::VarError::NotPresent) => {
@@ -402,10 +402,10 @@ fn struve_h_tiny_z_p2_24() -> Result<(), zenith_float_num::Error> {
             return Ok(());
         }
         Err(std::env::VarError::NotUnicode(v)) => {
-            panic!("ZF_STRUVE_TINY_HEAVY is not unicode: {v:?}")
+            return Err(format!("ZF_STRUVE_TINY_HEAVY is not unicode: {v:?}"))
         }
     }
-    let mut cc = Consts::new()?;
+    let mut cc = Consts::new().map_err(|e| format!("{e:?}"))?;
     let t = std::time::Instant::now();
     let g = mp().struve_h(&q(-1, 1), 1 << 24, R::ToEven, &mut cc);
     eprintln!("p=2^24 H_-1(minpos): {:.1} s", t.elapsed().as_secs_f64());

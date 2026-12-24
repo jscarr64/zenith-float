@@ -99,23 +99,24 @@ fn tiny_z_accepts_non_integer_order_below_the_limit() {
 
 #[test]
 #[ignore = "heavy: no result after 58 min at p = 64, pi nu at about 2^23 bits; set ZF_WEBER_NU_HEAVY=1, run under popslot"]
-fn tiny_z_accepts_non_integer_order_at_2_pow_22() {
+fn tiny_z_accepts_non_integer_order_at_2_pow_22() -> Result<(), String> {
     match std::env::var("ZF_WEBER_NU_HEAVY") {
         Ok(v) if !v.is_empty() => {}
         Ok(_) | Err(std::env::VarError::NotPresent) => {
             println!(
                 "SKIP tiny_z_accepts_non_integer_order_at_2_pow_22: ZF_WEBER_NU_HEAVY unset, nothing run"
             );
-            return;
+            return Ok(());
         }
         Err(std::env::VarError::NotUnicode(v)) => {
-            panic!("ZF_WEBER_NU_HEAVY is not unicode: {v:?}")
+            return Err(format!("ZF_WEBER_NU_HEAVY is not unicode: {v:?}"))
         }
     }
     accepted(
         &[((1 << 22) - 1, 0x517c_c1b7_2722_0a95, -4_194_367)],
         10_800,
     );
+    Ok(())
 }
 
 /// exp(nu) = 2^22 exactly is accepted: the call must not come back NaN at once. The full value takes minutes
