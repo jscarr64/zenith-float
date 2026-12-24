@@ -13,8 +13,9 @@
 //! Every rounding mode but ToOdd (nearest, ties to odd: the same as ToEven off ties; these are never ties).
 //! Expected values: mpmath 1.3.0 bessely at 3p + 256 and 3p + 768 bits, both rounding the same
 //! (ww/yz-kill-gold.py, ww/yz-kill-gold2.py).
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use zenith_float_num::{Consts, ExactNum, RoundingMode as R};
+use zenith_float_testkit::test_time;
 
 const GOLD: &str = include_str!("b2_bessel_y_kill_rows.txt");
 
@@ -98,8 +99,12 @@ fn bessel_y_series_and_hankel_recurrence_stay_fast() {
     let db = t1.elapsed();
     eprintln!("Y0(3/4) {da:?}, Y-55(1500) {db:?}");
     assert!(!a.is_nan() && !b.is_nan(), "NaN result");
-    assert!(da.as_secs_f64() <= LIMIT_S, "series took {da:?}");
-    assert!(db.as_secs_f64() <= LIMIT_S, "Hankel took {db:?}");
+    assert!(
+        test_time::within(da, Duration::from_secs(2)),
+        "series took {da:?}"
+    );
+    assert!(
+        test_time::within(db, Duration::from_secs(2)),
+        "Hankel took {db:?}"
+    );
 }
-
-const LIMIT_S: f64 = 2.0;
