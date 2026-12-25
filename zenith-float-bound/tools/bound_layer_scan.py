@@ -154,13 +154,31 @@ def git(*args):
     return subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True)
 
 
+_PREFIX = None
+
+
+def crate_prefix():
+    """ROOT's path below the git top level ("zenith-float-bound/" in the fold layout, "" standalone or outside git).
+
+    git diff paths are repo-root-relative, so without this the fold-layout scan matched the facade crate's
+    src/ and missed zenith-float-bound/src/ entirely (H10). Paths outside the prefix are not this crate's."""
+    global _PREFIX
+    if _PREFIX is None:
+        r = git("rev-parse", "--show-prefix")
+        _PREFIX = r.stdout.strip() if r.returncode == 0 else ""
+    return _PREFIX
+
+
 def parse_diff(text):
-    """yield (path, newline_no, content) for each added line"""
+    """yield (path, newline_no, content) for each added line, path crate-relative"""
     path, n = None, 0
+    prefix = crate_prefix()
     for raw in text.split("\n"):
         if raw.startswith("+++ "):
             path = raw[4:].strip()
             path = path[2:] if path.startswith("b/") else (None if path == "/dev/null" else path)
+            if path and prefix:
+                path = path[len(prefix):] if path.startswith(prefix) else None
         elif raw.startswith("--- ") or raw.startswith("diff --git"):
             continue
         elif raw.startswith("@@"):
