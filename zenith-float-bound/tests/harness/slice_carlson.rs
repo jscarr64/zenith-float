@@ -418,3 +418,41 @@ fn lambertw_w0_clip_contains_minus_one() -> Result<(), String> {
         Err(format!("{} of 24 miss -1:\n{}", bad.len(), bad.join("\n")))
     }
 }
+
+/// LW.1 at the ceiling: `prec = MAX_PRECISION` (2^24) is in range, so it is not `InvalidArgument`, but the
+/// working precision `prec + 64` lies above the ceiling and zenith-float's public `exp`/`ln`/`e` doors refuse
+/// it, so no bound can be certified: `Resource`, never a wrong value, all reals, or a false `Domain` for an
+/// in-domain ball (also with a far-gap radius, whose endpoints are formed above the ceiling). A truly
+/// out-of-domain ball at the ceiling is still `Domain`. Computing at the ceiling needs working-width
+/// `exp`/`ln`/`e` forms in zenith-float-num, which do not exist yet.
+#[test]
+fn lambertw_at_max_precision_refuses_honestly() -> Result<(), String> {
+    let one = ball(num(1), Mag::zero(), MAX_PRECISION)?;
+    for pol in [DomainPolicy::Strict, DomainPolicy::Clip] {
+        match one.lambert_w0(MAX_PRECISION, &pol) {
+            Err(BoundError::Resource { .. }) => {}
+            got => return Err(format!("W0(1) at MAX {:?}: {:?}", pol, got)),
+        }
+    }
+    let quarter = ExactNum::from_mag_parts(TOP, -1, 64).map_err(|e| format!("{:?}", e))?;
+    let neg_quarter = ball(num(0).sub_full_prec(&quarter), Mag::zero(), MAX_PRECISION)?;
+    match neg_quarter.lambert_wm1(MAX_PRECISION, &DomainPolicy::Strict) {
+        Err(BoundError::Resource { .. }) => {}
+        got => return Err(format!("Wm1(-1/4) at MAX: {:?}", got)),
+    }
+    // Radius 2^-70000 against a midpoint of 1: the endpoint exponents differ by more than EXACT_GAP, so the
+    // endpoints are rounded outward at prec + 128, above the ceiling.
+    let wide_gap = ball(num(1), mag(TOP, -70_000)?, MAX_PRECISION)?;
+    match wide_gap.lambert_w0(MAX_PRECISION, &DomainPolicy::Strict) {
+        Err(BoundError::Resource { .. }) => {}
+        got => return Err(format!("W0(1 +/- 2^-70000) at MAX: {:?}", got)),
+    }
+    let outside = ball(num(-5), Mag::zero(), MAX_PRECISION)?;
+    for br in [Branch::W0, Branch::Wm1] {
+        match call(&br, &outside, MAX_PRECISION, &DomainPolicy::Strict) {
+            Err(BoundError::Domain { .. }) => {}
+            got => return Err(format!("{:?}(-5) at MAX Strict: {:?}", br, got)),
+        }
+    }
+    Ok(())
+}

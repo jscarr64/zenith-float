@@ -8,6 +8,7 @@
 
 use core::cmp::Ordering;
 
+use zenith_float_num::working_width::WorkingWidth;
 use zenith_float_num::{Consts, ExactNum, RoundingMode, EXPONENT_MIN};
 
 use crate::ball::Ball;
@@ -234,10 +235,12 @@ fn endpoints(
             .checked_mul(2)
             .and_then(|g| prec.checked_add(g))
             .ok_or_else(|| resource(op, "endpoint precision"))?;
-        let neg = num(0).sub(&rn, p, RoundingMode::Up);
+        // Working-width forms: near the ceiling p = prec + 128 lies above MAX_PRECISION, where the public
+        // doors refuse; the bodies are the same computation, so results below the ceiling are unchanged.
+        let neg = num(0).sub_w(&rn, p, RoundingMode::Up);
         Ok((
-            Some(neg.add(m, p, RoundingMode::Down)),
-            Some(rn.add(m, p, RoundingMode::Up)),
+            Some(neg.add_w(m, p, RoundingMode::Down)),
+            Some(rn.add_w(m, p, RoundingMode::Up)),
         ))
     }
 }
