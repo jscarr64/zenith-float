@@ -132,6 +132,17 @@ pub fn wait_row<T>(rx: &std::sync::mpsc::Receiver<T>, limit: Duration) -> Result
         .map_err(row_wait_err)
 }
 
+/// Waits `window` for a result that must NOT arrive: a "not refused up front" probe, where no answer
+/// within the window is the pass and only an early refusal (which returns in milliseconds in either
+/// build) fails. Unlike [`wait_row`] the window is not multiplied in a debug build: the debug factor
+/// exists so a slow row's result still arrives and is checked, and here there is no result to check,
+/// so multiplying only sleeps (the weber nu-limit probe slept 2 x 100 s in debug for a 2 x 10 s
+/// release window, and the y_big_x precision-tier probe 2 x 30 s for 2 x 3 s). The window itself,
+/// and what counts as a refusal, are unchanged in both builds.
+pub fn wait_probe<T>(rx: &std::sync::mpsc::Receiver<T>, window: Duration) -> Option<T> {
+    rx.recv_timeout(window).ok()
+}
+
 /// Waits for one result against a deadline shared by a whole loop of rows: the caller sets
 /// `deadline = Instant::now() + wait_row_budget(limit)`, so the release budget is `limit` for the
 /// loop and a debug build waits the hang watchdog (`limit` x [`DEBUG_WATCHDOG_FACTOR`]) instead.
@@ -282,6 +293,29 @@ mod tests {
             );
             assert_eq!(wait_row_budget(huge), Duration::MAX);
         }
+    }
+
+    /// A not-refused probe waits its window in both builds, never the debug watchdog multiple:
+    /// a result arriving after the window (but inside 10x it) reads as no answer, promptly.
+    #[test]
+    fn probe_waits_its_window_not_the_debug_watchdog() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let slow = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            let _sent = tx.send(7u8);
+        });
+        let start = std::time::Instant::now();
+        let got = wait_probe(&rx, Duration::from_millis(30));
+        let waited = start.elapsed();
+        assert_eq!(got, None, "probe must not wait for the late result");
+        assert!(
+            waited < Duration::from_millis(200),
+            "probe waited {waited:?}, past its 30 ms window toward the debug watchdog"
+        );
+        let _joined = slow.join();
+        let (tx, rx) = std::sync::mpsc::channel();
+        assert!(tx.send(7u8).is_ok());
+        assert_eq!(wait_probe(&rx, Duration::from_millis(30)), Some(7));
     }
 
     /// A shared-deadline wait returns a result that arrives before the deadline, reports a missed

@@ -30,7 +30,10 @@ fn nu_at(e: i64, neg: bool) -> ExactNum {
     }
 }
 
-fn run(e: i64, neg: bool, weber: bool, p: usize, secs: u64) -> Option<ExactNum> {
+/// One row in a thread; `probe` rows pass by not answering within `secs` (not refused up front),
+/// so they wait through `test_time::wait_probe` (the window itself in both builds), while rows
+/// whose value is checked wait through `test_time::wait_row` (10x watchdog in debug).
+fn run(e: i64, neg: bool, weber: bool, p: usize, secs: u64, probe: bool) -> Option<ExactNum> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let Ok(mut cc) = Consts::new() else { return };
@@ -43,7 +46,11 @@ fn run(e: i64, neg: bool, weber: bool, p: usize, secs: u64) -> Option<ExactNum> 
         };
         let _ = tx.send(v);
     });
-    test_time::wait_row(&rx, Duration::from_secs(secs)).ok()
+    if probe {
+        test_time::wait_probe(&rx, Duration::from_secs(secs))
+    } else {
+        test_time::wait_row(&rx, Duration::from_secs(secs)).ok()
+    }
 }
 
 #[test]
@@ -53,7 +60,7 @@ fn tiny_z_refuses_non_integer_order_past_2_pow_22() {
         for neg in [false, true] {
             for weber in [true, false] {
                 let tag = format!("p={p} neg={neg} weber={weber}");
-                match run(1 << 22, neg, weber, p, 60) {
+                match run(1 << 22, neg, weber, p, 60, false) {
                     Some(v) if v.is_nan() && format!("{v:?}").contains("InvalidArgument") => {}
                     Some(v) => bad.push(format!(
                         "{tag}: got {}",
@@ -75,7 +82,7 @@ fn accepted(rows: &[(i64, u64, i64)], secs: u64) {
             for weber in [true, false] {
                 let tag = format!("E={e} neg={neg} weber={weber}");
                 let want = if neg && weber { -mag() } else { mag() };
-                match run(e, neg, weber, 64, secs) {
+                match run(e, neg, weber, 64, secs, false) {
                     Some(v) if v.compare(&want) == Some(0) => {}
                     Some(v) => bad.push(format!(
                         "{tag}: got {}",
@@ -126,7 +133,7 @@ fn tiny_z_accepts_non_integer_order_at_2_pow_22() -> Result<(), String> {
 fn tiny_z_does_not_refuse_at_2_pow_22_up_front() {
     let mut bad = Vec::new();
     for (neg, weber) in [(false, true), (true, false)] {
-        if let Some(v) = run((1 << 22) - 1, neg, weber, 64, 10) {
+        if let Some(v) = run((1 << 22) - 1, neg, weber, 64, 10, true) {
             if v.is_nan() {
                 bad.push(format!("neg={neg} weber={weber}: refused"));
             }

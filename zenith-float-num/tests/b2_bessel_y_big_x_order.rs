@@ -26,7 +26,9 @@ fn val(neg: bool, hi: u64, lo: u64, e: i64) -> ExactNum {
 }
 
 /// Y_nu(x) with nu = +-(n + 1/2), in a thread; None after secs.
-fn y(x: u64, n: u64, neg: bool, p: usize, rm: R, secs: u64) -> Option<ExactNum> {
+/// `probe` rows pass by not answering within `secs` (not refused up front) and wait through
+/// `test_time::wait_probe`; checked rows wait through `test_time::wait_row` (10x watchdog in debug).
+fn y(x: u64, n: u64, neg: bool, p: usize, rm: R, secs: u64, probe: bool) -> Option<ExactNum> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let Ok(mut cc) = Consts::new() else { return };
@@ -34,7 +36,11 @@ fn y(x: u64, n: u64, neg: bool, p: usize, rm: R, secs: u64) -> Option<ExactNum> 
         let nu = if neg { -nu } else { nu };
         let _ = tx.send(ExactNum::from_u64(x, 64).bessel_y(&nu, p, rm, &mut cc));
     });
-    test_time::wait_row(&rx, Duration::from_secs(secs)).ok()
+    if probe {
+        test_time::wait_probe(&rx, Duration::from_secs(secs))
+    } else {
+        test_time::wait_row(&rx, Duration::from_secs(secs)).ok()
+    }
 }
 
 fn show(v: &ExactNum) -> String {
@@ -170,7 +176,7 @@ fn hankel_takes_nu_squared_up_to_p_times_2x() {
     let mut bad = Vec::new();
     for (x, n, neg, p, rm, want) in rows {
         let tag = format!("x={x} n={n} neg={neg} p={p} {rm:?}");
-        match y(x, n, neg, p, rm, 120) {
+        match y(x, n, neg, p, rm, 120, false) {
             Some(v) if v.compare(&want) == Some(0) => {}
             Some(v) => bad.push(format!("{tag}: got {}", show(&v))),
             None => bad.push(format!("{tag}: over 120 s")),
@@ -393,7 +399,7 @@ fn small_precisions_round_like_mpfr() {
     for (x, n, neg, p, golds) in rows {
         for (rm, (s, m, e)) in [R::ToEven, R::Up, R::Down].into_iter().zip(golds) {
             let tag = format!("x={x} n={n} neg={neg} p={p} {rm:?}");
-            match y(x, n, neg, p, rm, 120) {
+            match y(x, n, neg, p, rm, 120, false) {
                 Some(v) if v.compare(&val(s, 0, m, e)) == Some(0) => {}
                 Some(v) => bad.push(format!("{tag}: got {}", show(&v))),
                 None => bad.push(format!("{tag}: over 120 s")),
@@ -411,7 +417,7 @@ fn precision_tier_2_pow_24() {
     let mut bad = Vec::new();
     for p in [(1usize << 24) + 1, (1 << 32) - 1, 1 << 32] {
         for neg in [false, true] {
-            match y(X40, 0, neg, p, R::ToEven, 60) {
+            match y(X40, 0, neg, p, R::ToEven, 60, false) {
                 Some(v) if v.is_nan() && v.err() == Some(Error::InvalidArgument) => {}
                 Some(v) => bad.push(format!("p={p} neg={neg}: got {}", show(&v))),
                 None => bad.push(format!("p={p} neg={neg}: over 60 s")),
@@ -419,7 +425,7 @@ fn precision_tier_2_pow_24() {
         }
     }
     for neg in [false, true] {
-        if let Some(v) = y(X40, 0, neg, 1 << 24, R::ToEven, 3) {
+        if let Some(v) = y(X40, 0, neg, 1 << 24, R::ToEven, 3, true) {
             if v.is_nan() {
                 bad.push(format!("p=2^24 neg={neg}: refused {}", show(&v)));
             }
