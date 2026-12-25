@@ -3,7 +3,7 @@
 //! Oracle: tests/goldens/slices/elementary/elementary_rows.txt
 //! (scripts/gen_elementary_goldens.py: python-flint arb image enclosures, mpmath sampled inside),
 //! plus hand rows for domain edges, the precision ceiling and radius shrinkage.
-//! COVERS: Ball::ln, Ball::log2, Ball::log10, Ball::log1p, Ball::exp, Ball::expm1
+//! COVERS: Ball::ln, Ball::log2, Ball::log10, Ball::log1p, Ball::exp, Ball::expm1, Ball::sin, Ball::cos, Ball::tan, Ball::asin, Ball::acos, Ball::atan
 
 use std::fs;
 
@@ -17,7 +17,7 @@ use zenith_float_bound::tri::Tri;
 use zenith_float_bound::MAX_PRECISION;
 use zenith_float_num::{Consts, ExactNum, RoundingMode};
 
-const GOLD_ROWS: usize = 566;
+const GOLD_ROWS: usize = 1024;
 
 fn num(v: i64) -> ExactNum {
     ExactNum::from(v)
@@ -128,6 +128,12 @@ fn call(
         ("log1p", None) => x.log1p(prec, policy),
         ("exp", None) => x.exp(prec),
         ("expm1", None) => x.expm1(prec),
+        ("sin", None) => x.sin(prec),
+        ("cos", None) => x.cos(prec),
+        ("tan", None) => x.tan(prec, policy),
+        ("asin", None) => x.asin(prec, policy),
+        ("acos", None) => x.acos(prec, policy),
+        ("atan", None) => x.atan(prec),
         _ => Err(BoundError::InvalidArgument {
             op: "slice_elementary harness",
             detail: "unknown gold row function",
@@ -427,5 +433,68 @@ fn elementary_exp_ceiling() -> Result<(), String> {
     match zero.exp(MAX_PRECISION) {
         Ok(b) if b.is_exact() && b.prec() == MAX_PRECISION => Ok(()),
         got => Err(format!("exp(0) at MAX_PRECISION: {:?}", got)),
+    }
+}
+
+/// 16.S3.4 trig edges: a peak inside the ball is contained exactly (sin over [1, 2] contains 1,
+/// cos over [5/2, 7/2] contains -1), a tan pole is Domain/all-reals, asin clips, acos decreases.
+#[test]
+fn elementary_trig_edges() -> Result<(), String> {
+    let half = Mag::finite(0x8000_0000_0000_0000, 0).map_err(|e| format!("{:?}", e))?;
+    let peak = ball(num(3).div(&num(2), 64, RoundingMode::ToEven), half, 53)?;
+    let s = peak.sin(53).map_err(|e| format!("{:?}", e))?;
+    want_contains("sin([1,2]) contains 1", &s, &num(1))?;
+    let half = Mag::finite(0x8000_0000_0000_0000, 0).map_err(|e| format!("{:?}", e))?;
+    let trough = ball(num(3), half, 53)?;
+    let c = trough.cos(53).map_err(|e| format!("{:?}", e))?;
+    want_contains("cos([5/2,7/2]) contains -1", &c, &num(-1))?;
+    let half = Mag::finite(0x8000_0000_0000_0000, 0).map_err(|e| format!("{:?}", e))?;
+    let pole = ball(num(3).div(&num(2), 64, RoundingMode::ToEven), half, 53)?;
+    match pole.tan(53, &DomainPolicy::Strict) {
+        Err(BoundError::Domain { .. }) => {}
+        got => return Err(format!("tan([1,2]) strict: {:?}", got)),
+    }
+    match pole.tan(53, &DomainPolicy::Clip) {
+        Ok(b) if !b.is_informative() => {}
+        got => return Err(format!("tan([1,2]) clip: {:?}", got)),
+    }
+    let two = exact(num(2), 53)?;
+    match two.asin(53, &DomainPolicy::Strict) {
+        Err(BoundError::Domain { .. }) => {}
+        got => return Err(format!("asin(2) strict: {:?}", got)),
+    }
+    match two.asin(53, &DomainPolicy::Clip) {
+        Err(BoundError::Domain { .. }) => {}
+        got => return Err(format!("asin(2) clip: {:?}", got)),
+    }
+    let one = exact(num(1), 53)?;
+    let a = one
+        .acos(53, &DomainPolicy::Strict)
+        .map_err(|e| format!("{:?}", e))?;
+    if !a.is_exact() {
+        return Err(format!("acos(1) not exact: {:?}", a));
+    }
+    Ok(())
+}
+
+/// 16.S3.4 ceiling: sin(1) at MAX_PRECISION is Resource, the all-reals sin hull and a tan pole
+/// still decide exactly there.
+#[test]
+fn elementary_trig_ceiling() -> Result<(), String> {
+    let one = exact(num(1), 53)?;
+    match one.sin(MAX_PRECISION) {
+        Err(BoundError::Resource { .. }) => {}
+        got => return Err(format!("sin(1) at MAX_PRECISION: {:?}", got)),
+    }
+    let all = Ball::all_reals(53).map_err(|e| format!("{:?}", e))?;
+    match all.sin(MAX_PRECISION) {
+        Ok(b) if b.is_informative() && b.prec() == MAX_PRECISION => {}
+        got => return Err(format!("sin(all reals) at MAX_PRECISION: {:?}", got)),
+    }
+    let half = Mag::finite(0x8000_0000_0000_0000, 0).map_err(|e| format!("{:?}", e))?;
+    let pole = ball(num(3).div(&num(2), 64, RoundingMode::ToEven), half, 53)?;
+    match pole.tan(MAX_PRECISION, &DomainPolicy::Strict) {
+        Err(BoundError::Domain { .. }) => Ok(()),
+        got => Err(format!("tan pole at MAX_PRECISION: {:?}", got)),
     }
 }

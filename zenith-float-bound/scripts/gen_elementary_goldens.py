@@ -339,7 +339,27 @@ DOMAINS = {
     "log1p": ("gt_m1_open", None),
     "exp": ("all", None),
     "expm1": ("all", None),
+    "sin": ("all", ("exact", MINUS_ONE, ONE)),
+    "cos": ("all", ("exact", MINUS_ONE, ONE)),
+    "atan": ("all", ("pi_half",)),
+    "tan": ("tan", None),
+    "asin": ("closed_unit", ("pi_half",)),
+    "acos": ("closed_unit", ("pi",)),
 }
+
+
+def hull_bounds(hull, prec):
+    """Exact (LLO, HHI) for an all-reals input hull: ('exact', llo, hhi), ('pi_half',) for
+    [-pi/2, pi/2], ('pi',) for [0, pi]; pi ends are arb brackets at prec + GUARD."""
+    from flint import arb, ctx
+    if hull[0] == "exact":
+        return hull[1], hull[2]
+    ctx.prec = prec + GUARD
+    pi_up = dy_of_arb(arb.pi().upper())
+    if hull[0] == "pi":
+        return ZERO, pi_up
+    half = dy(pi_up[0], pi_up[1] - 1)
+    return dy_neg(half), half
 
 
 def outcome(fn, policy, xm, xr, prec, ym=None, yr=None):
@@ -348,10 +368,14 @@ def outcome(fn, policy, xm, xr, prec, ym=None, yr=None):
     if xr is None:   # all-reals input
         if kind == "all" or not strict:
             if hull is not None:
-                return ("ok",) + image(fn, hull[0], hull[1], prec)
+                return ("ok",) + hull_bounds(hull, prec)
             return ("allreals",)
         return ("domain",)
     lo, hi = dy_sub(xm, xr), dy_add(xm, xr)
+    if kind == "tan":
+        if critical_inside(1, lo, hi) or critical_inside(3, lo, hi):
+            return ("domain",) if strict else ("allreals",)
+        return ("ok",) + image(fn, lo, hi, prec)
     if kind == "pos_open":
         if dy_cmp(hi, ZERO) <= 0:
             return ("domain",)
@@ -439,6 +463,28 @@ def rows():
         out.append(("expm1", ("none",), PRECS, x, z, None, None))
     for xm, xr in [(z, dy(1, -10)), (z, ONE), (MINUS_ONE, dy(1, -1))]:
         out.append(("expm1", ("none",), PRECS, xm, xr, None, None))
+    for fn in ("sin", "cos"):
+        for x in [z, ONE, MINUS_ONE, dy(3), dy(-3), dy(10), dy(100), dy(1, 100), dy(-1, 100), dy(1, -1)]:
+            out.append((fn, ("none",), PRECS, x, z, None, None))
+        for xm, xr in [(z, ONE), (dy(3, -1), dy(1, -1)), (z, dy(2)), (z, dy(4)), (dy(10), ONE), (MINUS_ONE, dy(1, -1))]:
+            out.append((fn, ("none",), PRECS, xm, xr, None, None))
+        out.append((fn, ("none",), (1, 53), z, None, None, None))
+    for x in [z, ONE, MINUS_ONE, dy(2), dy(10), dy(-10)]:
+        out.append(("tan", ("strict", "clip"), PRECS, x, z, None, None))
+    for xm, xr in [(z, ONE), (dy(3, -1), dy(1, -1)), (dy(2), ONE), (MINUS_ONE, dy(1, -1)), (dy(5), ONE)]:
+        out.append(("tan", ("strict", "clip"), PRECS, xm, xr, None, None))
+    out.append(("tan", ("strict", "clip"), (1, 53), z, None, None, None))
+    for fn in ("asin", "acos"):
+        for x in [z, ONE, MINUS_ONE, dy(1, -1), dy(-1, -1), dy(2), dy(-2)]:
+            out.append((fn, ("strict", "clip"), PRECS, x, z, None, None))
+        for xm, xr in [(z, ONE), (z, dy(2)), (dy(1, -1), ONE), (dy(2), ONE), (dy(3), ONE)]:
+            out.append((fn, ("strict", "clip"), PRECS, xm, xr, None, None))
+        out.append((fn, ("strict", "clip"), (1, 53), z, None, None, None))
+    for x in [z, ONE, MINUS_ONE, dy(10), dy(-10), dy(1, 100)]:
+        out.append(("atan", ("none",), PRECS, x, z, None, None))
+    for xm, xr in [(z, ONE), (z, dy(100))]:
+        out.append(("atan", ("none",), PRECS, xm, xr, None, None))
+    out.append(("atan", ("none",), (1, 53), z, None, None, None))
     return out
 
 

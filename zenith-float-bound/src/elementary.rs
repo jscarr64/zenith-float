@@ -44,6 +44,12 @@ enum Kernel {
     Log1p,
     Log2,
     Log10,
+    Sin,
+    Cos,
+    Tan,
+    Asin,
+    Acos,
+    Atan,
 }
 
 impl Kernel {
@@ -55,6 +61,12 @@ impl Kernel {
             Kernel::Log1p => x.log1p(wp, rm, cc),
             Kernel::Log2 => x.log2(wp, rm, cc),
             Kernel::Log10 => x.log10(wp, rm, cc),
+            Kernel::Sin => x.sin(wp, rm, cc),
+            Kernel::Cos => x.cos(wp, rm, cc),
+            Kernel::Tan => x.tan(wp, rm, cc),
+            Kernel::Asin => x.asin(wp, rm, cc),
+            Kernel::Acos => x.acos(wp, rm, cc),
+            Kernel::Atan => x.atan(wp, rm, cc),
         }
     }
 }
@@ -68,6 +80,15 @@ enum DomainKind {
     PosOpen,
     /// `(-1, inf)` (`log1p`).
     GtMinusOne,
+    /// `[-1, 1]` (`asin`, `acos`).
+    ClosedUnit,
+}
+
+/// Whether a monotone kernel increases or decreases on its domain.
+#[derive(Debug, PartialEq, Eq)]
+enum Direction {
+    Increasing,
+    Decreasing,
 }
 
 impl Ball {
@@ -82,13 +103,16 @@ impl Ball {
     /// `MAX_PRECISION` and no exact value applies (16.S3.2).
     pub fn ln(&self, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
         monotone(
-            "Ball::ln",
-            &Kernel::Ln,
+            &Spec {
+                op: "Ball::ln",
+                kernel: Kernel::Ln,
+                direction: Direction::Increasing,
+                kind: DomainKind::PosOpen,
+                special: Some((1, 0)),
+            },
             self,
             prec,
             Some(policy),
-            &DomainKind::PosOpen,
-            Some((1, 0)),
         )
     }
 
@@ -96,13 +120,16 @@ impl Ball {
     /// `log2(1 +- 0)` is exactly `0 +- 0`.
     pub fn log2(&self, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
         monotone(
-            "Ball::log2",
-            &Kernel::Log2,
+            &Spec {
+                op: "Ball::log2",
+                kernel: Kernel::Log2,
+                direction: Direction::Increasing,
+                kind: DomainKind::PosOpen,
+                special: Some((1, 0)),
+            },
             self,
             prec,
             Some(policy),
-            &DomainKind::PosOpen,
-            Some((1, 0)),
         )
     }
 
@@ -110,13 +137,16 @@ impl Ball {
     /// `log10(1 +- 0)` is exactly `0 +- 0`.
     pub fn log10(&self, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
         monotone(
-            "Ball::log10",
-            &Kernel::Log10,
+            &Spec {
+                op: "Ball::log10",
+                kernel: Kernel::Log10,
+                direction: Direction::Increasing,
+                kind: DomainKind::PosOpen,
+                special: Some((1, 0)),
+            },
             self,
             prec,
             Some(policy),
-            &DomainKind::PosOpen,
-            Some((1, 0)),
         )
     }
 
@@ -129,13 +159,16 @@ impl Ball {
     /// As [`Ball::ln`].
     pub fn log1p(&self, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
         monotone(
-            "Ball::log1p",
-            &Kernel::Log1p,
+            &Spec {
+                op: "Ball::log1p",
+                kernel: Kernel::Log1p,
+                direction: Direction::Increasing,
+                kind: DomainKind::GtMinusOne,
+                special: Some((0, 0)),
+            },
             self,
             prec,
             Some(policy),
-            &DomainKind::GtMinusOne,
-            Some((0, 0)),
         )
     }
 
@@ -147,13 +180,16 @@ impl Ball {
     /// `InvalidArgument` for a bad `prec`; `Resource` at the ceiling (16.S3.2).
     pub fn exp(&self, prec: Precision) -> BoundResult<Ball> {
         monotone(
-            "Ball::exp",
-            &Kernel::Exp,
+            &Spec {
+                op: "Ball::exp",
+                kernel: Kernel::Exp,
+                direction: Direction::Increasing,
+                kind: DomainKind::All,
+                special: Some((0, 1)),
+            },
             self,
             prec,
             None,
-            &DomainKind::All,
-            Some((0, 1)),
         )
     }
 
@@ -164,30 +200,208 @@ impl Ball {
     /// As [`Ball::exp`].
     pub fn expm1(&self, prec: Precision) -> BoundResult<Ball> {
         monotone(
-            "Ball::expm1",
-            &Kernel::Expm1,
+            &Spec {
+                op: "Ball::expm1",
+                kernel: Kernel::Expm1,
+                direction: Direction::Increasing,
+                kind: DomainKind::All,
+                special: Some((0, 0)),
+            },
             self,
             prec,
             None,
-            &DomainKind::All,
-            Some((0, 0)),
         )
+    }
+    /// Sine of the ball (CONTRACT 16.S3.4); no domain restriction, so no `DomainPolicy` (16.S3.1).
+    /// The enclosure is endpoint evaluation plus the exact extremum `+-1` when a critical point
+    /// lies inside, decided by the sign of `cos` at the endpoints; an interval at least `2 pi` wide
+    /// (or an unbounded radius) is exactly `[-1, 1]`. `sin(0 +- 0)` is exactly `0 +- 0`.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec`; `Resource` at the ceiling (16.S3.2), except the exact
+    /// `[-1, 1]` hull and `sin(0)`, which return at every valid `prec`.
+    pub fn sin(&self, prec: Precision) -> BoundResult<Ball> {
+        trig("Ball::sin", true, self, prec)
+    }
+
+    /// Cosine of the ball (CONTRACT 16.S3.4); enclosure as [`Ball::sin`] with the roles of `sin`
+    /// and `cos` exchanged. `cos(0 +- 0)` is exactly `1 +- 0`.
+    ///
+    /// # Errors
+    /// As [`Ball::sin`].
+    pub fn cos(&self, prec: Precision) -> BoundResult<Ball> {
+        trig("Ball::cos", false, self, prec)
+    }
+
+    /// Tangent of the ball, domain excluding `pi/2 + k pi` (CONTRACT 10.2d, 16.S3.4). A pole inside
+    /// the ball is decided by the sign of `cos` at the endpoints (an interval at least `pi` wide
+    /// always contains a pole): `Strict` returns `Domain`, `Clip` the all-reals ball. When the sign
+    /// cannot be decided within the sign-precision cap, "cannot exclude" counts as "contains"
+    /// (10.2d). `tan(0 +- 0)` is exactly `0 +- 0`.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec`; `Domain` per `policy`; `Resource` at the ceiling when no
+    /// pole is present (16.S3.2).
+    pub fn tan(&self, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
+        const OP: &str = "Ball::tan";
+        check_prec(OP, prec)?;
+        if self.rad().is_zero() && cmp(self.mid(), &num(0)) == Some(Ordering::Equal) {
+            return Ball::exact(num(0), prec);
+        }
+        let strict = is_strict(policy);
+        let Some((lo, hi)) = endpoints(OP, self, prec)? else {
+            return unbounded(OP, prec, strict);
+        };
+        let mut cc = consts(OP)?;
+        if pole_inside(&lo, &hi, &mut cc) {
+            return unbounded(OP, prec, strict);
+        }
+        let wp = working_prec(OP, prec)?;
+        let l = Kernel::Tan.eval(&lo, wp, RoundingMode::Down, &mut cc);
+        let h = Kernel::Tan.eval(&hi, wp, RoundingMode::Up, &mut cc);
+        result_interval(OP, &l, &h, prec)
+    }
+
+    /// Inverse sine of the ball, closed domain `[-1, 1]` (CONTRACT 10.2b, 16.S3.4). `Strict`
+    /// returns `Domain` when any point lies outside `[-1, 1]` (an exact touch is inside); `Clip`
+    /// encloses over the intersection and returns `Domain` only when it is empty.
+    /// `asin(0 +- 0)` is exactly `0 +- 0`.
+    ///
+    /// # Errors
+    /// As [`Ball::ln`].
+    pub fn asin(&self, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
+        monotone(
+            &Spec {
+                op: "Ball::asin",
+                kernel: Kernel::Asin,
+                direction: Direction::Increasing,
+                kind: DomainKind::ClosedUnit,
+                special: Some((0, 0)),
+            },
+            self,
+            prec,
+            Some(policy),
+        )
+    }
+
+    /// Inverse cosine of the ball, closed domain `[-1, 1]`, decreasing; domain rules and errors as
+    /// [`Ball::asin`]. `acos(1 +- 0)` is exactly `0 +- 0`.
+    pub fn acos(&self, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
+        monotone(
+            &Spec {
+                op: "Ball::acos",
+                kernel: Kernel::Acos,
+                direction: Direction::Decreasing,
+                kind: DomainKind::ClosedUnit,
+                special: Some((1, 0)),
+            },
+            self,
+            prec,
+            Some(policy),
+        )
+    }
+
+    /// Inverse tangent of the ball (CONTRACT 16.S3.4); no domain restriction, so no `DomainPolicy`.
+    /// An unbounded radius is the hull `[-pi/2, pi/2]`. `atan(0 +- 0)` is exactly `0 +- 0`.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec`; `Resource` at the ceiling (16.S3.2), except the exact
+    /// hull and `atan(0)`.
+    pub fn atan(&self, prec: Precision) -> BoundResult<Ball> {
+        const OP: &str = "Ball::atan";
+        check_prec(OP, prec)?;
+        if self.rad().is_zero() && cmp(self.mid(), &num(0)) == Some(Ordering::Equal) {
+            return Ball::exact(num(0), prec);
+        }
+        match endpoints(OP, self, prec)? {
+            None => {
+                let mut cc = consts(OP)?;
+                let p = prec
+                    .checked_add(GUARD_BITS)
+                    .map_or(MAX_PRECISION, |w| w.min(MAX_PRECISION));
+                let half_pi_up = cc.pi(p, RoundingMode::Up).ldexp_w(-1, p, RoundingMode::Up);
+                let l = num(0).sub_full_prec(&half_pi_up);
+                result_interval(OP, &l, &half_pi_up, prec)
+            }
+            Some(_) => monotone(
+                &Spec {
+                    op: OP,
+                    kernel: Kernel::Atan,
+                    direction: Direction::Increasing,
+                    kind: DomainKind::All,
+                    special: Some((0, 0)),
+                },
+                self,
+                prec,
+                None,
+            ),
+        }
     }
 }
 
-/// A monotone increasing function on its domain: exact domain decision (10.2c), then the certified
-/// endpoint enclosure of 16.S3.2. `special` is an exact point value `(a, b)` with `f(a) = b`,
-/// returned exactly at every valid `prec` including the ceiling. `policy` is `None` exactly for
-/// the unrestricted domain, matching the public signatures (16.S3.1).
-fn monotone(
-    op: &'static str,
+/// Certified image ends of a monotone kernel over `[lo, hi]`.
+fn eval_ends(
     kernel: &Kernel,
+    direction: &Direction,
+    lo: &ExactNum,
+    hi: &ExactNum,
+    wp: Precision,
+    cc: &mut Consts,
+) -> (ExactNum, ExactNum) {
+    match direction {
+        Direction::Increasing => (
+            kernel.eval(lo, wp, RoundingMode::Down, cc),
+            kernel.eval(hi, wp, RoundingMode::Up, cc),
+        ),
+        Direction::Decreasing => (
+            kernel.eval(hi, wp, RoundingMode::Down, cc),
+            kernel.eval(lo, wp, RoundingMode::Up, cc),
+        ),
+    }
+}
+
+fn max_num(a: ExactNum, b: ExactNum) -> ExactNum {
+    if cmp(&a, &b) == Some(Ordering::Less) {
+        b
+    } else {
+        a
+    }
+}
+
+fn min_num(a: ExactNum, b: ExactNum) -> ExactNum {
+    if cmp(&a, &b) == Some(Ordering::Greater) {
+        b
+    } else {
+        a
+    }
+}
+
+/// The fixed shape of one monotone elementary function (16.S3.1 to 16.S3.4).
+struct Spec {
+    op: &'static str,
+    kernel: Kernel,
+    direction: Direction,
+    kind: DomainKind,
+    /// Exact point value `(a, b)` with `f(a) = b`, returned exactly at every valid `prec`.
+    special: Option<(i64, i64)>,
+}
+
+/// A monotone function on its domain: exact domain decision (10.2c), then the certified
+/// endpoint enclosure of 16.S3.2. `policy` is `None` exactly for the unrestricted domain,
+/// matching the public signatures (16.S3.1).
+fn monotone(
+    spec: &Spec,
     x: &Ball,
     prec: Precision,
     policy: Option<&DomainPolicy>,
-    kind: &DomainKind,
-    special: Option<(i64, i64)>,
 ) -> BoundResult<Ball> {
+    let (op, kernel, direction, kind, special) = (
+        spec.op,
+        &spec.kernel,
+        &spec.direction,
+        &spec.kind,
+        spec.special,
+    );
     check_prec(op, prec)?;
     if let Some((a, b)) = special {
         if x.rad().is_zero() && cmp(x.mid(), &num(a)) == Some(Ordering::Equal) {
@@ -196,7 +410,7 @@ fn monotone(
     }
     let strict = policy.is_some_and(is_strict);
     let threshold = match kind {
-        DomainKind::All => None,
+        DomainKind::All | DomainKind::ClosedUnit => None,
         DomainKind::PosOpen => Some(0),
         DomainKind::GtMinusOne => Some(-1),
     };
@@ -209,10 +423,33 @@ fn monotone(
             return unbounded(op, prec, strict);
         }
     }
+    if *kind == DomainKind::ClosedUnit {
+        let (lo_vs_m1, hi_vs_m1) = endpoint_signs(x, -1);
+        let (lo_vs_1, hi_vs_1) = endpoint_signs(x, 1);
+        if hi_vs_m1 == Ordering::Less || lo_vs_1 == Ordering::Greater {
+            return Err(domain(op, "the ball misses [-1, 1]"));
+        }
+        if strict && (lo_vs_m1 == Ordering::Less || hi_vs_1 == Ordering::Greater) {
+            return Err(domain(op, "input reaches outside [-1, 1]"));
+        }
+    }
     let wp = working_prec(op, prec)?;
     let Some((lo, hi)) = endpoints(op, x, prec)? else {
-        // An infinite or out-of-range radius: the image is unbounded above for this family.
+        // An infinite or out-of-range radius. For the closed unit domain under Clip the clipped
+        // interval is all of [-1, 1]; for the other monotone families here the image is unbounded.
+        if *kind == DomainKind::ClosedUnit && !strict {
+            let mut cc = consts(op)?;
+            let (l, h) = eval_ends(kernel, direction, &num(-1), &num(1), wp, &mut cc);
+            return result_interval(op, &l, &h, prec);
+        }
         return Ball::all_reals(prec);
+    };
+    let (lo, hi) = if *kind == DomainKind::ClosedUnit {
+        // Clip the outward-rounded endpoints into [-1, 1]: sound, since the true clipped interval
+        // lies inside, and it absorbs an exact touch rounded outward.
+        (max_num(lo, num(-1)), min_num(hi, num(1)))
+    } else {
+        (lo, hi)
     };
     if let Some(c) = threshold {
         // A rounded endpoint across the open boundary cannot be evaluated; that needs the exact
@@ -227,9 +464,142 @@ fn monotone(
         }
     }
     let mut cc = consts(op)?;
-    let l = kernel.eval(&lo, wp, RoundingMode::Down, &mut cc);
-    let h = kernel.eval(&hi, wp, RoundingMode::Up, &mut cc);
+    let (l, h) = eval_ends(kernel, direction, &lo, &hi, wp, &mut cc);
     result_interval(op, &l, &h, prec)
+}
+
+/// Sign-precision cap for critical-point / pole decisions: signs are evaluated at doubling
+/// precision from 128 bits to this cap. A sign still undecided there means the endpoint lies
+/// within about `2^-65536` of a critical point or pole; the documented fallbacks apply (16.S3.4).
+const SIGN_CAP: Precision = 1 << 16;
+
+/// The decided sign of a kernel value at `x`, or `None` when undecided up to `SIGN_CAP`:
+/// positive when the `Down` value is positive, negative when the `Up` value is negative
+/// (correct rounding makes both tests exact).
+fn kernel_sign(kernel: &Kernel, x: &ExactNum, cc: &mut Consts) -> Option<Ordering> {
+    let mut wp: Precision = 128;
+    loop {
+        let down = kernel.eval(x, wp, RoundingMode::Down, cc);
+        if finite(&down) && !down.is_zero() && !down.is_negative() {
+            return Some(Ordering::Greater);
+        }
+        let up = kernel.eval(x, wp, RoundingMode::Up, cc);
+        if finite(&up) && up.is_negative() {
+            return Some(Ordering::Less);
+        }
+        if wp >= SIGN_CAP {
+            return None;
+        }
+        wp = wp.checked_mul(2).map_or(SIGN_CAP, |w| w.min(SIGN_CAP));
+    }
+}
+
+/// Whether `[lo, hi]` contains a pole of `tan` (`pi/2 + k pi`), or one cannot be excluded
+/// (CONTRACT 10.2d). An interval at least `pi` wide always contains a pole; below that width the
+/// sign of `cos` at the endpoints decides (zeros of `cos` are `pi` apart, so equal signs with
+/// width below `pi` exclude a zero, and opposite signs force one by continuity).
+fn pole_inside(lo: &ExactNum, hi: &ExactNum, cc: &mut Consts) -> bool {
+    let width = hi.sub_full_prec(lo);
+    if !finite(&width) || cmp(&width, &num(4)) != Some(Ordering::Less) {
+        return true; // width >= 4 > pi, or unbounded
+    }
+    let pi_lo = cc.pi(128, RoundingMode::Down);
+    if cmp(&width, &pi_lo) != Some(Ordering::Less) {
+        return true; // width >= pi_lo: a pole is present or cannot be excluded
+    }
+    match (
+        kernel_sign(&Kernel::Cos, lo, cc),
+        kernel_sign(&Kernel::Cos, hi, cc),
+    ) {
+        (Some(a), Some(b)) => a != b,
+        _ => true,
+    }
+}
+
+/// `sin` (`is_sin`) or `cos` enclosure (16.S3.4).
+fn trig(op: &'static str, is_sin: bool, x: &Ball, prec: Precision) -> BoundResult<Ball> {
+    check_prec(op, prec)?;
+    if x.rad().is_zero() && cmp(x.mid(), &num(0)) == Some(Ordering::Equal) {
+        return Ball::exact(num(if is_sin { 0 } else { 1 }), prec);
+    }
+    let Some((lo, hi)) = endpoints(op, x, prec)? else {
+        return result_interval(op, &num(-1), &num(1), prec);
+    };
+    let mut cc = consts(op)?;
+    let width = hi.sub_full_prec(&lo);
+    let pi_lo = cc.pi(128, RoundingMode::Down);
+    let pi_hi = cc.pi(128, RoundingMode::Up);
+    let two_pi_lo = pi_lo.add_full_prec(&pi_lo);
+    if !finite(&width) || cmp(&width, &two_pi_lo) != Some(Ordering::Less) {
+        // At least 2 pi wide (or undecided against 2 pi_lo, within an ulp of it): image is [-1, 1]
+        // up to that ulp, and [-1, 1] is always a sound hull.
+        return result_interval(op, &num(-1), &num(1), prec);
+    }
+    let wp = working_prec(op, prec)?;
+    let mid = x.mid().add_full_prec(&num(0));
+    let (l, h) = if cmp(&width, &pi_hi) != Some(Ordering::Less) {
+        // pi <= width < 2 pi: split at the ball midpoint; each half is below pi wide and goes
+        // through the sign-decided path (or its [-1, 1] fallback when that cannot be proved).
+        let (l1, h1) = trig_interval(is_sin, &lo, &mid, wp, &mut cc);
+        let (l2, h2) = trig_interval(is_sin, &mid, &hi, wp, &mut cc);
+        (min_num(l1, l2), max_num(h1, h2))
+    } else if cmp(&width, &pi_lo) != Some(Ordering::Less) {
+        // Width undecided against pi (within an ulp of it): the image width is at least about 1,
+        // and [-1, 1] is the sound hull.
+        (num(-1), num(1))
+    } else {
+        trig_interval(is_sin, &lo, &hi, wp, &mut cc)
+    };
+    result_interval(op, &l, &h, prec)
+}
+
+/// Certified `[L, H]` for `sin`/`cos` over `[lo, hi]` with `hi - lo < pi` (the caller proves it;
+/// when the sign path cannot be used the Lipschitz hull, clamped to `[-1, 1]`, is returned).
+fn trig_interval(
+    is_sin: bool,
+    lo: &ExactNum,
+    hi: &ExactNum,
+    wp: Precision,
+    cc: &mut Consts,
+) -> (ExactNum, ExactNum) {
+    let width = hi.sub_full_prec(lo);
+    let pi_lo = cc.pi(128, RoundingMode::Down);
+    if !finite(&width) || cmp(&width, &pi_lo) != Some(Ordering::Less) {
+        return (num(-1), num(1));
+    }
+    let (f, deriv) = if is_sin {
+        (&Kernel::Sin, &Kernel::Cos)
+    } else {
+        (&Kernel::Cos, &Kernel::Sin)
+    };
+    let signs = (kernel_sign(deriv, lo, cc), kernel_sign(deriv, hi, cc));
+    let f_lo_down = f.eval(lo, wp, RoundingMode::Down, cc);
+    let f_lo_up = f.eval(lo, wp, RoundingMode::Up, cc);
+    let f_hi_down = f.eval(hi, wp, RoundingMode::Down, cc);
+    let f_hi_up = f.eval(hi, wp, RoundingMode::Up, cc);
+    // For sin the derivative is cos; for cos it is -sin, which flips both signs. `rising` is the
+    // sign of the derivative at lo, `falling` at hi, in derivative terms.
+    let (d_lo, d_hi) = if is_sin {
+        signs
+    } else {
+        (
+            signs.0.map(Ordering::reverse),
+            signs.1.map(Ordering::reverse),
+        )
+    };
+    match (d_lo, d_hi) {
+        (Some(Ordering::Greater), Some(Ordering::Greater)) => (f_lo_down, f_hi_up),
+        (Some(Ordering::Less), Some(Ordering::Less)) => (f_hi_down, f_lo_up),
+        (Some(Ordering::Greater), Some(Ordering::Less)) => (min_num(f_lo_down, f_hi_down), num(1)),
+        (Some(Ordering::Less), Some(Ordering::Greater)) => (num(-1), max_num(f_lo_up, f_hi_up)),
+        _ => {
+            // An endpoint within about 2^-SIGN_CAP of a critical point: Lipschitz hull
+            // f(lo) +- width (|f'| <= 1), clamped to [-1, 1]. Sound, documented in 16.S3.4.
+            let l = f_lo_down.sub(&width, wp, RoundingMode::Down);
+            let h = f_lo_up.add(&width, wp, RoundingMode::Up);
+            (max_num(l, num(-1)), min_num(h, num(1)))
+        }
+    }
 }
 
 fn check_prec(op: &'static str, prec: Precision) -> BoundResult<()> {
