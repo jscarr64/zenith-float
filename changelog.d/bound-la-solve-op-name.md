@@ -1,0 +1,1 @@
+- zenith-float-bound (ball layer slice 5, H09): `BallMat::solve` and `BallMat::solve_mat` refusals now name the outer operation in `BoundError::op` (e.g. `Singular` from the zero matrix reports `op = "BallMat::solve"`, detail `"singular"`), instead of leaking the inner `BallLu::solve` they delegate to; variant and detail are unchanged.

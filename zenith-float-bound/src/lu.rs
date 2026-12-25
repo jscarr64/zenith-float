@@ -569,7 +569,10 @@ impl BallMat {
         if b.len() != self.nrows() {
             return Err(mismatch(OP, "b_len"));
         }
-        let naive = self.lu(prec)?.solve(b, prec)?;
+        let naive = self
+            .lu(prec)
+            .and_then(|lu| lu.solve(b, prec))
+            .map_err(|e| e.with_op(OP))?;
         Ok(refine_solve(OP, self, b, prec, naive))
     }
 
@@ -592,7 +595,7 @@ impl BallMat {
             .checked_mul(m)
             .ok_or_else(|| resource(OP, "index overflow"))?;
         let mut cols: Vec<Ball> = reserve(OP, total)?;
-        let lu = self.lu(prec)?;
+        let lu = self.lu(prec).map_err(|e| e.with_op(OP))?;
         for j in 0..m {
             let mut col: Vec<Ball> = reserve(OP, n)?;
             for i in 0..n {
@@ -602,7 +605,7 @@ impl BallMat {
                 col.push(widen(x, work_prec(prec, n))?);
             }
             let col = BallVec::from_balls(col);
-            let naive = lu.solve(&col, prec)?;
+            let naive = lu.solve(&col, prec).map_err(|e| e.with_op(OP))?;
             let (_shape, xs) = refine_solve(OP, self, &col, prec, naive)
                 .into_array()
                 .into_parts();
@@ -719,6 +722,7 @@ mod slice_lu_work_prec {
     use super::work_prec;
     use crate::precision::MAX_PRECISION;
     use zenith_float_num::working_width::MAX_WORKING_WIDTH;
+    use zenith_float_num::ExactNum;
 
     /// 16.LA.6: `w = prec + 64 + 2·⌈log2(n + 1)⌉`, capped at `MAX_WORKING_WIDTH`.
     #[test]
@@ -749,5 +753,35 @@ mod slice_lu_work_prec {
             return Err("work_prec must cap at MAX_WORKING_WIDTH".to_string());
         }
         Ok(())
+    }
+
+    /// 16.LA.1: a refusal from `BallMat::solve`/`solve_mat` names the outer op in `op`, not the
+    /// inner `BallLu::solve` it delegates to (found by the H09 refusal-table row).
+    #[test]
+    fn slice_lu_solve_refusal_names_outer_op() -> Result<(), String> {
+        use crate::array::{BallMat, BallVec};
+        use crate::ball::Ball;
+        use crate::error::BoundError;
+        // no-source: hand-derived: the zero matrix is certified singular (16.LA.2), so both
+        // solves refuse Singular "singular"; only the op name is under test.
+        let pt = |v: i64| Ball::exact(ExactNum::from(v), 64).map_err(|e| format!("{e:?}"));
+        let a = BallMat::from_balls(2, 2, vec![pt(0)?, pt(0)?, pt(0)?, pt(0)?])
+            .map_err(|e| format!("{e:?}"))?;
+        let b = BallVec::from_balls(vec![pt(1)?, pt(1)?]);
+        match a.solve(&b, 64) {
+            Err(e @ BoundError::Singular { .. }) if e.op() == "BallMat::solve" => {}
+            other => {
+                return Err(format!(
+                    "solve: want Singular in BallMat::solve, got {other:?}"
+                ))
+            }
+        }
+        let bm = BallMat::from_balls(2, 1, vec![pt(1)?, pt(1)?]).map_err(|e| format!("{e:?}"))?;
+        match a.solve_mat(&bm, 64) {
+            Err(e @ BoundError::Singular { .. }) if e.op() == "BallMat::solve_mat" => Ok(()),
+            other => Err(format!(
+                "solve_mat: want Singular in BallMat::solve_mat, got {other:?}"
+            )),
+        }
     }
 }
