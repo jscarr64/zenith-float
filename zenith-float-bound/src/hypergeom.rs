@@ -61,6 +61,10 @@ enum Kernel {
     Exp,
     Ln,
     LnGamma,
+    Ai,
+    Bi,
+    AiPrime,
+    BiPrime,
 }
 
 impl Kernel {
@@ -70,6 +74,10 @@ impl Kernel {
             Kernel::Exp => x.exp(wp, rm, cc),
             Kernel::Ln => x.ln(wp, rm, cc),
             Kernel::LnGamma => x.ln_gamma(wp, rm, cc),
+            Kernel::Ai => x.ai(wp, rm, cc),
+            Kernel::Bi => x.bi(wp, rm, cc),
+            Kernel::AiPrime => x.ai_prime(wp, rm, cc),
+            Kernel::BiPrime => x.bi_prime(wp, rm, cc),
         }
     }
 }
@@ -640,6 +648,236 @@ fn expint_amplification_bits(
         .to_u64(RoundingMode::Up)
         .map_err(|_| resource(op, "recurrence amplification bits"))?;
     Precision::try_from(v).map_err(|_| resource(op, "recurrence amplification bits"))
+}
+
+/// Which Airy function an enclosure is for (16.S4a.4).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AiryKind {
+    Ai,
+    Bi,
+    AiPrime,
+    BiPrime,
+}
+
+impl AiryKind {
+    fn kernel(self) -> Kernel {
+        match self {
+            AiryKind::Ai => Kernel::Ai,
+            AiryKind::Bi => Kernel::Bi,
+            AiryKind::AiPrime => Kernel::AiPrime,
+            AiryKind::BiPrime => Kernel::BiPrime,
+        }
+    }
+
+    /// The `(y, y')` kernel pair of the underlying solution (`Ai` or `Bi`), for the energy bound.
+    fn pair(self) -> (Kernel, Kernel) {
+        match self {
+            AiryKind::Ai | AiryKind::AiPrime => (Kernel::Ai, Kernel::AiPrime),
+            AiryKind::Bi | AiryKind::BiPrime => (Kernel::Bi, Kernel::BiPrime),
+        }
+    }
+
+    fn is_derivative(self) -> bool {
+        matches!(self, AiryKind::AiPrime | AiryKind::BiPrime)
+    }
+}
+
+impl Ball {
+    /// Airy function `Ai(self)` (CONTRACT 16.S4a.4), entire, so no policy. On `[0, inf)` `Ai` is
+    /// positive and decreasing (`Ai' < 0` there) and the enclosure is directed endpoint
+    /// evaluation through the correctly rounded `ai` kernel; on `(-inf, 0]` it oscillates and
+    /// the enclosure is subdivision with a proven second-derivative bound from the Airy energy
+    /// `E(x) = y'^2 - x y^2` (see `airy_second_bound`); a ball straddling `0` is split there and
+    /// the two enclosures hulled. An unbounded radius is the all-reals ball, a stated loose
+    /// enclosure.
+    ///
+    /// # Errors
+    /// `InvalidArgument` when `prec` is outside `MIN_PRECISION..=MAX_PRECISION` (checked first);
+    /// `Resource` when the working precision `prec + 64` exceeds `MAX_PRECISION` (16.S4a.2).
+    pub fn airy_ai(&self, prec: Precision) -> BoundResult<Ball> {
+        airy_like("Ball::airy_ai", AiryKind::Ai, self, prec)
+    }
+
+    /// Airy function `Bi(self)` (CONTRACT 16.S4a.4), entire, so no policy. On `[0, inf)` `Bi` is
+    /// increasing and the enclosure is directed endpoint evaluation through the correctly
+    /// rounded `bi` kernel (overflow past the exponent range is the all-reals ball, 10.4); on
+    /// `(-inf, 0]` subdivision with the energy second-derivative bound, as [`Ball::airy_ai`].
+    ///
+    /// # Errors
+    /// As [`Ball::airy_ai`].
+    pub fn airy_bi(&self, prec: Precision) -> BoundResult<Ball> {
+        airy_like("Ball::airy_bi", AiryKind::Bi, self, prec)
+    }
+
+    /// Derivative `Ai'(self)` (CONTRACT 16.S4a.4), entire, so no policy. On `[0, inf)` `Ai'` is
+    /// increasing (`Ai'' = x Ai >= 0` there) and the enclosure is directed endpoint evaluation
+    /// through the correctly rounded `ai_prime` kernel; on `(-inf, 0]` subdivision with the
+    /// energy bound on `|Ai'''| = |Ai + x Ai'|`, as [`Ball::airy_ai`].
+    ///
+    /// # Errors
+    /// As [`Ball::airy_ai`].
+    pub fn airy_ai_prime(&self, prec: Precision) -> BoundResult<Ball> {
+        airy_like("Ball::airy_ai_prime", AiryKind::AiPrime, self, prec)
+    }
+
+    /// Derivative `Bi'(self)` (CONTRACT 16.S4a.4), entire, so no policy. On `[0, inf)` `Bi'` is
+    /// increasing (`Bi'' = x Bi >= 0` there) and the enclosure is directed endpoint evaluation
+    /// through the correctly rounded `bi_prime` kernel; on `(-inf, 0]` subdivision with the
+    /// energy bound on `|Bi'''| = |Bi + x Bi'|`, as [`Ball::airy_ai`].
+    ///
+    /// # Errors
+    /// As [`Ball::airy_ai`].
+    pub fn airy_bi_prime(&self, prec: Precision) -> BoundResult<Ball> {
+        airy_like("Ball::airy_bi_prime", AiryKind::BiPrime, self, prec)
+    }
+}
+
+/// An Airy function at public `prec` (16.S4a.4); `op` is the public name the caller invoked.
+fn airy_like(op: &'static str, kind: AiryKind, x: &Ball, prec: Precision) -> BoundResult<Ball> {
+    check_prec(op, prec)?;
+    if x.rad().is_infinity() {
+        return Ball::all_reals(prec);
+    }
+    let wp = working_prec(op, prec)?;
+    let Some((lo, hi)) = endpoints(op, x, prec)? else {
+        return Ball::all_reals(prec);
+    };
+    let zero = num(0);
+    if cmp(&lo, &zero) != Some(Ordering::Less) {
+        // [0, inf): monotone directed endpoints.
+        let mut cc = consts(op)?;
+        let (l, h) = airy_monotone(kind, &lo, &hi, wp, &mut cc);
+        return result_interval(op, &l, &h, prec);
+    }
+    if cmp(&hi, &zero) != Some(Ordering::Greater) {
+        let b = airy_interval(op, kind, &lo, &hi, prec, wp)?;
+        return ball_to_prec(op, &b, prec);
+    }
+    // Straddling 0: split there and hull the two working-precision enclosures.
+    let neg = airy_interval(op, kind, &lo, &zero, prec, wp)?;
+    let mut cc = consts(op)?;
+    let (l, h) = airy_monotone(kind, &zero, &hi, wp, &mut cc);
+    let pos = result_interval(op, &l, &h, wp)?;
+    match (endpoints(op, &neg, wp)?, endpoints(op, &pos, wp)?) {
+        (Some((nl, nh)), Some((pl, ph))) => {
+            result_interval(op, &min_num(nl, pl), &max_num(nh, ph), prec)
+        }
+        _ => Ball::all_reals(prec),
+    }
+}
+
+/// Directed endpoint values on `[0, inf)`: `Ai` decreasing, the other three increasing.
+fn airy_monotone(
+    kind: AiryKind,
+    lo: &ExactNum,
+    hi: &ExactNum,
+    wp: Precision,
+    cc: &mut Consts,
+) -> Interval {
+    let k = kind.kernel();
+    if kind == AiryKind::Ai {
+        (
+            k.eval(hi, wp, RoundingMode::Down, cc),
+            k.eval(lo, wp, RoundingMode::Up, cc),
+        )
+    } else {
+        (
+            k.eval(lo, wp, RoundingMode::Down, cc),
+            k.eval(hi, wp, RoundingMode::Up, cc),
+        )
+    }
+}
+
+/// Enclosure over `[lo, hi]` with `hi <= 0` at working precision `wp`, by subdivision with the
+/// energy second-derivative bound.
+fn airy_interval(
+    op: &'static str,
+    kind: AiryKind,
+    lo: &ExactNum,
+    hi: &ExactNum,
+    prec: Precision,
+    wp: Precision,
+) -> BoundResult<Ball> {
+    let mut cc = consts(op)?;
+    let m2 = airy_second_bound(kind, lo, hi, wp, &mut cc);
+    let k = kind.kernel();
+    subdivision_enclosure(op, lo, hi, &m2, (prec, wp), &mut |p, cc| {
+        Ok((
+            k.eval(p, wp, RoundingMode::Down, cc),
+            k.eval(p, wp, RoundingMode::Up, cc),
+        ))
+    })
+}
+
+/// A proven bound on `|f''|` over `[lo, hi]`, `hi <= 0`, for the Airy function `f` of `kind`,
+/// directed up at `wp` (16.S4a.4). For a solution `y` of `y'' = x y` the energy
+/// `E(x) = y'^2 - x y^2` has `E' = -y^2 <= 0`, so `E(x) <= E(lo)` on the interval and
+/// `sup |y'| <= sqrt(E(lo))`. Also `sup |y|` is at most `|y(hi)| + sup|y'| (hi - lo)`, and,
+/// away from zero, at most `sqrt(E(lo) / |hi|)` when `hi <= -1` (from `-x y^2 <= E(lo)`), or
+/// `max(sqrt(E(lo)), |y(hi)| + sup|y'|)` when the interval crosses `-1` (the first term on
+/// `[lo, -1]`, the second on `[-1, hi]`, a span of at most 1). Then `|y''| = |x| |y|` and
+/// `|(y')''| = |y + x y'| <= sup|y| + |lo| sup|y'|`. Every quantity is an outward kernel
+/// bracket or directed-up arithmetic, so the bound is rigorous; a non-finite bound makes the
+/// subdivision enclosure the all-reals ball.
+fn airy_second_bound(
+    kind: AiryKind,
+    lo: &ExactNum,
+    hi: &ExactNum,
+    wp: Precision,
+    cc: &mut Consts,
+) -> ExactNum {
+    let (yk, ypk) = kind.pair();
+    let abs_up = |k: &Kernel, x: &ExactNum, cc: &mut Consts| {
+        max_num(
+            abs_num(&k.eval(x, wp, RoundingMode::Down, cc)),
+            abs_num(&k.eval(x, wp, RoundingMode::Up, cc)),
+        )
+    };
+    let y_lo = abs_up(&yk, lo, cc);
+    let yp_lo = abs_up(&ypk, lo, cc);
+    let y_hi = abs_up(&yk, hi, cc);
+    let abs_lo = abs_num(lo);
+    let abs_hi = abs_num(hi);
+    // E(lo) directed up: yp_lo^2 + |lo| * y_lo^2.
+    let energy = copy_num(&yp_lo).mul_w(&yp_lo, wp, RoundingMode::Up).add_w(
+        &copy_num(&abs_lo)
+            .mul_w(&y_lo, wp, RoundingMode::Up)
+            .mul_w(&y_lo, wp, RoundingMode::Up),
+        wp,
+        RoundingMode::Up,
+    );
+    let sup_yp = energy.sqrt_w(wp, RoundingMode::Up);
+    let width = hi.sub_full_prec(lo);
+    let near = copy_num(&y_hi).add_w(
+        &copy_num(&sup_yp).mul_w(&width, wp, RoundingMode::Up),
+        wp,
+        RoundingMode::Up,
+    );
+    let sup_y = if cmp(hi, &num(-1)) != Some(Ordering::Greater) {
+        // hi <= -1: sup |y| <= sqrt(E(lo) / |hi|).
+        let far = energy
+            .div_w(&abs_hi, wp, RoundingMode::Up)
+            .sqrt_w(wp, RoundingMode::Up);
+        min_num(near, far)
+    } else if cmp(lo, &num(-1)) == Some(Ordering::Less) {
+        // lo < -1 < hi <= 0: split at -1.
+        let far = max_num(
+            energy.sqrt_w(wp, RoundingMode::Up),
+            copy_num(&y_hi).add_w(&sup_yp, wp, RoundingMode::Up),
+        );
+        min_num(near, far)
+    } else {
+        near
+    };
+    if kind.is_derivative() {
+        copy_num(&sup_y).add_w(
+            &copy_num(&abs_lo).mul_w(&sup_yp, wp, RoundingMode::Up),
+            wp,
+            RoundingMode::Up,
+        )
+    } else {
+        abs_lo.mul_w(&sup_y, wp, RoundingMode::Up)
+    }
 }
 
 /// In-module checks of private helpers (mutate.sh runs only integration suites, so these back

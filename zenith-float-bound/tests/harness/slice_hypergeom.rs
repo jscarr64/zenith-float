@@ -4,7 +4,7 @@
 //! (scripts/gen_hypergeom_goldens.py: python-flint arb corner brackets over the clipped input
 //! rectangle, mpmath sampled inside), plus hand rows for domain edges, the precision ceiling
 //! and radius shrinkage.
-//! COVERS: Ball::ei Ball::e1 Ball::expint_en
+//! COVERS: Ball::ei Ball::e1 Ball::expint_en Ball::airy_ai Ball::airy_bi Ball::airy_ai_prime Ball::airy_bi_prime
 
 use std::fs;
 
@@ -18,7 +18,7 @@ use zenith_float_bound::tri::Tri;
 use zenith_float_bound::MAX_PRECISION;
 use zenith_float_num::ExactNum;
 
-const GOLD_ROWS: usize = 165;
+const GOLD_ROWS: usize = 285;
 
 fn num(v: i64) -> ExactNum {
     ExactNum::from(v)
@@ -137,6 +137,10 @@ fn call(
                 .ok_or_else(bad_call)?;
             a.expint_en(n, prec, policy)
         }
+        "airy_ai" => a.airy_ai(prec),
+        "airy_bi" => a.airy_bi(prec),
+        "airy_ai_prime" => a.airy_ai_prime(prec),
+        "airy_bi_prime" => a.airy_bi_prime(prec),
         _ => Err(bad_call()),
     }
 }
@@ -393,5 +397,63 @@ fn hypergeom_expint_edges() -> Result<(), String> {
     shrink_check("expint_en(2, 1)", |prec| one.expint_en(2, prec, &strict))?;
     let two = exact(num(2), 53)?;
     shrink_check("expint_en(5, 2)", |prec| two.expint_en(5, prec, &strict))?;
+    Ok(())
+}
+
+/// 16.S4a.2/16.S4a.4: `InvalidArgument` for bad `prec`, the ceiling, unbounded radius all
+/// reals, and radius shrinkage on both half-lines (subdivision and monotone endpoints).
+#[test]
+fn hypergeom_airy_edges() -> Result<(), String> {
+    let one = exact(num(1), 53)?;
+    for prec in [0, MAX_PRECISION + 1] {
+        if !matches!(one.airy_ai(prec), Err(BoundError::InvalidArgument { .. })) {
+            return Err(format!("airy_ai(1) prec {} not InvalidArgument", prec));
+        }
+        if !matches!(
+            one.airy_bi_prime(prec),
+            Err(BoundError::InvalidArgument { .. })
+        ) {
+            return Err(format!(
+                "airy_bi_prime(1) prec {} not InvalidArgument",
+                prec
+            ));
+        }
+    }
+    if !matches!(one.airy_ai(MAX_PRECISION), Err(BoundError::Resource { .. })) {
+        return Err("airy_ai(1) at MAX_PRECISION not Resource".to_string());
+    }
+    if !matches!(one.airy_bi(MAX_PRECISION), Err(BoundError::Resource { .. })) {
+        return Err("airy_bi(1) at MAX_PRECISION not Resource".to_string());
+    }
+    let all = Ball::all_reals(53).map_err(|e| format!("{:?}", e))?;
+    match all.airy_ai(53) {
+        Ok(b) if b.rad().is_infinity() && b.prec() == 53 => {}
+        got => return Err(format!("airy_ai(all reals): {:?}", got)),
+    }
+    match all.airy_bi_prime(53) {
+        Ok(b) if b.rad().is_infinity() => {}
+        got => return Err(format!("airy_bi_prime(all reals): {:?}", got)),
+    }
+    let neg_two = exact(num(-2), 53)?;
+    let neg_five = exact(num(-5), 53)?;
+    shrink_check("airy_ai(-2)", |prec| neg_two.airy_ai(prec))?;
+    shrink_check("airy_bi(1)", |prec| one.airy_bi(prec))?;
+    shrink_check("airy_ai_prime(-5)", |prec| neg_five.airy_ai_prime(prec))?;
+    let two = exact(num(2), 53)?;
+    shrink_check("airy_bi_prime(2)", |prec| two.airy_bi_prime(prec))?;
+    // A wide negative ball still encloses the endpoint values (subdivision hull).
+    let wide = ball(num(-2), rad_pow2(-1)?, 53)?;
+    let b = wide
+        .airy_ai(53)
+        .map_err(|e| format!("airy_ai(-2 +- 1/2): {:?}", e))?;
+    let at_lo = exact(
+        num(-5).ldexp(-1, 64, zenith_float_num::RoundingMode::ToEven),
+        53,
+    )?
+    .airy_ai(113)
+    .map_err(|e| format!("airy_ai(-5/2): {:?}", e))?;
+    if b.contains(at_lo.mid()) != Tri::True {
+        return Err("airy_ai wide ball misses Ai(-5/2) midpoint".to_string());
+    }
     Ok(())
 }

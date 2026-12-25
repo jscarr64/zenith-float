@@ -485,6 +485,56 @@ def _selftest_expint():
     assert outcome("expint_en2", "strict", [B(dy(1, -2), dy(1, -2))], 53) == ("domain",)
 
 SELFTESTS.append(_selftest_expint)
+# ---- Airy functions (16.S4a.4) ----
+_AIRY_INDEX = {"airy_ai": 0, "airy_ai_prime": 1, "airy_bi": 2, "airy_bi_prime": 3}
+
+def _arb_airy(fn, xs):
+    return arb_of(xs[0]).airy()[_AIRY_INDEX[fn]]
+
+def _mp_airy(fn, xs):
+    import mpmath
+    x = mp_of(xs[0])
+    if fn == "airy_ai":
+        return mpmath.airyai(x)
+    if fn == "airy_ai_prime":
+        return mpmath.airyai(x, derivative=1)
+    if fn == "airy_bi":
+        return mpmath.airybi(x)
+    return mpmath.airybi(x, derivative=1)
+
+for _fn in _AIRY_INDEX:
+    ARB_POINT[_fn] = _arb_airy
+    MP_POINT[_fn] = _mp_airy
+
+def _outcome_airy(fn, policy, balls, prec):
+    iv = interval(balls[0])
+    if iv is None:
+        return ("allreals",)
+    return ("ok",) + image(fn, [iv], prec)
+
+for _fn in _AIRY_INDEX:
+    OUTCOME[_fn] = _outcome_airy
+
+def _rows_airy():
+    out = []
+    pts = [dy(-10), dy(-5), dy(-2), dy(-1), dy(-1, -1), dy(0), dy(1, -1), dy(1), dy(2), dy(5)]
+    for fn in ("airy_ai", "airy_bi", "airy_ai_prime", "airy_bi_prime"):
+        for prec in (53, 113):
+            for x in pts:
+                out.append(make_row(fn, "none", prec, [B(x)]))
+        out.append(make_row(fn, "none", 256, [B(dy(-2))]))
+        out.append(make_row(fn, "none", 256, [B(dy(1))]))
+        for b in [B(dy(-2), dy(1, -8)), B(dy(-5), dy(1, -6)), B(dy(0), dy(1, -4)), B(dy(1), dy(1, -8)), B(dy(-2), dy(1, -2)), B(dy(-10), dy(1, -6)), B(dy(2), dy(1, -4))]:
+            out.append(make_row(fn, "none", 53, [b]))
+        out.append(make_row(fn, "none", 53, [B(dy(0), None)]))
+    return out
+
+ROW_BUILDERS.append(_rows_airy)
+
+def _selftest_airy():
+    assert outcome("airy_ai", "none", [B(dy(0), None)], 53) == ("allreals",)
+
+SELFTESTS.append(_selftest_airy)
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv))
