@@ -24,12 +24,14 @@ fn bei_nu(x: &ExactNum, n: &ExactNum, p: usize, rm: R, cc: &mut Consts) -> Exact
     x.kelvin_bei_nu(n, p, rm, cc)
 }
 
-#[test]
-fn g1_negative_x_directed_modes_enclose_the_reflected_value() -> Result<(), String> {
+/// One quarter of the mantissas (`m % 4 == part`). Sequential in one test this binary was
+/// 31.8 s in the release gate (logs4, ee9c19d0) and did not finish in the 90 min debug step;
+/// split, the gate's RUST_TEST_THREADS=4 run the parts in parallel. Every case still runs.
+fn g1_negative_x_directed_modes_enclose_the_reflected_value(part: u64) -> Result<(), String> {
     let mut cc = Consts::new().map_err(|e| format!("Consts: {e:?}"))?;
     let mut fails: Vec<String> = Vec::new();
     let mut checked = 0usize;
-    for m in 1u64..=255 {
+    for m in (1u64..=255).filter(|m| m % 4 == part) {
         for k in [-10i64, -7, -5] {
             let ax = num(m, k);
             let x = ax.neg_ref();
@@ -63,8 +65,12 @@ fn g1_negative_x_directed_modes_enclose_the_reflected_value() -> Result<(), Stri
             }
         }
     }
+    let want = [63usize, 64, 64, 64][usize::try_from(part).unwrap_or(0)] * 3 * 6 * 2 * 6;
+    if checked != want {
+        return Err(format!("part {part} checked {checked} cases, want {want}"));
+    }
     if fails.is_empty() {
-        println!("g1 enclosure: {checked} (x, nu, f, p) cases, 0 failures");
+        println!("g1 enclosure part {part}: {checked} (x, nu, f, p) cases, 0 failures");
         Ok(())
     } else {
         Err(format!(
@@ -78,4 +84,24 @@ fn g1_negative_x_directed_modes_enclose_the_reflected_value() -> Result<(), Stri
                 .join("\n")
         ))
     }
+}
+
+#[test]
+fn g1_negative_x_directed_modes_enclose_the_reflected_value_0() -> Result<(), String> {
+    g1_negative_x_directed_modes_enclose_the_reflected_value(0)
+}
+
+#[test]
+fn g1_negative_x_directed_modes_enclose_the_reflected_value_1() -> Result<(), String> {
+    g1_negative_x_directed_modes_enclose_the_reflected_value(1)
+}
+
+#[test]
+fn g1_negative_x_directed_modes_enclose_the_reflected_value_2() -> Result<(), String> {
+    g1_negative_x_directed_modes_enclose_the_reflected_value(2)
+}
+
+#[test]
+fn g1_negative_x_directed_modes_enclose_the_reflected_value_3() -> Result<(), String> {
+    g1_negative_x_directed_modes_enclose_the_reflected_value(3)
 }

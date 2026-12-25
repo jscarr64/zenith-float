@@ -32,12 +32,20 @@ fn from_hex(h: &str, e: i64) -> ExactNum {
     acc.ldexp(e, w, R::ToEven)
 }
 
-#[test]
-fn gamma_and_ln_gamma_round_correctly_across_the_brent_switch() {
+/// One quarter of the gold rows (row index mod 4; the p = 65536 and 16384 rows spread evenly,
+/// 3 and 28-29 per part). Sequential in one test this was 325 s of the debug gate (logs4,
+/// ee9c19d0) on one test thread; split, the gate's RUST_TEST_THREADS=4 run the parts in parallel.
+/// Every row still runs in debug and release.
+fn gamma_and_ln_gamma_round_correctly_across_the_brent_switch(part: usize) {
     let mut cc = Consts::new().unwrap_or_else(|_| std::process::abort());
     let mut bad = Vec::new();
     let mut n_rows = 0usize;
-    for line in GOLD.lines() {
+    for line in GOLD
+        .lines()
+        .enumerate()
+        .filter(|(i, _)| i % 4 == part)
+        .map(|(_, line)| line)
+    {
         let f: Vec<&str> = line.split_whitespace().collect();
         assert_eq!(f.len(), 8, "bad gold line {line}");
         let p: usize = f[1].parse().unwrap_or(0);
@@ -59,11 +67,35 @@ fn gamma_and_ln_gamma_round_correctly_across_the_brent_switch() {
         }
         n_rows += 1;
     }
-    assert!(n_rows >= 587, "only {n_rows} gold rows");
+    assert_eq!(
+        n_rows,
+        [147, 147, 147, 146][part],
+        "part {part} ran {n_rows} gold rows of 587"
+    );
     assert!(
         bad.is_empty(),
         "{} wrong: {:?}",
         bad.len(),
         &bad[..bad.len().min(12)]
     );
+}
+
+#[test]
+fn gamma_and_ln_gamma_round_correctly_across_the_brent_switch_0() {
+    gamma_and_ln_gamma_round_correctly_across_the_brent_switch(0);
+}
+
+#[test]
+fn gamma_and_ln_gamma_round_correctly_across_the_brent_switch_1() {
+    gamma_and_ln_gamma_round_correctly_across_the_brent_switch(1);
+}
+
+#[test]
+fn gamma_and_ln_gamma_round_correctly_across_the_brent_switch_2() {
+    gamma_and_ln_gamma_round_correctly_across_the_brent_switch(2);
+}
+
+#[test]
+fn gamma_and_ln_gamma_round_correctly_across_the_brent_switch_3() {
+    gamma_and_ln_gamma_round_correctly_across_the_brent_switch(3);
 }

@@ -33,12 +33,19 @@ fn from_hex(h: &str, e: i64) -> ExactNum {
     acc.ldexp(e, w, R::ToEven)
 }
 
-#[test]
-fn bessel_y_and_j_at_their_zeros_round_correctly_in_every_mode() {
+/// One quarter of the gold rows (row index mod 4; the p = 4096 rows spread 9 per part).
+/// Sequential in one test this was 136 s of the debug gate (logs4, ee9c19d0) on one test thread;
+/// split, the gate's RUST_TEST_THREADS=4 run the parts in parallel. Every row still runs.
+fn bessel_y_and_j_at_their_zeros_round_correctly_in_every_mode(part: usize) {
     let mut cc = Consts::new().unwrap_or_else(|_| std::process::abort());
     let mut bad = Vec::new();
     let mut n_rows = 0usize;
-    for line in GOLD.lines() {
+    for line in GOLD
+        .lines()
+        .enumerate()
+        .filter(|(i, _)| i % 4 == part)
+        .map(|(_, line)| line)
+    {
         let f: Vec<&str> = line.split_whitespace().collect();
         assert_eq!(f.len(), 10, "bad gold line {line}");
         let p: usize = f[1].parse().unwrap_or(0);
@@ -63,11 +70,35 @@ fn bessel_y_and_j_at_their_zeros_round_correctly_in_every_mode() {
         }
         n_rows += 1;
     }
-    assert!(n_rows >= 100, "only {n_rows} gold rows");
+    assert_eq!(
+        n_rows,
+        [29, 29, 28, 28][part],
+        "part {part} ran {n_rows} gold rows of 114"
+    );
     assert!(
         bad.is_empty(),
         "{} wrong: {:?}",
         bad.len(),
         &bad[..bad.len().min(12)]
     );
+}
+
+#[test]
+fn bessel_y_and_j_at_their_zeros_round_correctly_in_every_mode_0() {
+    bessel_y_and_j_at_their_zeros_round_correctly_in_every_mode(0);
+}
+
+#[test]
+fn bessel_y_and_j_at_their_zeros_round_correctly_in_every_mode_1() {
+    bessel_y_and_j_at_their_zeros_round_correctly_in_every_mode(1);
+}
+
+#[test]
+fn bessel_y_and_j_at_their_zeros_round_correctly_in_every_mode_2() {
+    bessel_y_and_j_at_their_zeros_round_correctly_in_every_mode(2);
+}
+
+#[test]
+fn bessel_y_and_j_at_their_zeros_round_correctly_in_every_mode_3() {
+    bessel_y_and_j_at_their_zeros_round_correctly_in_every_mode(3);
 }

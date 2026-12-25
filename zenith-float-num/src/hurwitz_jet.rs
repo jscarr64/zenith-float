@@ -898,12 +898,25 @@ mod tests {
         }
     }
 
-    #[test]
-    fn zf_riemann_zeta_matches_flint_golds() -> Result<(), String> {
+    /// One argument's gold rows (the file groups six arguments at each precision, so
+    /// `part` selects rows `part`, `part + 6`, `part + 12`, `part + 18`: one row at each of
+    /// p = 64, 4096, 16384, 65536). Sequential in one test this was the tail of the lib
+    /// debug binary (logs4, ee9c19d0: 1251 s, this test still running after the rest);
+    /// split, RUST_TEST_THREADS=4 runs the parts in parallel. Every row still runs.
+    fn zf_riemann_zeta_matches_flint_golds(part: usize) -> Result<(), String> {
         // FLINT 3.6 arb.zeta midpoints at dest p = 64, 4096, 16384, 65536.
         let mut cc = Consts::new()?;
         let raw = include_str!("testdata/riemann_zeta_flint_golds.txt");
-        for line in raw.lines() {
+        let mut n_rows = 0usize;
+        for (_i, line) in raw
+            .lines()
+            .filter(|line| {
+                let line = line.trim();
+                !line.is_empty() && !line.starts_with('#')
+            })
+            .enumerate()
+            .filter(|(i, _)| i % 6 == part)
+        {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
                 continue;
@@ -929,8 +942,40 @@ mod tests {
                 !got.is_nan() && (bits >= (p as i32) - 16 || bits == 10_000),
                 "zeta({arg}) p={p} only {bits} bits after {ms} ms"
             );
+            n_rows += 1;
         }
+        assert_eq!(n_rows, 4, "part {part} ran {n_rows} gold rows of 24");
         Ok(())
+    }
+
+    #[test]
+    fn zf_riemann_zeta_matches_flint_golds_0() -> Result<(), String> {
+        zf_riemann_zeta_matches_flint_golds(0)
+    }
+
+    #[test]
+    fn zf_riemann_zeta_matches_flint_golds_1() -> Result<(), String> {
+        zf_riemann_zeta_matches_flint_golds(1)
+    }
+
+    #[test]
+    fn zf_riemann_zeta_matches_flint_golds_2() -> Result<(), String> {
+        zf_riemann_zeta_matches_flint_golds(2)
+    }
+
+    #[test]
+    fn zf_riemann_zeta_matches_flint_golds_3() -> Result<(), String> {
+        zf_riemann_zeta_matches_flint_golds(3)
+    }
+
+    #[test]
+    fn zf_riemann_zeta_matches_flint_golds_4() -> Result<(), String> {
+        zf_riemann_zeta_matches_flint_golds(4)
+    }
+
+    #[test]
+    fn zf_riemann_zeta_matches_flint_golds_5() -> Result<(), String> {
+        zf_riemann_zeta_matches_flint_golds(5)
     }
 
     #[test]
