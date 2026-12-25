@@ -367,7 +367,7 @@ row S check_S "$real" -- plant_add_line Cargo.lock $'\n[[package]]\nname = "fold
 row T check_T "$real" -- plant_file "$PFX/Cargo.toml" 's|^zenith-float-num[[:space:]]*=.*|&\n# zenith-float-num rev 627fedd11d5176a4299b0972e5aa723019e6377d|' check_T "$plant"
 row Y check_Y "$HEAD_SHA" -- check_Y "$BASE"
 row NOSTR check_NOSTR "$real" -- plant_add_line README.md "Formerly $OLD_NAME." check_NOSTR "$plant"
-row HOLD check_HOLD "$real" -- plant_add_line "$PFX/src/lib.rs" 'pub mod elementary;' check_HOLD "$plant"
+row HOLD check_HOLD "$real" -- plant_add_line "$PFX/src/lib.rs" 'pub mod cholesky;' check_HOLD "$plant"
 row HOLDIDX check_HOLD "$real" -- plant_hold_orphan
 row NOCYCLE check_NOCYCLE "$real" -- plant_add_line zenith-float-num/src/lib.rs 'use zenith_float_bound as _;' check_NOCYCLE "$plant"
 

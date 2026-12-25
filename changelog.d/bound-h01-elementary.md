@@ -1,0 +1,1 @@
+- Bound elementary slice S3 (H01) taken live, ln first: Ball::ln with certified endpoint enclosure, DomainPolicy domain rules and honest Resource at the MAX_PRECISION ceiling. Remaining elementary families follow in the same slice.
