@@ -1,2 +1,2 @@
 # Slice S4c golden checksums (sha256sum format), checked by tools/goldens_regen.sh. Every *.txt in this directory must be listed.
-5447b36e058aa8cc6dbabd2c40f03d104a8994fe0819d606e240ac671b244c76  zf_special_rows.txt
+4b3ba0ebb00784687f75da839c75bf02606de4d5961155069d8a542835a0e7d4  zf_special_rows.txt

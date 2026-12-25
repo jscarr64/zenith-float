@@ -43,6 +43,9 @@ const TOP: u64 = 0x8000_0000_0000_0000;
 /// excluded (CONTRACT 10.2d), with the documented fallback of each family.
 const SIGN_CAP: Precision = 1 << 16;
 
+/// A directed interval `[lo, hi]` of exact endpoints.
+type Interval = (ExactNum, ExactNum);
+
 /// The correctly rounded kernels of this slice, evaluated with directed rounding at the working
 /// precision. Every kernel named here is documented `Accuracy: correctly-rounded` in
 /// zenith-float-num, so `f_down(x) <= f(x) <= f_up(x)` holds exactly. The unspecified-accuracy
@@ -56,6 +59,8 @@ enum Kernel {
     Erfc,
     Exp,
     Ln,
+    Atan,
+    Atanh,
 }
 
 impl Kernel {
@@ -68,6 +73,8 @@ impl Kernel {
             Kernel::Erfc => x.erfc(wp, rm, cc),
             Kernel::Exp => x.exp(wp, rm, cc),
             Kernel::Ln => x.ln(wp, rm, cc),
+            Kernel::Atan => x.atan(wp, rm, cc),
+            Kernel::Atanh => x.atanh(wp, rm, cc),
         }
     }
 }
@@ -556,11 +563,7 @@ fn endpoint_signs(x: &Ball, c: i64) -> (Ordering, Ordering) {
 /// range (an infinite radius, or a radius above the range). Exact when the exponents are close,
 /// else rounded outward at `prec + 2 * GUARD_BITS` bits through the working-width bodies, so the
 /// endpoints still enclose the ball near the ceiling (as in slice S4b).
-fn endpoints(
-    op: &'static str,
-    x: &Ball,
-    prec: Precision,
-) -> BoundResult<Option<(ExactNum, ExactNum)>> {
+fn endpoints(op: &'static str, x: &Ball, prec: Precision) -> BoundResult<Option<Interval>> {
     let m = x.mid();
     let r = x.rad();
     if r.is_infinity() {
@@ -1450,6 +1453,937 @@ fn factorial(n: usize, wp: Precision, rm: RoundingMode) -> ExactNum {
         acc = acc.mul_w(&num(i64::try_from(k).unwrap_or(i64::MAX)), wp, rm);
     }
     acc
+}
+
+impl Ball {
+    /// Complete elliptic integral `K(m)` with `self = m = k^2`, domain `m < 1`
+    /// (CONTRACT 16.S4c.6), enclosed by directed endpoint evaluation through the correctly
+    /// rounded kernel as `F(1 | m)` (`K` is increasing in `m`). A ball with `lo >= 1` is
+    /// `Domain` under both policies; one reaching `1` is `Domain` under `Strict` and all reals
+    /// under `Clip` (`K -> +inf` at `1-`).
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `Domain` per `policy`; `Resource` at
+    /// the ceiling (16.S4c.2).
+    pub fn elliptic_k(&self, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
+        const OP: &str = "Ball::elliptic_k";
+        check_prec(OP, prec)?;
+        let (lo_sign, hi_sign) = endpoint_signs(self, 1);
+        if lo_sign != Ordering::Less {
+            return Err(domain(OP, "the ball misses m < 1"));
+        }
+        if hi_sign != Ordering::Less {
+            return unbounded(OP, prec, is_strict(policy));
+        }
+        let wp = working_prec(OP, prec)?;
+        let Some(iv) = endpoints(OP, self, prec)? else {
+            return unbounded(OP, prec, is_strict(policy));
+        };
+        corner_hull(OP, &[iv], (prec, wp), |args, rm, cc| match args {
+            [m] => num(1).elliptic_f(m, wp, rm, cc),
+            _ => ExactNum::nan(None),
+        })
+    }
+
+    /// Complete elliptic integral `E(m)` with `self = m = k^2`, domain `m <= 1`
+    /// (CONTRACT 16.S4c.6), enclosed by directed endpoint evaluation through the correctly
+    /// rounded kernel as `E(1 | m)` (`E` is decreasing in `m`). A ball with `lo > 1` is
+    /// `Domain` under both policies; one reaching above `1` is `Domain` under `Strict` and
+    /// clipped to `m <= 1` under `Clip`. `E(1) = 1` exact.
+    ///
+    /// # Errors
+    /// As [`Ball::elliptic_k`].
+    pub fn elliptic_e_complete(&self, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
+        const OP: &str = "Ball::elliptic_e_complete";
+        check_prec(OP, prec)?;
+        let (lo_sign, hi_sign) = endpoint_signs(self, 1);
+        if lo_sign == Ordering::Greater {
+            return Err(domain(OP, "the ball misses m <= 1"));
+        }
+        if hi_sign == Ordering::Greater && is_strict(policy) {
+            return Err(domain(OP, "the ball reaches above m = 1"));
+        }
+        if exact_point(self, 1) {
+            return Ball::exact(num(1), prec);
+        }
+        let wp = working_prec(OP, prec)?;
+        let Some((lo, hi)) = endpoints(OP, self, prec)? else {
+            return unbounded(OP, prec, is_strict(policy));
+        };
+        let hi = min_num(hi, num(1));
+        corner_hull(OP, &[(lo, hi)], (prec, wp), |args, rm, cc| match args {
+            [m] => num(1).elliptic_e(m, wp, rm, cc),
+            _ => ExactNum::nan(None),
+        })
+    }
+
+    /// Complete elliptic integral `Pi(n | m)` with `self = n`, domain `n < 1`, `m < 1`
+    /// (CONTRACT 16.S4c.6), enclosed by directed corner evaluation (`Pi` is increasing in each
+    /// argument on the domain). An argument ball with `lo >= 1` is `Domain` under both
+    /// policies; one reaching `1` is `Domain` under `Strict` and all reals under `Clip`
+    /// (unbounded as either argument tends to `1-`).
+    ///
+    /// # Errors
+    /// As [`Ball::elliptic_k`].
+    pub fn elliptic_pi_complete(
+        &self,
+        m: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::elliptic_pi_complete";
+        check_prec(OP, prec)?;
+        for arg in [self, m] {
+            let (lo_sign, hi_sign) = endpoint_signs(arg, 1);
+            if lo_sign != Ordering::Less {
+                return Err(domain(OP, "an argument ball misses (-inf, 1)"));
+            }
+            if hi_sign != Ordering::Less {
+                return unbounded(OP, prec, is_strict(policy));
+            }
+        }
+        let wp = working_prec(OP, prec)?;
+        let (Some(n_iv), Some(m_iv)) = (endpoints(OP, self, prec)?, endpoints(OP, m, prec)?) else {
+            return unbounded(OP, prec, is_strict(policy));
+        };
+        corner_hull(OP, &[n_iv, m_iv], (prec, wp), |args, rm, cc| match args {
+            [n, m] => n.elliptic_pi_complete(m, wp, rm, cc),
+            _ => ExactNum::nan(None),
+        })
+    }
+
+    /// Incomplete elliptic integral `F(x | m)` with `self = x = sin(phi)`, stated domain
+    /// `|x| <= 1`, `m <= 1` (CONTRACT 16.S4c.6; the `m > 1` region is a stated restriction,
+    /// deferred), enclosed by directed corner evaluation (`F` is increasing in each argument on
+    /// the domain). A ball missing the domain is `Domain` under both policies; one reaching
+    /// outside is `Domain` under `Strict` and clipped under `Clip`; the singular corner
+    /// `|x| = 1`, `m = 1` is `Domain` under `Strict` and all reals under `Clip`.
+    /// `F(0 | m) = 0` exact.
+    ///
+    /// # Errors
+    /// As [`Ball::elliptic_k`].
+    pub fn elliptic_f(
+        &self,
+        m: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::elliptic_f";
+        check_prec(OP, prec)?;
+        let Some((x_iv, m_iv)) = elliptic_xm_intervals(OP, self, m, prec, policy)? else {
+            return unbounded(OP, prec, is_strict(policy));
+        };
+        if exact_point(self, 0) {
+            return Ball::exact(num(0), prec);
+        }
+        if cmp(&m_iv.1, &num(1)) == Some(Ordering::Equal)
+            && (cmp(&x_iv.1, &num(1)) == Some(Ordering::Equal)
+                || cmp(&x_iv.0, &num(-1)) == Some(Ordering::Equal))
+        {
+            return unbounded(OP, prec, is_strict(policy));
+        }
+        let wp = working_prec(OP, prec)?;
+        corner_hull(OP, &[x_iv, m_iv], (prec, wp), |args, rm, cc| match args {
+            [x, m] => x.elliptic_f(m, wp, rm, cc),
+            _ => ExactNum::nan(None),
+        })
+    }
+
+    /// Incomplete elliptic integral `E(x | m)` with `self = x = sin(phi)`, stated domain
+    /// `|x| <= 1`, `m <= 1` (CONTRACT 16.S4c.6), enclosed by directed corner evaluation (`E` is
+    /// increasing in `x`, decreasing in `m`). Domain rules as [`Ball::elliptic_f`] without the
+    /// singular corner. `E(0 | m) = 0` exact.
+    ///
+    /// # Errors
+    /// As [`Ball::elliptic_k`].
+    pub fn elliptic_e(
+        &self,
+        m: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::elliptic_e";
+        check_prec(OP, prec)?;
+        let Some((x_iv, m_iv)) = elliptic_xm_intervals(OP, self, m, prec, policy)? else {
+            return unbounded(OP, prec, is_strict(policy));
+        };
+        if exact_point(self, 0) {
+            return Ball::exact(num(0), prec);
+        }
+        let wp = working_prec(OP, prec)?;
+        corner_hull(OP, &[x_iv, m_iv], (prec, wp), |args, rm, cc| match args {
+            [x, m] => x.elliptic_e(m, wp, rm, cc),
+            _ => ExactNum::nan(None),
+        })
+    }
+
+    /// Incomplete elliptic integral `Pi(n; x | m)` with `self = n`, `x = sin(phi)`, stated
+    /// domain `|x| <= 1`, `m <= 1`, `n x^2 < 1` over the rectangle (CONTRACT 16.S4c.6),
+    /// enclosed by directed corner evaluation (`Pi` is increasing in each argument where
+    /// `n x^2 < 1`). Domain rules as [`Ball::elliptic_f`]; a rectangle not provably inside
+    /// `n x^2 < 1` is `Domain` under `Strict` and all reals under `Clip` (unbounded at the
+    /// singularity). `Pi(n; 0 | m) = 0` exact.
+    ///
+    /// # Errors
+    /// As [`Ball::elliptic_k`].
+    pub fn elliptic_pi(
+        &self,
+        x: &Ball,
+        m: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::elliptic_pi";
+        check_prec(OP, prec)?;
+        let Some((x_iv, m_iv)) = elliptic_xm_intervals(OP, x, m, prec, policy)? else {
+            return unbounded(OP, prec, is_strict(policy));
+        };
+        if exact_point(x, 0) {
+            return Ball::exact(num(0), prec);
+        }
+        let Some(n_iv) = endpoints(OP, self, prec)? else {
+            return unbounded(OP, prec, is_strict(policy));
+        };
+        // Singularity check n_hi * max(x_lo^2, x_hi^2) < 1, exact arithmetic.
+        if cmp(&n_iv.1, &num(0)) == Some(Ordering::Greater) {
+            let xmax2 = max_num(x_iv.0.mul_full_prec(&x_iv.0), x_iv.1.mul_full_prec(&x_iv.1));
+            let prod = n_iv.1.mul_full_prec(&xmax2);
+            if cmp(&prod, &num(1)) != Some(Ordering::Less) {
+                return unbounded(OP, prec, is_strict(policy));
+            }
+        }
+        let wp = working_prec(OP, prec)?;
+        corner_hull(
+            OP,
+            &[n_iv, x_iv, m_iv],
+            (prec, wp),
+            |args, rm, cc| match args {
+                [n, x, m] => n.elliptic_pi(x, m, wp, rm, cc),
+                _ => ExactNum::nan(None),
+            },
+        )
+    }
+
+    /// Carlson symmetric integral `RF(x, y, z)` with `self = x`, domain `x, y, z >= 0` with at
+    /// most one of them zero (CONTRACT 16.S4c.6), enclosed by Carlson duplication in ball
+    /// arithmetic with the proven remainder bound of `carlson_duplication`. A negative argument
+    /// ball missing `[0, inf)` is `Domain` under both policies; one reaching below `0` is
+    /// `Domain` under `Strict` and clipped at `0` under `Clip`; two clipped arguments reaching
+    /// `0` are `Domain` (exact points, both policies) or `Domain`/`all reals`
+    /// (`Strict`/`Clip`). `RF(a, a, a) = 1 / sqrt(a)` by ball composition.
+    ///
+    /// # Errors
+    /// As [`Ball::elliptic_k`].
+    pub fn carlson_rf(
+        &self,
+        y: &Ball,
+        z: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::carlson_rf";
+        check_prec(OP, prec)?;
+        let ivs = carlson_intervals(OP, &[self, y, z], None, prec, policy)?;
+        let Some(ivs) = ivs else {
+            return unbounded(OP, prec, is_strict(policy));
+        };
+        if let Some(a) = equal_exact_positive(&[self, y, z]) {
+            return inv_sqrt_ball(OP, &a, prec);
+        }
+        carlson_enclosure(OP, CarlsonKind::Rf, &ivs, prec, 0)
+    }
+
+    /// Carlson integral `RD(x, y, z)` with `self = x` and `z` distinguished, domain `x, y >= 0`
+    /// not both zero, `z > 0` (CONTRACT 16.S4c.6). Domain rules as [`Ball::carlson_rf`], with
+    /// `z` reaching `0` `Domain` under `Strict` and all reals under `Clip`.
+    /// `RD(a, a, a) = a^(-3/2)` by ball composition.
+    ///
+    /// # Errors
+    /// As [`Ball::elliptic_k`].
+    pub fn carlson_rd(
+        &self,
+        y: &Ball,
+        z: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::carlson_rd";
+        check_prec(OP, prec)?;
+        let ivs = carlson_intervals(OP, &[self, y, z], Some(2), prec, policy)?;
+        let Some(ivs) = ivs else {
+            return unbounded(OP, prec, is_strict(policy));
+        };
+        if let Some(a) = equal_exact_positive(&[self, y, z]) {
+            return inv_pow_three_half_ball(OP, &a, prec);
+        }
+        carlson_enclosure(OP, CarlsonKind::Rd, &ivs, prec, 0)
+    }
+
+    /// Carlson integral `RJ(x, y, z, p)` with `self = x`, domain `x, y, z >= 0` with at most one
+    /// zero, `p > 0` (CONTRACT 16.S4c.6). Domain rules as [`Ball::carlson_rd`] with `p` the
+    /// distinguished positive argument. `RJ(a, a, a, a) = a^(-3/2)` by ball composition.
+    ///
+    /// # Errors
+    /// As [`Ball::elliptic_k`].
+    pub fn carlson_rj(
+        &self,
+        y: &Ball,
+        z: &Ball,
+        p: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::carlson_rj";
+        check_prec(OP, prec)?;
+        let ivs = carlson_intervals(OP, &[self, y, z, p], Some(3), prec, policy)?;
+        let Some(ivs) = ivs else {
+            return unbounded(OP, prec, is_strict(policy));
+        };
+        if let Some(a) = equal_exact_positive(&[self, y, z, p]) {
+            return inv_pow_three_half_ball(OP, &a, prec);
+        }
+        carlson_enclosure(OP, CarlsonKind::Rj, &ivs, prec, 0)
+    }
+
+    /// Carlson integral `RC(x, y)` with `self = x`, domain `x >= 0`, `y != 0`
+    /// (CONTRACT 16.S4c.6; `y < 0` is the real principal-value branch
+    /// `RC(x, y) = sqrt(x / (x - y)) RC(x - y, -y)`). For `y > 0` the enclosure is directed
+    /// corner evaluation of the elementary form (`atan`/`atanh` over a square root; `RC` is
+    /// decreasing in each argument); for `y < 0` that identity composed from certified balls.
+    /// `x` reaching below `0` is `Domain` under `Strict` and clipped under `Clip`; `y` exact
+    /// `0` is `Domain` under both policies, a `y` ball containing `0` is `Domain` under
+    /// `Strict` and all reals under `Clip`. `RC(a, a) = 1 / sqrt(a)` by ball composition.
+    ///
+    /// # Errors
+    /// As [`Ball::elliptic_k`].
+    pub fn carlson_rc(
+        &self,
+        y: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::carlson_rc";
+        check_prec(OP, prec)?;
+        if exact_point(y, 0) {
+            return Err(domain(OP, "y = 0"));
+        }
+        let (y_lo_sign, y_hi_sign) = endpoint_signs(y, 0);
+        if y_lo_sign != Ordering::Greater && y_hi_sign != Ordering::Less {
+            return unbounded(OP, prec, is_strict(policy));
+        }
+        let Some(x_iv) = clip_nonnegative(OP, self, prec, policy)? else {
+            return unbounded(OP, prec, is_strict(policy));
+        };
+        if let Some(a) = equal_exact_positive(&[self, y]) {
+            return inv_sqrt_ball(OP, &a, prec);
+        }
+        let wp = working_prec(OP, prec)?;
+        let Some(y_iv) = endpoints(OP, y, prec)? else {
+            return unbounded(OP, prec, is_strict(policy));
+        };
+        if cmp(&y_iv.0, &num(0)) == Some(Ordering::Greater) {
+            let b = rc_corners(OP, &x_iv, &y_iv, wp)?;
+            return ball_to_prec(OP, &b, prec);
+        }
+        // y < 0: sqrt(x / (x - y)) * RC(x - y, -y), composed from certified balls at wp.
+        let x_ball = result_interval(OP, &x_iv.0, &x_iv.1, wp)?;
+        let y_ball = result_interval(OP, &y_iv.0, &y_iv.1, wp)?;
+        let a = clone_ball(&x_ball, wp)?.sub_w(&y_ball, wp)?;
+        let b_arg = y_ball.negated();
+        let rc = rc_ball_internal(OP, &a, &b_arg, wp)?;
+        let factor = x_ball.div_w(&a, wp)?.sqrt_w(wp, &DomainPolicy::Clip)?;
+        let out = factor.mul_w(&rc, wp)?;
+        ball_to_prec(OP, &out, prec)
+    }
+}
+
+/// Directed corner hull: evaluate `eval` at every corner of the rectangle `ivs` rounding down
+/// and up at working precision `wp`, hull the values, and round the certified interval to
+/// `prec`. Sound for a function monotone in each argument on the rectangle (the extreme values
+/// are then at corners); evaluating every corner avoids relying on the sign of each
+/// monotonicity.
+fn corner_hull(
+    op: &'static str,
+    ivs: &[Interval],
+    prec_wp: (Precision, Precision),
+    eval: impl Fn(&[ExactNum], RoundingMode, &mut Consts) -> ExactNum,
+) -> BoundResult<Ball> {
+    let (prec, _wp) = prec_wp;
+    let mut corners: Vec<Vec<ExactNum>> = vec![Vec::new()];
+    for (lo, hi) in ivs {
+        let mut next: Vec<Vec<ExactNum>> = Vec::new();
+        for corner in &corners {
+            for end in [lo, hi] {
+                let mut c: Vec<ExactNum> = corner.iter().map(copy_num).collect();
+                c.push(copy_num(end));
+                next.push(c);
+            }
+        }
+        corners = next;
+    }
+    let mut cc = consts(op)?;
+    let mut l: Option<ExactNum> = None;
+    let mut h: Option<ExactNum> = None;
+    for corner in &corners {
+        let down = eval(corner, RoundingMode::Down, &mut cc);
+        let up = eval(corner, RoundingMode::Up, &mut cc);
+        l = Some(match l {
+            None => down,
+            Some(v) => min_num(v, down),
+        });
+        h = Some(match h {
+            None => up,
+            Some(v) => max_num(v, up),
+        });
+    }
+    match (l, h) {
+        (Some(l), Some(h)) => result_interval(op, &l, &h, prec),
+        _ => Err(resource(op, "corner hull")),
+    }
+}
+
+/// Clipped `x = sin(phi)` and `m` intervals for the incomplete elliptic integrals
+/// (16.S4c.6): domain `|x| <= 1`, `m <= 1`. A ball missing the domain is `Domain` under both
+/// policies; reaching outside is `Domain` under `Strict`, clipped under `Clip`. An unbounded
+/// radius is `Domain` under `Strict` and `None` (all reals) under `Clip`: as `m -> -inf` the
+/// integrals are unbounded for `x != 0`, so no finite clipped hull exists.
+fn elliptic_xm_intervals(
+    op: &'static str,
+    x: &Ball,
+    m: &Ball,
+    prec: Precision,
+    policy: &DomainPolicy,
+) -> BoundResult<Option<(Interval, Interval)>> {
+    let strict = is_strict(policy);
+    if endpoint_signs(x, -1).1 == Ordering::Less
+        || endpoint_signs(x, 1).0 == Ordering::Greater
+        || endpoint_signs(m, 1).0 == Ordering::Greater
+    {
+        return Err(domain(op, "a ball misses |x| <= 1, m <= 1"));
+    }
+    let x_outside =
+        endpoint_signs(x, -1).0 == Ordering::Less || endpoint_signs(x, 1).1 == Ordering::Greater;
+    let m_outside = endpoint_signs(m, 1).1 == Ordering::Greater;
+    if strict && (x_outside || m_outside) {
+        return Err(domain(op, "a ball reaches outside |x| <= 1, m <= 1"));
+    }
+    let (Some((xlo, xhi)), Some((mlo, mhi))) = (endpoints(op, x, prec)?, endpoints(op, m, prec)?)
+    else {
+        return Ok(None);
+    };
+    Ok(Some((
+        (max_num(xlo, num(-1)), min_num(xhi, num(1))),
+        (mlo, min_num(mhi, num(1))),
+    )))
+}
+
+/// The common exact positive point of `args`, when every argument is that exact point.
+fn equal_exact_positive(args: &[&Ball]) -> Option<ExactNum> {
+    let first = args.first()?;
+    if !first.rad().is_zero() || cmp(first.mid(), &num(0)) != Some(Ordering::Greater) {
+        return None;
+    }
+    for arg in args {
+        if !arg.rad().is_zero() || cmp(arg.mid(), first.mid()) != Some(Ordering::Equal) {
+            return None;
+        }
+    }
+    Some(copy_num(first.mid()))
+}
+
+/// `1 / sqrt(a)` by ball composition at `prec` (exact-argument Carlson special).
+fn inv_sqrt_ball(op: &'static str, a: &ExactNum, prec: Precision) -> BoundResult<Ball> {
+    let _ = op;
+    Ball::exact(copy_num(a), prec)?
+        .sqrt(prec, &DomainPolicy::Strict)?
+        .inv(prec)
+}
+
+/// `a^(-3/2)` by ball composition at `prec` (exact-argument Carlson special).
+fn inv_pow_three_half_ball(op: &'static str, a: &ExactNum, prec: Precision) -> BoundResult<Ball> {
+    let _ = op;
+    let base = Ball::exact(copy_num(a), prec)?;
+    let root = base.sqrt(prec, &DomainPolicy::Strict)?;
+    base.mul(&root, prec)?.inv(prec)
+}
+
+/// Clipped nonnegative interval for one Carlson argument (16.S4c.6): `Domain` when the ball
+/// misses `[0, inf)`, `Domain` under `Strict` / clipped at `0` under `Clip` when it reaches
+/// below `0`, and `None` (all reals) for an unbounded radius under `Clip`.
+fn clip_nonnegative(
+    op: &'static str,
+    arg: &Ball,
+    prec: Precision,
+    policy: &DomainPolicy,
+) -> BoundResult<Option<Interval>> {
+    let (lo_sign, hi_sign) = endpoint_signs(arg, 0);
+    if hi_sign == Ordering::Less {
+        return Err(domain(op, "an argument ball misses [0, inf)"));
+    }
+    if lo_sign == Ordering::Less && is_strict(policy) {
+        return Err(domain(op, "an argument ball reaches below 0"));
+    }
+    match endpoints(op, arg, prec)? {
+        Some((lo, hi)) => Ok(Some((max_num(lo, num(0)), hi))),
+        None => Ok(None),
+    }
+}
+
+/// Clipped intervals for a Carlson RF/RD/RJ call (16.S4c.6), or `None` for the all-reals
+/// outcome under `Clip`. `pos_idx` names the distinguished positive argument (`RD` `z`, `RJ`
+/// `p`): reaching `0` there is `Domain` under `Strict`, all reals under `Clip`, and missing
+/// `(0, inf)` is `Domain` under both. Two of `x, y, z` reaching `0` after clipping are
+/// `Domain` for exact points under both policies, else `Domain`/`all reals`.
+fn carlson_intervals(
+    op: &'static str,
+    args: &[&Ball],
+    pos_idx: Option<usize>,
+    prec: Precision,
+    policy: &DomainPolicy,
+) -> BoundResult<Option<Vec<Interval>>> {
+    let strict = is_strict(policy);
+    if let Some(idx) = pos_idx {
+        if let Some(arg) = args.get(idx) {
+            let (lo_sign, hi_sign) = endpoint_signs(arg, 0);
+            if hi_sign != Ordering::Greater {
+                return Err(domain(op, "the distinguished argument misses (0, inf)"));
+            }
+            if lo_sign != Ordering::Greater {
+                if strict {
+                    return Err(domain(op, "the distinguished argument reaches 0"));
+                }
+                return Ok(None);
+            }
+        }
+    }
+    let mut ivs: Vec<Interval> = Vec::new();
+    for arg in args {
+        match clip_nonnegative(op, arg, prec, policy)? {
+            Some(iv) => ivs.push(iv),
+            None => return Ok(None),
+        }
+    }
+    let zeros = ivs
+        .iter()
+        .take(3)
+        .filter(|(lo, _)| cmp(lo, &num(0)) == Some(Ordering::Equal))
+        .count();
+    if zeros >= 2 {
+        let exact_point = args.iter().take(3).all(|arg| arg.rad().is_zero());
+        if exact_point || strict {
+            return Err(domain(op, "two of x, y, z reach 0"));
+        }
+        return Ok(None);
+    }
+    Ok(Some(ivs))
+}
+
+/// Directed `RC(x, y)` at an exact point `x >= 0`, `y > 0` (16.S4c.6), by the elementary form:
+/// `atan(sqrt((y-x)/x)) / sqrt(y-x)` for `y > x`, `atanh(sqrt((x-y)/x)) / sqrt(x-y)` for
+/// `0 < y < x`, `1 / sqrt(x)` for `y = x`, `pi / (2 sqrt(y))` for `x = 0`. Every factor is
+/// directed so the result bounds the true value on the `rm` side (numerator factors in
+/// direction `rm`, denominator factors opposite).
+fn rc_point(
+    x: &ExactNum,
+    y: &ExactNum,
+    wp: Precision,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> ExactNum {
+    let opp = match rm {
+        RoundingMode::Down => RoundingMode::Up,
+        RoundingMode::Up
+        | RoundingMode::None
+        | RoundingMode::ToZero
+        | RoundingMode::FromZero
+        | RoundingMode::ToEven
+        | RoundingMode::ToOdd => RoundingMode::Down,
+    };
+    if x.is_zero() {
+        let pi = cc.pi(wp, rm);
+        let den = y.sqrt(wp, opp).ldexp_w(1, wp, opp);
+        return pi.div_w(&den, wp, rm);
+    }
+    match cmp(y, x) {
+        Some(Ordering::Equal) => num(1).div_w(&x.sqrt(wp, opp), wp, rm),
+        Some(Ordering::Greater) => {
+            let d = y.sub_full_prec(x);
+            let t = copy_num(&d).div_w(x, wp, rm).sqrt(wp, rm);
+            let numer = Kernel::Atan.eval(&t, wp, rm, cc);
+            numer.div_w(&d.sqrt(wp, opp), wp, rm)
+        }
+        _ => {
+            let d = x.sub_full_prec(y);
+            let t = copy_num(&d).div_w(x, wp, rm).sqrt(wp, rm);
+            let numer = Kernel::Atanh.eval(&t, wp, rm, cc);
+            numer.div_w(&d.sqrt(wp, opp), wp, rm)
+        }
+    }
+}
+
+/// `RC` over the rectangle `x_iv x y_iv` (`y_lo > 0`) at working precision `wp`: `RC` is
+/// decreasing in each argument, so the lower bound is the directed value at `(x_hi, y_hi)` and
+/// the upper at `(x_lo, y_lo)`.
+fn rc_corners(
+    op: &'static str,
+    x_iv: &Interval,
+    y_iv: &Interval,
+    wp: Precision,
+) -> BoundResult<Ball> {
+    let mut cc = consts(op)?;
+    let l = rc_point(&x_iv.1, &y_iv.1, wp, RoundingMode::Down, &mut cc);
+    let h = rc_point(&x_iv.0, &y_iv.0, wp, RoundingMode::Up, &mut cc);
+    result_interval(op, &l, &h, wp)
+}
+
+/// `RC(x, y)` for balls with `y > 0` over the whole ball, at working precision `wp` (internal
+/// form for the `RJ` duplication accumulator and the `y < 0` transform).
+fn rc_ball_internal(op: &'static str, x: &Ball, y: &Ball, wp: Precision) -> BoundResult<Ball> {
+    let (Some(x_iv), Some(y_iv)) = (endpoints(op, x, wp)?, endpoints(op, y, wp)?) else {
+        return Ball::all_reals(wp);
+    };
+    let x_iv = (max_num(x_iv.0, num(0)), x_iv.1);
+    if cmp(&y_iv.0, &num(0)) != Some(Ordering::Greater) {
+        return Ball::all_reals(wp);
+    }
+    rc_corners(op, &x_iv, &y_iv, wp)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CarlsonKind {
+    Rf,
+    Rd,
+    Rj,
+}
+
+/// Copy an interval (ExactNum is not Clone).
+fn iv_clone(a: &Interval) -> Interval {
+    (copy_num(&a.0), copy_num(&a.1))
+}
+
+/// Carlson enclosure entry (16.S4c.6): subdivide the input rectangle (split the widest
+/// argument interval at its midpoint, depth at most 12) until the relative half-width is at
+/// most `1/32`, then `carlson_duplication` on each piece and hull. Duplication over a wide
+/// rectangle alone would leave a scaled deviation near the input relative width and a loose
+/// remainder; subdivision keeps the remainder comparable to the image width.
+fn carlson_enclosure(
+    op: &'static str,
+    kind: CarlsonKind,
+    ivs: &[Interval],
+    prec: Precision,
+    depth: usize,
+) -> BoundResult<Ball> {
+    let wp = working_prec(op, prec)?;
+    let mut mu_lo = num(0);
+    let mut widest: Option<(usize, ExactNum)> = None;
+    for (i, (lo, hi)) in ivs.iter().enumerate() {
+        if i < 3 {
+            mu_lo = mu_lo.add_w(lo, wp, RoundingMode::Down);
+        }
+        let width = copy_num(hi).sub_w(lo, wp, RoundingMode::Up);
+        let better = match &widest {
+            None => true,
+            Some((_, w)) => cmp(&width, w) == Some(Ordering::Greater),
+        };
+        if better {
+            widest = Some((i, width));
+        }
+    }
+    mu_lo = mu_lo.div_w(&num(3), wp, RoundingMode::Down);
+    if depth < 12 {
+        if let Some((idx, width)) = widest {
+            // Split when width / 2 > mu_lo / 32, i.e. width * 16 > mu_lo (mu_lo > 0 here: at
+            // most one of x, y, z reaches 0).
+            let scaled = width.ldexp_w(4, wp, RoundingMode::Down);
+            if cmp(&mu_lo, &num(0)) == Some(Ordering::Greater)
+                && cmp(&scaled, &mu_lo) == Some(Ordering::Greater)
+            {
+                if let Some((lo, hi)) = ivs.get(idx) {
+                    let mid = copy_num(lo).add_w(hi, wp, RoundingMode::ToEven).ldexp_w(
+                        -1,
+                        wp,
+                        RoundingMode::ToEven,
+                    );
+                    if cmp(&mid, lo) == Some(Ordering::Greater)
+                        && cmp(&mid, hi) == Some(Ordering::Less)
+                    {
+                        let mut left: Vec<Interval> = ivs
+                            .iter()
+                            .map(|(l, h)| (copy_num(l), copy_num(h)))
+                            .collect();
+                        let mut right: Vec<Interval> = left
+                            .iter()
+                            .map(|(l, h)| (copy_num(l), copy_num(h)))
+                            .collect();
+                        if let Some(slot) = left.get_mut(idx) {
+                            *slot = (copy_num(lo), copy_num(&mid));
+                        }
+                        if let Some(slot) = right.get_mut(idx) {
+                            *slot = (mid, copy_num(hi));
+                        }
+                        let a = carlson_enclosure(op, kind, &left, prec, depth.saturating_add(1))?;
+                        let b = carlson_enclosure(op, kind, &right, prec, depth.saturating_add(1))?;
+                        let (Some(a_iv), Some(b_iv)) =
+                            (endpoints(op, &a, prec)?, endpoints(op, &b, prec)?)
+                        else {
+                            return Ball::all_reals(prec);
+                        };
+                        return result_interval(
+                            op,
+                            &min_num(a_iv.0, b_iv.0),
+                            &max_num(a_iv.1, b_iv.1),
+                            prec,
+                        );
+                    }
+                }
+            }
+        }
+    }
+    carlson_duplication(op, kind, ivs, prec)
+}
+
+/// Interval addition, directed outward at `wp`.
+fn iv_add(a: &Interval, b: &Interval, wp: Precision) -> Interval {
+    (
+        copy_num(&a.0).add_w(&b.0, wp, RoundingMode::Down),
+        copy_num(&a.1).add_w(&b.1, wp, RoundingMode::Up),
+    )
+}
+
+/// Interval multiplication for nonnegative intervals, directed outward at `wp`.
+fn iv_mul_pos(a: &Interval, b: &Interval, wp: Precision) -> Interval {
+    (
+        copy_num(&a.0).mul_w(&b.0, wp, RoundingMode::Down),
+        copy_num(&a.1).mul_w(&b.1, wp, RoundingMode::Up),
+    )
+}
+
+/// Interval square root for a nonnegative interval, directed outward at `wp`.
+fn iv_sqrt(a: &Interval, wp: Precision) -> Interval {
+    (
+        max_num(copy_num(&a.0), num(0)).sqrt(wp, RoundingMode::Down),
+        max_num(copy_num(&a.1), num(0)).sqrt(wp, RoundingMode::Up),
+    )
+}
+
+/// Carlson duplication enclosure (16.S4c.6): iterate
+/// `lambda = sqrt(xy) + sqrt(yz) + sqrt(zx)`, `x' = (x + lambda) / 4` (likewise `y, z`, and
+/// `p` for `RJ`) in directed interval arithmetic at `wp = prec + 64` (interval, not ball,
+/// arithmetic: ball radius arithmetic would inflate the state width through the correlated
+/// `lambda`), accumulating the `RD`/`RJ` correction terms as intervals, until the scaled
+/// deviation bound `r` (see `carlson_deviation`) is below 1 and either at most `2^-(wp + 3)`
+/// or at the input-radius floor. The remainder over the final rectangle is
+/// `mu^(-1/2) (1 +- (1/2) (1-r)^(-3/2) r)` for `RF` (no `4^-n` factor: `RF` is invariant
+/// under duplication) and `4^-n mu^(-3/2) (1 +- (3/2) (1-r)^(-5/2) r)` for `RD`/`RJ`, from the
+/// scaled integral and its partial-derivative bounds on the deviation box; sound at any
+/// stopping point with `r < 1`, and `Resource` if `r` never drops below 1 within the cap.
+fn carlson_duplication(
+    op: &'static str,
+    kind: CarlsonKind,
+    ivs: &[Interval],
+    prec: Precision,
+) -> BoundResult<Ball> {
+    let wp = working_prec(op, prec)?;
+    let up = RoundingMode::Up;
+    let down = RoundingMode::Down;
+    let mut state: Vec<Interval> = ivs
+        .iter()
+        .map(|(l, h)| (copy_num(l), copy_num(h)))
+        .collect();
+    let mut acc: Interval = (num(0), num(0));
+    let mut factor_exp: i64 = 0;
+    let mut prev_r: Option<ExactNum> = None;
+    let cap = wp.checked_div(2).unwrap_or(0).saturating_add(128);
+    let target = num(1).ldexp_w(
+        0i64.saturating_sub(i64::try_from(wp).unwrap_or(i64::MAX).saturating_add(3)),
+        wp,
+        down,
+    );
+    // Input-radius floor estimate: 4 * max half-width / mu_lo; r cannot fall far below it.
+    let rho0 = {
+        let mut mu_lo0 = num(0);
+        let mut half_max = num(0);
+        for (lo, hi) in ivs.iter().take(3) {
+            mu_lo0 = mu_lo0.add_w(lo, wp, down);
+            half_max = max_num(half_max, copy_num(hi).sub_w(lo, wp, up).ldexp_w(-1, wp, up));
+        }
+        mu_lo0 = mu_lo0.div_w(&num(3), wp, down);
+        if cmp(&mu_lo0, &num(0)) == Some(Ordering::Greater) {
+            half_max.div_w(&mu_lo0, wp, up).ldexp_w(2, wp, up)
+        } else {
+            num(1).ldexp_w(-3, wp, up)
+        }
+    };
+    for iter in 0..cap {
+        let (mu_lo, mu_hi, r) = carlson_deviation(&state, wp);
+        let half = num(1).ldexp_w(-1, wp, down);
+        let plateau = match &prev_r {
+            Some(prev) => {
+                iter >= 16
+                    && cmp(&r, &half) == Some(Ordering::Less)
+                    && cmp(
+                        &copy_num(&r).mul_w(&num(4), wp, up),
+                        &copy_num(prev).mul_w(&num(3), wp, down),
+                    ) != Some(Ordering::Less)
+            }
+            None => false,
+        };
+        let tight = cmp(&r, &target) != Some(Ordering::Greater);
+        let floored = cmp(&r, &half) == Some(Ordering::Less)
+            && (cmp(&r, &rho0) != Some(Ordering::Greater) || plateau);
+        if cmp(&r, &num(1)) == Some(Ordering::Less) && (tight || floored) {
+            let rem_factor = match kind {
+                CarlsonKind::Rf => 0,
+                CarlsonKind::Rd | CarlsonKind::Rj => factor_exp,
+            };
+            return carlson_remainder(op, kind, &acc, rem_factor, (&mu_lo, &mu_hi), &r, (prec, wp));
+        }
+        prev_r = Some(r);
+        // One duplication step in interval arithmetic (all quantities nonnegative).
+        let x = iv_clone(state.first().ok_or_else(|| resource(op, "carlson state"))?);
+        let y = iv_clone(state.get(1).ok_or_else(|| resource(op, "carlson state"))?);
+        let z = iv_clone(state.get(2).ok_or_else(|| resource(op, "carlson state"))?);
+        let sx = iv_sqrt(&x, wp);
+        let sy = iv_sqrt(&y, wp);
+        let sz = iv_sqrt(&z, wp);
+        let lambda = iv_add(
+            &iv_add(&iv_mul_pos(&sx, &sy, wp), &iv_mul_pos(&sy, &sz, wp), wp),
+            &iv_mul_pos(&sz, &sx, wp),
+            wp,
+        );
+        match kind {
+            CarlsonKind::Rf => {}
+            CarlsonKind::Rd => {
+                // acc += 4^-n * 3 / (sqrt(z) (z + lambda)), interval form.
+                let den = iv_mul_pos(&sz, &iv_add(&z, &lambda, wp), wp);
+                let term = (
+                    num(3).div_w(&den.1, wp, down).ldexp_w(factor_exp, wp, down),
+                    num(3).div_w(&den.0, wp, up).ldexp_w(factor_exp, wp, up),
+                );
+                acc = iv_add(&acc, &term, wp);
+            }
+            CarlsonKind::Rj => {
+                // acc += 4^-n * 3 * RC(alpha, beta), alpha = (p (sx+sy+sz) + sx sy sz)^2,
+                // beta = p (p + lambda)^2, interval form.
+                let p = iv_clone(state.get(3).ok_or_else(|| resource(op, "carlson state"))?);
+                let ssum = iv_add(&iv_add(&sx, &sy, wp), &sz, wp);
+                let prod = iv_mul_pos(&iv_mul_pos(&sx, &sy, wp), &sz, wp);
+                let alpha_base = iv_add(&iv_mul_pos(&p, &ssum, wp), &prod, wp);
+                let alpha = iv_mul_pos(&alpha_base, &alpha_base, wp);
+                let p_lambda = iv_add(&p, &lambda, wp);
+                let beta = iv_mul_pos(&p, &iv_mul_pos(&p_lambda, &p_lambda, wp), wp);
+                let mut cc = consts(op)?;
+                let rc_lo = rc_point(&alpha.1, &beta.1, wp, down, &mut cc);
+                let rc_hi = rc_point(&alpha.0, &beta.0, wp, up, &mut cc);
+                let term = (
+                    rc_lo.mul_w(&num(3), wp, down).ldexp_w(factor_exp, wp, down),
+                    rc_hi.mul_w(&num(3), wp, up).ldexp_w(factor_exp, wp, up),
+                );
+                acc = iv_add(&acc, &term, wp);
+            }
+        }
+        state = state
+            .iter()
+            .map(|arg| {
+                let s = iv_add(arg, &lambda, wp);
+                (s.0.ldexp_w(-2, wp, down), s.1.ldexp_w(-2, wp, up))
+            })
+            .collect();
+        factor_exp = factor_exp.saturating_sub(2);
+    }
+    Err(resource(op, "carlson duplication did not converge"))
+}
+
+/// Mean interval `[mu_lo, mu_hi]` of `x, y, z` over the state rectangle and the scaled deviation
+/// bound `r >= max |mu - arg| / mu` over the rectangle (including `p` for `RJ`), all directed
+/// outward (16.S4c.6). `r` is a huge sentinel when `mu_lo <= 0`.
+fn carlson_deviation(state: &[Interval], wp: Precision) -> (ExactNum, ExactNum, ExactNum) {
+    let up = RoundingMode::Up;
+    let down = RoundingMode::Down;
+    let mut mu_lo = num(0);
+    let mut mu_hi = num(0);
+    for (lo, hi) in state.iter().take(3) {
+        mu_lo = mu_lo.add_w(lo, wp, down);
+        mu_hi = mu_hi.add_w(hi, wp, up);
+    }
+    mu_lo = mu_lo.div_w(&num(3), wp, down);
+    mu_hi = mu_hi.div_w(&num(3), wp, up);
+    if cmp(&mu_lo, &num(0)) != Some(Ordering::Greater) {
+        return (mu_lo, mu_hi, num(1).ldexp_w(1 << 20, wp, up));
+    }
+    let mut dev = num(0);
+    for (lo, hi) in state {
+        let d1 = abs_num(&copy_num(&mu_hi).sub_w(lo, wp, up));
+        let d2 = abs_num(&copy_num(hi).sub_w(&mu_lo, wp, up));
+        dev = max_num(dev, max_num(d1, d2));
+    }
+    let r = dev.div_w(&mu_lo, wp, up);
+    (mu_lo, mu_hi, r)
+}
+
+/// Remainder interval and final assembly for `carlson_duplication` (16.S4c.6): the accumulator
+/// interval plus `2^factor_exp` times the remainder interval, rounded to `prec`.
+fn carlson_remainder(
+    op: &'static str,
+    kind: CarlsonKind,
+    acc: &Interval,
+    factor_exp: i64,
+    mu: (&ExactNum, &ExactNum),
+    r: &ExactNum,
+    prec_wp: (Precision, Precision),
+) -> BoundResult<Ball> {
+    let (prec, wp) = prec_wp;
+    let up = RoundingMode::Up;
+    let down = RoundingMode::Down;
+    let (mu_lo, mu_hi) = mu;
+    // coeff = c * (1 - r)^(-e) * r directed up, c = 1/2, e = 3/2 (RF) or c = 3/2, e = 5/2.
+    let t = num(1).sub_w(r, wp, down);
+    let sqrt_t_down = t.sqrt(wp, down);
+    let coeff = match kind {
+        CarlsonKind::Rf => {
+            let den = copy_num(&t).mul_w(&sqrt_t_down, wp, down);
+            num(1)
+                .div_w(&den, wp, up)
+                .mul_w(r, wp, up)
+                .ldexp_w(-1, wp, up)
+        }
+        CarlsonKind::Rd | CarlsonKind::Rj => {
+            let den = copy_num(&t)
+                .mul_w(&t, wp, down)
+                .mul_w(&sqrt_t_down, wp, down);
+            num(3)
+                .div_w(&den, wp, up)
+                .mul_w(r, wp, up)
+                .ldexp_w(-1, wp, up)
+        }
+    };
+    let (pow_lo, pow_hi) = match kind {
+        CarlsonKind::Rf => (
+            num(1).div_w(&mu_hi.sqrt(wp, up), wp, down),
+            num(1).div_w(&mu_lo.sqrt(wp, down), wp, up),
+        ),
+        CarlsonKind::Rd | CarlsonKind::Rj => (
+            num(1).div_w(
+                &copy_num(mu_hi).mul_w(&mu_hi.sqrt(wp, up), wp, up),
+                wp,
+                down,
+            ),
+            num(1).div_w(
+                &copy_num(mu_lo).mul_w(&mu_lo.sqrt(wp, down), wp, down),
+                wp,
+                up,
+            ),
+        ),
+    };
+    let one_minus = num(1).sub_w(&coeff, wp, down);
+    let one_plus = num(1).add_w(&coeff, wp, up);
+    let rem_lo = pow_lo
+        .mul_w(&one_minus, wp, down)
+        .ldexp_w(factor_exp, wp, down);
+    let rem_hi = pow_hi.mul_w(&one_plus, wp, up).ldexp_w(factor_exp, wp, up);
+    let total_lo = copy_num(&acc.0).add_w(&rem_lo, wp, down);
+    let total_hi = copy_num(&acc.1).add_w(&rem_hi, wp, up);
+    result_interval(op, &total_lo, &total_hi, prec)
 }
 
 /// In-module checks of private helpers (mutate.sh runs only integration suites, so these back the

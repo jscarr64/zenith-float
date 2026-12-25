@@ -484,8 +484,11 @@ def outcome(fn, policy, balls, prec):
         if any(iv is None for iv in ivs):
             return ("domain",) if strict else ("allreals",)
         clipped = []
-        for iv in ivs:
+        for idx, iv in enumerate(ivs):
             lo, hi = iv
+            if base == "carlson_rc" and idx == 1:
+                clipped.append(iv)
+                continue
             if dy_cmp(hi, ZERO) < 0:
                 return ("domain",)
             if dy_cmp(lo, ZERO) < 0:
@@ -677,6 +680,69 @@ def rows():
         out.append(make_row(fn, "clip", 53, [B(dy(1, -2), dy(1, -2))]))
         out.append(make_row(fn, "strict", 53, [B(dy(-1))]))
         out.append(make_row(fn, "clip", 53, [B(dy(-1))]))
+    # Elliptic complete/incomplete: points and small balls.
+    for prec in (53, 113):
+        for m in [dy(-1), dy(0), dy(1, -2), dy(3, -2), dy(15, -4)]:
+            out.append(make_row("elliptic_k", "strict", prec, [B(m)]))
+            out.append(make_row("elliptic_e_complete", "strict", prec, [B(m)]))
+        for n, m in [(dy(0), dy(1, -2)), (dy(1, -2), dy(1, -2)), (dy(-1), dy(3, -2)), (dy(3, -2), dy(-1))]:
+            out.append(make_row("elliptic_pi_complete", "strict", prec, [B(n), B(m)]))
+        for x, m in [(dy(1, -2), dy(1, -2)), (dy(-1, -2), dy(3, -2)), (dy(1), dy(1, -2)), (dy(1, -1), dy(-1))]:
+            out.append(make_row("elliptic_f", "strict", prec, [B(x), B(m)]))
+            out.append(make_row("elliptic_e", "strict", prec, [B(x), B(m)]))
+        for n, x, m in [(dy(1, -2), dy(1, -2), dy(1, -2)), (dy(-1), dy(1, -2), dy(3, -2)), (dy(0), dy(-1, -2), dy(1, -2))]:
+            out.append(make_row("elliptic_pi", "strict", prec, [B(n), B(x), B(m)]))
+    out.append(make_row("elliptic_k", "strict", 53, [B(dy(1, -2), dy(1, -8))]))
+    out.append(make_row("elliptic_e_complete", "strict", 53, [B(dy(1, -2), dy(1, -8))]))
+    out.append(make_row("elliptic_pi_complete", "strict", 53, [B(dy(1, -2), dy(1, -8)), B(dy(1, -2), dy(1, -8))]))
+    out.append(make_row("elliptic_f", "strict", 53, [B(dy(1, -2), dy(1, -8)), B(dy(1, -2), dy(1, -8))]))
+    out.append(make_row("elliptic_e", "strict", 53, [B(dy(1, -2), dy(1, -8)), B(dy(1, -2), dy(1, -8))]))
+    out.append(make_row("elliptic_pi", "strict", 53, [B(dy(1, -2), dy(1, -8)), B(dy(1, -2), dy(1, -8)), B(dy(1, -2), dy(1, -8))]))
+    out.append(make_row("elliptic_k", "strict", 53, [B(dy(1))]))
+    out.append(make_row("elliptic_k", "clip", 53, [B(dy(1))]))
+    out.append(make_row("elliptic_k", "strict", 53, [B(dy(2))]))
+    out.append(make_row("elliptic_k", "clip", 53, [B(dy(3, -2), dy(1, -1))]))
+    out.append(make_row("elliptic_e_complete", "strict", 53, [B(dy(1))]))
+    out.append(make_row("elliptic_e_complete", "strict", 53, [B(dy(2))]))
+    out.append(make_row("elliptic_e_complete", "clip", 53, [B(dy(3, -2), dy(1, -1))]))
+    out.append(make_row("elliptic_e_complete", "strict", 53, [B(dy(3, -2), dy(1, -1))]))
+    out.append(make_row("elliptic_pi_complete", "strict", 53, [B(dy(1)), B(dy(0))]))
+    out.append(make_row("elliptic_pi_complete", "clip", 53, [B(dy(0)), B(dy(1))]))
+    out.append(make_row("elliptic_f", "strict", 53, [B(dy(1)), B(dy(1))]))
+    out.append(make_row("elliptic_f", "clip", 53, [B(dy(1)), B(dy(1))]))
+    out.append(make_row("elliptic_f", "strict", 53, [B(dy(2)), B(dy(0))]))
+    out.append(make_row("elliptic_f", "clip", 53, [B(dy(3, -2), dy(1, -1)), B(dy(0))]))
+    out.append(make_row("elliptic_e", "clip", 53, [B(dy(1, -2)), B(dy(3, -2), dy(1, -1))]))
+    out.append(make_row("elliptic_e", "strict", 53, [B(dy(1, -2)), B(dy(2))]))
+    out.append(make_row("elliptic_pi", "strict", 53, [B(dy(2)), B(dy(1, -2)), B(dy(0))]))
+    out.append(make_row("elliptic_pi", "strict", 53, [B(dy(4)), B(dy(1, -2)), B(dy(0))]))
+    out.append(make_row("elliptic_pi", "clip", 53, [B(dy(4)), B(dy(1, -2)), B(dy(0))]))
+    out.append(make_row("elliptic_f", "strict", 53, [B(dy(0)), B(dy(1, -2))]))
+    for prec in (53, 113):
+        for a, b, c in [(dy(1), dy(2), dy(3)), (dy(0), dy(1), dy(2)), (dy(1, -2), dy(1), dy(4)), (dy(2), dy(2), dy(2))]:
+            out.append(make_row("carlson_rf", "strict", prec, [B(a), B(b), B(c)]))
+            out.append(make_row("carlson_rd", "strict", prec, [B(a), B(b), B(c)]))
+        for a, b, c, d in [(dy(1), dy(2), dy(3), dy(4)), (dy(0), dy(1), dy(2), dy(1)), (dy(2), dy(2), dy(2), dy(2))]:
+            out.append(make_row("carlson_rj", "strict", prec, [B(a), B(b), B(c), B(d)]))
+        for a, b in [(dy(1), dy(2)), (dy(2), dy(1)), (dy(0), dy(2)), (dy(2), dy(2)), (dy(2), dy(-1)), (dy(1), dy(-3))]:
+            out.append(make_row("carlson_rc", "strict", prec, [B(a), B(b)]))
+    out.append(make_row("carlson_rf", "strict", 53, [B(dy(1), dy(1, -8)), B(dy(2), dy(1, -8)), B(dy(3), dy(1, -8))]))
+    out.append(make_row("carlson_rd", "strict", 53, [B(dy(1), dy(1, -8)), B(dy(2), dy(1, -8)), B(dy(3), dy(1, -8))]))
+    out.append(make_row("carlson_rj", "strict", 53, [B(dy(1), dy(1, -8)), B(dy(2), dy(1, -8)), B(dy(3), dy(1, -8)), B(dy(4), dy(1, -8))]))
+    out.append(make_row("carlson_rc", "strict", 53, [B(dy(1), dy(1, -8)), B(dy(2), dy(1, -8))]))
+    out.append(make_row("carlson_rc", "strict", 53, [B(dy(2), dy(1, -8)), B(dy(-1), dy(1, -8))]))
+    out.append(make_row("carlson_rf", "strict", 53, [B(dy(0)), B(dy(0)), B(dy(1))]))
+    out.append(make_row("carlson_rf", "clip", 53, [B(dy(0)), B(dy(0)), B(dy(1))]))
+    out.append(make_row("carlson_rf", "strict", 53, [B(dy(-1)), B(dy(1)), B(dy(2))]))
+    out.append(make_row("carlson_rf", "clip", 53, [B(dy(0), dy(1, -2)), B(dy(1)), B(dy(2))]))
+    out.append(make_row("carlson_rf", "strict", 53, [B(dy(0), dy(1, -2)), B(dy(1)), B(dy(2))]))
+    out.append(make_row("carlson_rd", "strict", 53, [B(dy(1)), B(dy(2)), B(dy(0))]))
+    out.append(make_row("carlson_rd", "clip", 53, [B(dy(1)), B(dy(2)), B(dy(0))]))
+    out.append(make_row("carlson_rj", "strict", 53, [B(dy(1)), B(dy(2)), B(dy(3)), B(dy(0))]))
+    out.append(make_row("carlson_rc", "strict", 53, [B(dy(1)), B(dy(0))]))
+    out.append(make_row("carlson_rc", "clip", 53, [B(dy(1)), B(dy(0))]))
+    out.append(make_row("carlson_rc", "strict", 53, [B(dy(1)), B(dy(0), dy(1, -2))]))
+    out.append(make_row("carlson_rc", "clip", 53, [B(dy(1)), B(dy(0), dy(1, -2))]))
     return out
 
 def selftest():

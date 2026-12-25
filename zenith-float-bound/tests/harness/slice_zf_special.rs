@@ -4,7 +4,7 @@
 //! (scripts/gen_zf_special_goldens.py: python-flint arb/acb corner brackets over the clipped input
 //! rectangle, mpmath sampled inside), plus hand rows for domain edges, the precision ceiling and
 //! radius shrinkage.
-//! COVERS: Ball::gamma, Ball::ln_gamma, Ball::digamma, Ball::beta, Ball::erf, Ball::erfc, Ball::riemann_zeta, Ball::bessel_j, Ball::bessel_y, Ball::bessel_i, Ball::bessel_k
+//! COVERS: Ball::gamma, Ball::ln_gamma, Ball::digamma, Ball::beta, Ball::erf, Ball::erfc, Ball::riemann_zeta, Ball::bessel_j, Ball::bessel_y, Ball::bessel_i, Ball::bessel_k, Ball::elliptic_k, Ball::elliptic_e_complete, Ball::elliptic_pi_complete, Ball::elliptic_f, Ball::elliptic_e, Ball::elliptic_pi, Ball::carlson_rf, Ball::carlson_rd, Ball::carlson_rj, Ball::carlson_rc
 
 use std::fs;
 
@@ -18,7 +18,7 @@ use zenith_float_bound::tri::Tri;
 use zenith_float_bound::MAX_PRECISION;
 use zenith_float_num::ExactNum;
 
-const GOLD_ROWS: usize = 574;
+const GOLD_ROWS: usize = 701;
 
 fn num(v: i64) -> ExactNum {
     ExactNum::from(v)
@@ -126,6 +126,8 @@ fn call(
     };
     let a = args.first().and_then(|o| o.as_ref()).ok_or_else(bad)?;
     let b = args.get(1).and_then(|o| o.as_ref());
+    let c = args.get(2).and_then(|o| o.as_ref());
+    let d = args.get(3).and_then(|o| o.as_ref());
     match fn_name {
         "gamma" => a.gamma(prec, policy),
         "ln_gamma" => a.ln_gamma(prec, policy),
@@ -134,6 +136,22 @@ fn call(
         "erf" => a.erf(prec),
         "erfc" => a.erfc(prec),
         "riemann_zeta" => a.riemann_zeta(prec, policy),
+        "elliptic_k" => a.elliptic_k(prec, policy),
+        "elliptic_e_complete" => a.elliptic_e_complete(prec, policy),
+        "elliptic_pi_complete" => a.elliptic_pi_complete(b.ok_or_else(bad)?, prec, policy),
+        "elliptic_f" => a.elliptic_f(b.ok_or_else(bad)?, prec, policy),
+        "elliptic_e" => a.elliptic_e(b.ok_or_else(bad)?, prec, policy),
+        "elliptic_pi" => a.elliptic_pi(b.ok_or_else(bad)?, c.ok_or_else(bad)?, prec, policy),
+        "carlson_rf" => a.carlson_rf(b.ok_or_else(bad)?, c.ok_or_else(bad)?, prec, policy),
+        "carlson_rd" => a.carlson_rd(b.ok_or_else(bad)?, c.ok_or_else(bad)?, prec, policy),
+        "carlson_rj" => a.carlson_rj(
+            b.ok_or_else(bad)?,
+            c.ok_or_else(bad)?,
+            d.ok_or_else(bad)?,
+            prec,
+            policy,
+        ),
+        "carlson_rc" => a.carlson_rc(b.ok_or_else(bad)?, prec, policy),
         _ => match order_of(fn_name) {
             Some(("bessel_j", n)) => a.bessel_j(n, prec),
             Some(("bessel_y", n)) => a.bessel_y(n, prec, policy),
@@ -473,6 +491,81 @@ fn zf_special_bessel_edges() -> Result<(), String> {
         if let Some(p) = &prev {
             if b.rad() >= p {
                 return Err(format!("Y1(2) prec {}: rad did not shrink", prec));
+            }
+        }
+        let (_, r, _) = b.into_parts();
+        prev = Some(r);
+    }
+    Ok(())
+}
+
+#[test]
+fn zf_special_elliptic_carlson_edges() -> Result<(), String> {
+    let strict = DomainPolicy::Strict;
+    let clip = DomainPolicy::Clip;
+    let one = exact(num(1), 53)?;
+    let two = exact(num(2), 53)?;
+    let zero = exact(num(0), 53)?;
+    // E_complete(1) = 1 exact at the ceiling; F(0 | m) = 0 exact.
+    match one.elliptic_e_complete(MAX_PRECISION, &strict) {
+        Ok(b) if b.is_exact() && b.contains(&num(1)) == Tri::True => {}
+        got => return Err(format!("E(1) at MAX_PRECISION: {:?}", got)),
+    }
+    match zero.elliptic_f(&one, MAX_PRECISION, &strict) {
+        Ok(b) if b.is_exact() && b.contains(&num(0)) == Tri::True => {}
+        got => return Err(format!("F(0|1) at MAX_PRECISION: {:?}", got)),
+    }
+    // K(1): Domain Strict, all reals Clip. RF(0,0,1): Domain both.
+    if !matches!(one.elliptic_k(53, &strict), Err(BoundError::Domain { .. })) {
+        return Err("K(1) strict".to_string());
+    }
+    if !matches!(one.elliptic_k(53, &clip), Err(BoundError::Domain { .. })) {
+        return Err("K(1) clip exact domain".to_string());
+    }
+    let reaching_one = ball(
+        num(1),
+        Mag::finite(0x8000_0000_0000_0000, -1).map_err(|e| format!("{:?}", e))?,
+        53,
+    )?;
+    match reaching_one.elliptic_k(53, &clip) {
+        Ok(b) if b.rad().is_infinity() => {}
+        got => return Err(format!("K reaching 1 clip: {:?}", got)),
+    }
+    for pol in [DomainPolicy::Strict, DomainPolicy::Clip] {
+        if !matches!(
+            zero.carlson_rf(&zero, &one, 53, &pol),
+            Err(BoundError::Domain { .. })
+        ) {
+            return Err("RF(0,0,1) domain".to_string());
+        }
+    }
+    // Radius shrinks with prec: K(1/2) via a half ball, RF(1,2,3).
+    let half = exact(
+        num(1).ldexp(-1, 64, zenith_float_num::RoundingMode::ToEven),
+        53,
+    )?;
+    let mut prev: Option<Mag> = None;
+    for prec in [8, 53, 113, 256] {
+        let b = half
+            .elliptic_k(prec, &strict)
+            .map_err(|e| format!("K prec {}: {:?}", prec, e))?;
+        if let Some(p) = &prev {
+            if b.rad() >= p {
+                return Err(format!("K prec {}: rad did not shrink", prec));
+            }
+        }
+        let (_, r, _) = b.into_parts();
+        prev = Some(r);
+    }
+    let three = exact(num(3), 53)?;
+    let mut prev: Option<Mag> = None;
+    for prec in [8, 53, 113, 256] {
+        let b = one
+            .carlson_rf(&two, &three, prec, &strict)
+            .map_err(|e| format!("RF prec {}: {:?}", prec, e))?;
+        if let Some(p) = &prev {
+            if b.rad() >= p {
+                return Err(format!("RF prec {}: rad did not shrink", prec));
             }
         }
         let (_, r, _) = b.into_parts();
