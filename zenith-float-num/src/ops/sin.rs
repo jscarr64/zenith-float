@@ -357,7 +357,7 @@ mod cost_overflow_tests {
             1625,
             2_643_876,
             1usize << 28,
-            crate::defs::MAX_PRECISION,
+            crate::defs::MAX_INTERNAL_WORKING_WIDTH,
         ];
         for p in ps {
             let per = sin_per(p);

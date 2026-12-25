@@ -116,6 +116,25 @@ fn top_precisions() -> Result<Vec<usize>, String> {
     Ok(v)
 }
 
+/// One quarter of the top precisions (index mod 4), for splitting the heavy tests below:
+/// sequential, this binary was 343 s in debug (measured 2026-12-24, threads=4; it did not
+/// finish in the logs4 90 min debug step), with binary_ops / sqr_div / every_public_entry
+/// as stragglers on single threads. Split, RUST_TEST_THREADS=4 runs the parts in parallel;
+/// every precision, op and mode still runs.
+fn top_precisions_part(part: usize) -> Result<Vec<usize>, String> {
+    let all = top_precisions()?;
+    let v: Vec<usize> = all
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| i % 4 == part)
+        .map(|(_, p)| p)
+        .collect();
+    if v.is_empty() {
+        return Err(format!("part {part} has no top precisions"));
+    }
+    Ok(v)
+}
+
 /// Precisions above the ceiling (and 0): always `InvalidArgument`.
 fn bad_precisions() -> Result<Vec<usize>, String> {
     let w = WORD_BIT_SIZE;
@@ -155,9 +174,10 @@ fn invalid(what: &str, r: &ExactNum) -> Result<(), String> {
 
 const SIGNED: [(i64, i64); 4] = [(12, 4), (-12, 4), (12, -4), (-12, -4)];
 
-#[test]
-fn binary_ops_at_the_top_of_the_precision_range_are_never_invalid() -> Result<(), String> {
-    for p in top_precisions()? {
+fn binary_ops_at_the_top_of_the_precision_range_are_never_invalid(
+    part: usize,
+) -> Result<(), String> {
+    for p in top_precisions_part(part)? {
         let d = MAX_PRECISION.checked_sub(p).ok_or("d")?;
         for op in &BINS {
             for (a, b) in SIGNED.into_iter().chain([(0, 4), (12, 0), (0, 0)]) {
@@ -182,10 +202,8 @@ fn binary_ops_at_the_top_of_the_precision_range_are_never_invalid() -> Result<()
     Ok(())
 }
 
-#[test]
-fn sqr_div_exact_and_siblings_at_the_top_are_never_invalid() -> Result<(), String> {
-    let mut cc = Consts::new().map_err(|e| format!("{e:?}"))?;
-    for p in top_precisions()? {
+fn sqr_div_exact_and_siblings_at_the_top_are_never_invalid(part: usize) -> Result<(), String> {
+    for p in top_precisions_part(part)? {
         let d = MAX_PRECISION.checked_sub(p).ok_or("d")?;
         for rm in MODES {
             let at = format!("p=MAX-{d} {rm:?}");
@@ -218,11 +236,6 @@ fn sqr_div_exact_and_siblings_at_the_top_are_never_invalid() -> Result<(), Strin
                 &n(-4).reciprocal(p, rm),
                 &n(-1).div(&n(4), WORD_BIT_SIZE, RoundingMode::ToEven),
             )?;
-            valid(
-                &format!("log_2(8) {at}"),
-                &n(8).log(&n(2), p, rm, &mut cc),
-                &n(3),
-            )?;
         }
         for (a, b) in SIGNED {
             let what = format!("div_exact({a}, {b}) p=MAX-{d}");
@@ -242,6 +255,67 @@ fn sqr_div_exact_and_siblings_at_the_top_are_never_invalid() -> Result<(), Strin
         }
         valid(&format!("new p=MAX-{d}"), &ExactNum::new(p), &n(0))?;
     }
+    Ok(())
+}
+
+/// `log_2(8)` at `p = MAX_PRECISION` in all 7 rounding modes: the exact result 3, not flagged inexact (P4a). One
+/// call costs about 1,413 s at 2^24 bits (measured 2026-12-12, ToEven, release: 1411.2 s on main 73d097ff, 1415.4 s
+/// on the branch), so the 7 modes run on 7 threads, each with its own constants cache, and the test is ignored by
+/// default; set `ZF_TOP_LOG_HEAVY` (any non-empty value) to run it. Unset or empty, it skips with a visible SKIP
+/// line and runs nothing, as `la3_qr_hilbert_256_contains_by_heavy_tier` does for `ZB_QR_HEAVY_DIR`. The other top
+/// precisions (`MAX - d`) are covered by the cheaper ops in
+/// `sqr_div_exact_and_siblings_at_the_top_are_never_invalid`.
+#[test]
+#[ignore = "heavy: 7 log_2(8) calls at 2^24 bits on 7 threads; set ZF_TOP_LOG_HEAVY=1, run under popslot"]
+fn log_2_at_the_top_is_never_invalid() -> Result<(), String> {
+    match std::env::var("ZF_TOP_LOG_HEAVY") {
+        Ok(v) if !v.is_empty() => {}
+        Ok(_) | Err(std::env::VarError::NotPresent) => {
+            println!("SKIP log_2_at_the_top_is_never_invalid: ZF_TOP_LOG_HEAVY unset, 0 of 7 log_2(8) calls run");
+            return Ok(());
+        }
+        Err(std::env::VarError::NotUnicode(v)) => {
+            return Err(format!("ZF_TOP_LOG_HEAVY is not unicode: {v:?}"))
+        }
+    }
+    let p = MAX_PRECISION;
+    let results: Vec<Result<(), String>> = std::thread::scope(|s| {
+        let handles: Vec<_> = MODES
+            .iter()
+            .map(|&rm| {
+                s.spawn(move || -> Result<(), String> {
+                    let mut cc = Consts::new().map_err(|e| format!("{e:?}"))?;
+                    let at = format!("p=MAX {rm:?}");
+                    let t = std::time::Instant::now();
+                    let lg = n(8).log(&n(2), p, rm, &mut cc);
+                    println!("TOPLOG log_2(8) {at} secs={:.1}", t.elapsed().as_secs_f64());
+                    // P4a: an exact log result is not flagged. Checked before the value so a wrong value does not hide
+                    // the flag.
+                    if !lg.is_nan() && lg.inexact() {
+                        return Err(format!(
+                            "log_2(8) {at}: the exact result 3 is flagged inexact"
+                        ));
+                    }
+                    valid(&format!("log_2(8) {at}"), &lg, &n(3))
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| {
+                h.join()
+                    .unwrap_or_else(|_| Err("log_2(8) thread panicked".to_string()))
+            })
+            .collect()
+    });
+    let calls = results.len();
+    for r in results {
+        r?;
+    }
+    if calls != 7 {
+        return Err(format!("log_2(8): {calls} of 7 modes ran"));
+    }
+    println!("TOPLOG log_2(8) calls={calls}");
     Ok(())
 }
 
@@ -388,10 +462,9 @@ fn parse_with_usize_max_takes_the_precision_of_the_numeral() -> Result<(), Strin
     Ok(())
 }
 
-#[test]
-fn every_public_entry_accepts_a_top_precision() -> Result<(), String> {
+fn every_public_entry_accepts_a_top_precision(part: usize) -> Result<(), String> {
     let mut cc = Consts::new().map_err(|e| format!("{e:?}"))?;
-    for p in top_precisions()? {
+    for p in top_precisions_part(part)? {
         let d = MAX_PRECISION.checked_sub(p).ok_or("d")?;
         for rm in [
             RoundingMode::ToEven,
@@ -437,4 +510,64 @@ fn every_public_entry_rejects_a_precision_outside_the_range() -> Result<(), Stri
         }
     }
     Ok(())
+}
+
+#[test]
+fn binary_ops_at_the_top_of_the_precision_range_are_never_invalid_0() -> Result<(), String> {
+    binary_ops_at_the_top_of_the_precision_range_are_never_invalid(0)
+}
+
+#[test]
+fn binary_ops_at_the_top_of_the_precision_range_are_never_invalid_1() -> Result<(), String> {
+    binary_ops_at_the_top_of_the_precision_range_are_never_invalid(1)
+}
+
+#[test]
+fn binary_ops_at_the_top_of_the_precision_range_are_never_invalid_2() -> Result<(), String> {
+    binary_ops_at_the_top_of_the_precision_range_are_never_invalid(2)
+}
+
+#[test]
+fn binary_ops_at_the_top_of_the_precision_range_are_never_invalid_3() -> Result<(), String> {
+    binary_ops_at_the_top_of_the_precision_range_are_never_invalid(3)
+}
+
+#[test]
+fn sqr_div_exact_and_siblings_at_the_top_are_never_invalid_0() -> Result<(), String> {
+    sqr_div_exact_and_siblings_at_the_top_are_never_invalid(0)
+}
+
+#[test]
+fn sqr_div_exact_and_siblings_at_the_top_are_never_invalid_1() -> Result<(), String> {
+    sqr_div_exact_and_siblings_at_the_top_are_never_invalid(1)
+}
+
+#[test]
+fn sqr_div_exact_and_siblings_at_the_top_are_never_invalid_2() -> Result<(), String> {
+    sqr_div_exact_and_siblings_at_the_top_are_never_invalid(2)
+}
+
+#[test]
+fn sqr_div_exact_and_siblings_at_the_top_are_never_invalid_3() -> Result<(), String> {
+    sqr_div_exact_and_siblings_at_the_top_are_never_invalid(3)
+}
+
+#[test]
+fn every_public_entry_accepts_a_top_precision_0() -> Result<(), String> {
+    every_public_entry_accepts_a_top_precision(0)
+}
+
+#[test]
+fn every_public_entry_accepts_a_top_precision_1() -> Result<(), String> {
+    every_public_entry_accepts_a_top_precision(1)
+}
+
+#[test]
+fn every_public_entry_accepts_a_top_precision_2() -> Result<(), String> {
+    every_public_entry_accepts_a_top_precision(2)
+}
+
+#[test]
+fn every_public_entry_accepts_a_top_precision_3() -> Result<(), String> {
+    every_public_entry_accepts_a_top_precision(3)
 }

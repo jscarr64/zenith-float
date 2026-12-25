@@ -3,6 +3,7 @@
 //! Implemented by [`Ball`]; `ComplexBall` implements it when it lands (L2a). The trait is sealed:
 //! no type outside zenith-float-bound can implement it, so methods may be added in a minor release.
 
+use zenith_float_num::working_width::WorkingWidth;
 use zenith_float_num::{ExactNum, RoundingMode};
 
 use crate::ball::Ball;
@@ -61,13 +62,15 @@ impl Enclosure for Ball {
             None => return Tri::Unknown,
         };
         // d = mid - x, enclosed by [lo, hi]: both steps round in one direction and are monotone.
-        let hi = ExactNum::new(p)
-            .sub(x, p, RoundingMode::Up)
-            .add(self.mid(), p, RoundingMode::Up);
-        let lo =
-            ExactNum::new(p)
-                .sub(x, p, RoundingMode::Down)
-                .add(self.mid(), p, RoundingMode::Down);
+        let hi =
+            ExactNum::new_w(p)
+                .sub_w(x, p, RoundingMode::Up)
+                .add_w(self.mid(), p, RoundingMode::Up);
+        let lo = ExactNum::new_w(p).sub_w(x, p, RoundingMode::Down).add_w(
+            self.mid(),
+            p,
+            RoundingMode::Down,
+        );
         both_within(within(&hi, self.rad()), within(&lo, self.rad()), self.rad())
     }
 }

@@ -251,7 +251,7 @@ fn decode_exact_cell(s: &str) -> Result<ExactNum, Error> {
         None => (t, DEFAULT_P),
     };
     let mut cc = Consts::new()?;
-    let n = ExactNum::parse(body, Radix::Dec, p, RoundingMode::ToEven, &mut cc);
+    let n = ExactNum::parse_body(body, Radix::Dec, p, RoundingMode::ToEven, &mut cc);
     if n.is_nan() && !body.eq_ignore_ascii_case("nan") && !body.eq_ignore_ascii_case("err") {
         return Err(Error::InvalidArgument);
     }

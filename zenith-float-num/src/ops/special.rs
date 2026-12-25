@@ -1,6 +1,7 @@
 //! Error function, gamma, integral specials, and Bessel J_n (integer order).
 
 use crate::common::util::bump_prec_retry;
+use crate::common::util::prec_retry_budget;
 use crate::common::util::round_p;
 use crate::defs::Error;
 use crate::defs::Exponent;
@@ -661,7 +662,7 @@ impl ExactNumNumber {
         // FLINT 3.6 path: choose_param / hurwitz_em_jet (value component), with a
         // sieved power sum at a = 1. Replaces the old n_cut = p/4 cut.
         let s = ExactNum::from(self.clone()?);
-        let a = ExactNum::from_u8(1, p);
+        let a = ExactNum::from_u8_body(1, p);
         match crate::hurwitz_jet::hurwitz_em_jet(&s, &a, p, cc) {
             Some((z, _)) => z.try_to_number(),
             None => Err(Error::PrecisionRetryExhausted),
@@ -760,12 +761,127 @@ impl ExactNumNumber {
     }
 
     fn gamma_positive(&self, p: usize, cc: &mut Consts) -> Result<Self, Error> {
+        if let Some(g) = self.gamma_brent(p, cc)? {
+            return Ok(g);
+        }
         // Term count and shift target come from the remainder bound
         // (`gamma_stirling_plan` / `asymp_min_exponent`). The step count is
         // 2^{e_min-1}+2, the walk needed to reach 2^{e_min-1}, not a
         // separate 2^20 cap (P9).
         let e_min = gamma_stirling_plan(p).1;
         self.gamma_positive_capped(p, cc, stirling_shift_count(e_min))
+    }
+
+    /// Gamma(x) for a short positive dyadic x = A/2^s (A < 2^64, 0 <= s <= 32, floor(x) < p/8)
+    /// at p >= GAMMA_BRENT_MIN_P, from the lower incomplete gamma function (Brent 2006; Brent and Zimmermann,
+    /// Modern Computer Arithmetic, 4.12):
+    ///
+    /// Gamma(x) = gamma(x, N) + Gamma(x, N), gamma(x, N) = N^x e^(-N) S, S = sum_{k>=0} t_k,
+    /// t_0 = 1/x, t_k = t_{k-1} N/(x+k).
+    ///
+    /// Memory is O(p) (one term and one sum), against the O(p^2) Bernoulli cache of the Stirling path (185 MB
+    /// for Gamma(5/4) at p = 65536). Error budget, relative, at wp = p + 128 + bitlen(24N):
+    /// - Gamma(x, N) <= 2 N^(x-1) e^(-N) for N >= 2x, so dropping it costs at most 2/(N S) < 2^(1 - e(S)); the
+    ///   code checks e(S) >= wp + 1 on the computed sum (N is chosen so that it holds: N - x ln N >= wp ln 2 + 1
+    ///   with x_up >= x and ln N <= 0.6933 bitlen(N), and Gamma(x) >= 0.885), and otherwise returns None;
+    /// - t_k carries 2k roundings (one multiply by the integer N 2^s, one divide by the integer A + k 2^s),
+    ///   each under 2^(1-wp); the sum adds k more: at most 6K 2^(-wp) with K <= 4N;
+    /// - the loop stops at k >= 2N (every later ratio N/(x+k) is at most 1/2, so the tail is at most t_k)
+    ///   with t_k < 2^(-wp-1) S. By k = 4N, t_k <= N^k/(x k!) is below 2^(-2 wp) S, so the cap is never the
+    ///   stop; reaching it returns PrecisionRetryExhausted, never the partial sum;
+    /// - x ln N - N is formed at wp + 64 bits (|x ln N - N| < 2^(bitlen(p) + 4) for x < p/8), so exp adds
+    ///   about 2^(bitlen(p) + 4 - wp - 64), under 2^(-wp) for p < 2^60.
+    ///
+    /// The total is below 2^(-p-100): the callers' Ziv loops see the same contract as the Stirling path.
+    /// None: x outside that shape, an integer (Gamma(n) = (n-1)! is exact and the series sum never is, so the
+    /// callers' rounding test could not settle it), or p below the crossover; the Stirling path decides.
+    fn gamma_brent(&self, p: usize, cc: &mut Consts) -> Result<Option<Self>, Error> {
+        let nr = RoundingMode::None;
+        // Callers pass x > 0. Gamma(n) = (n-1)! is exact and the series sum never is, so integers stay with the
+        // exact path.
+        if p < GAMMA_BRENT_MIN_P || self.is_int() {
+            return Ok(None);
+        }
+        // x = A / 2^s with A the mantissa read as an integer: s = sigbits - exp(x), at most 32; A must fit a word.
+        let Ok(sbe) = Exponent::try_from(gamma_sig_bits(self)) else {
+            return Ok(None);
+        };
+        let s = sbe - self.exponent();
+        let Ok(s) = u32::try_from(s) else {
+            return Ok(None);
+        };
+        if s > 32 {
+            return Ok(None);
+        }
+        // A = x 2^s, exact: the multiply runs at sigbits(x) bits, rounded up to a word.
+        let mut a = self.mul(
+            &Self::from_u128(1u128 << s, WORD_BIT_SIZE)?,
+            round_p(gamma_sig_bits(self)),
+            nr,
+        )?;
+        a.set_inexact(false);
+        let Ok(big_a) = a.int_as_usize() else {
+            return Ok(None);
+        };
+        let Ok(big_a) = u128::try_from(big_a) else {
+            return Ok(None);
+        };
+        // x < x_up = floor(A / 2^s) + 1.
+        let x_up = (big_a >> s) + 1;
+        // Past p/8 the x ln N terms outgrow the p-bit series and the Stirling path (few Bernoulli numbers at
+        // large x) is cheaper.
+        if x_up > (p / 8) as u128 {
+            return Ok(None);
+        }
+        let wp0 = p + 128;
+        // The truncation check below wants e(S) >= wp + 1 with wp = wp0 + bitlen(24N) <= wp0 + 31 (N < 2^26 for
+        // p <= 2^24), so N is sized for wp0 + 32: from wp0 alone x = 5/4 at p = 8192 fell short and went to Stirling.
+        let n0 = ((wp0 + 32) as u128) * 7099 / 10240 + 2;
+        // N >= n0 > 0.69 p >= 2 x_up (x_up <= p/8): the N >= 2x condition of the truncation bound below holds.
+        let mut n = n0;
+        loop {
+            let ln_ub = u128::from(128 - n.leading_zeros()) * 7099 / 10240 + 1;
+            let nn = n0 + x_up * ln_ub;
+            if nn <= n {
+                break;
+            }
+            n = nn;
+        }
+        let k_max = 4 * n;
+        let wp = wp0 + (128 - (6 * k_max).leading_zeros()) as usize;
+        let numer = Self::from_u128(n << s, wp)?;
+        let t0 = || Self::from_u128(1u128 << s, wp)?.div(&Self::from_u128(big_a, wp)?, wp, nr);
+        let mut t = t0()?;
+        let mut sum = t0()?;
+        let wpe = Exponent::try_from(wp).map_err(|_| Error::InvalidArgument)?;
+        let mut done = false;
+        let mut k: u128 = 1;
+        while k <= k_max {
+            let den = big_a + (k << s);
+            t = t
+                .mul(&numer, wp, nr)?
+                .div(&Self::from_u128(den, wp)?, wp, nr)?;
+            sum = sum.add(&t, wp, nr)?;
+            if k >= 2 * n && t.exponent() + wpe + 2 < sum.exponent() {
+                done = true;
+                break;
+            }
+            k += 1;
+        }
+        if !done {
+            return Err(Error::PrecisionRetryExhausted);
+        }
+        // Gamma(x, N) <= 2 N^(x-1) e^(-N) for N >= 2x, so Gamma(x, N)/gamma(x, N) <= 2/(N S) < 2^(1 - e(S)): the
+        // truncation is under 2^-wp once e(S) >= wp + 1. Checked on the sum itself, so it does not rest on the
+        // choice of N above; a short sum leaves x to the Stirling path.
+        if sum.exponent() < wpe + 1 {
+            return Ok(None);
+        }
+        let wq = wp + 64;
+        let nq = Self::from_u128(n, wq)?;
+        let ex = self.mul(&nq.ln(wq, nr, cc)?, wq, nr)?.sub(&nq, wq, nr)?;
+        let pf = ex.exp(wp, nr, cc)?;
+        Ok(Some(pf.mul(&sum, p, nr)?))
     }
 
     /// [`Self::gamma_positive`] with the Stirling shift cap as a parameter (tests force it).
@@ -2128,7 +2244,7 @@ impl ExactNumNumber {
         let mut p_wrk = p.max(self.mantissa_max_bit_len()) + p_inc + extra;
         // The power series cancels: terms reach ≈ e^{|x|}
         // while |J_n(x)| ≈ (π|x|/2)^{-1/2}.
-        let guard = bessel_cancel_bits(self, 3, 2)?;
+        let guard = bessel_series_guard(self, p)?;
         let mut lost_done = 0;
 
         loop {
@@ -2256,7 +2372,12 @@ impl ExactNumNumber {
         } else if let Some(v) = bessel_ji_scaled(self, nu, p, rm, cc, false)? {
             Ok(v)
         } else if use_bessel_hankel_real(self, nu, p) {
-            self.bessel_jy_hankel(nu, p, rm, cc, true)
+            // The Hankel amplitude series stops at its smallest term (about e^{-2|x|}); near the switch that is
+            // short of the Ziv width and it refuses with PrecisionRetryExhausted. The series converges: use it.
+            match self.bessel_jy_hankel(nu, p, rm, cc, true) {
+                Err(Error::PrecisionRetryExhausted) => self.bessel_series(nu, p, rm, cc, true),
+                r => r,
+            }
         } else {
             self.bessel_series(nu, p, rm, cc, true)
         }
@@ -2282,14 +2403,29 @@ impl ExactNumNumber {
             return Ok(v);
         }
         if use_bessel_hankel_real(self, nu, p) {
-            return self.bessel_jy_hankel(nu, p, rm, cc, false);
+            // Near the switch the Hankel amplitude series (smallest term about e^{-2|x|}) can be short of the
+            // Ziv width and refuses with PrecisionRetryExhausted; fall through to the convergent series then.
+            match self.bessel_jy_hankel(nu, p, rm, cc, false) {
+                Err(Error::PrecisionRetryExhausted) => {}
+                r => return r,
+            }
         }
-        // Integer |ν| can fail hankel_order_ok (|ν|² ≥ 2|x|) while |x| is still
+        // Integer |ν| can fail the Hankel growth test (ν²/(2|x|) above p) while |x| is still
         // in the Hankel range for Y_0 and Y_1. Form those by Hankel and recur
         // up (Y is dominant in ν, and ν < |x| in the cases this reaches).
         if hankel_mag_ok(self, p) {
             if let Some(n) = as_i32_exact(nu, p)? {
-                return self.bessel_y_int_via_hankel01(n, p, rm, cc);
+                // The recurrence takes |n| steps per Ziv pass and its error scale grows by at least one bit every two
+                // steps, so past twice (p + the retry budget) it only spins: Y_11863284(2^40) at p = 64 ran for minutes.
+                // Leave those orders to the series below, which certifies or refuses.
+                if n.unsigned_abs() as usize
+                    <= BESSEL_Y_RECUR_MAX_FACTOR * p.saturating_add(prec_retry_budget(p))
+                {
+                    match self.bessel_y_int_via_hankel01(n, p, rm, cc) {
+                        Err(Error::PrecisionRetryExhausted) => {}
+                        r => return r,
+                    }
+                }
             }
         }
         let mut p_inc = WORD_BIT_SIZE;
@@ -2297,11 +2433,15 @@ impl ExactNumNumber {
             .max(self.mantissa_max_bit_len())
             .max(nu.mantissa_max_bit_len())
             + p_inc;
-        let guard = bessel_cancel_bits(self, 3, 2)?;
+        let guard = bessel_series_guard(self, p)?;
         loop {
             let p_x = p_wrk + WORD_BIT_SIZE + guard;
-            let mut ret = self.bessel_y_at(nu, p_x, cc)?;
-            if ret.try_set_precision(p, rm, p_wrk)? {
+            let (mut ret, scale) = self.bessel_y_at(nu, p_x, cc)?;
+            let ok = match bessel_eff_bits(&ret, scale, p_wrk, p) {
+                Some(bits) => ret.try_set_precision(p, rm, bits)?,
+                None => false,
+            };
+            if ok {
                 ret.set_inexact(ret.inexact() | self.inexact() | nu.inexact());
                 return Ok(ret);
             }
@@ -2321,8 +2461,12 @@ impl ExactNumNumber {
         let mut p_wrk = p.max(self.mantissa_max_bit_len()) + p_inc;
         loop {
             let p_x = p_wrk + WORD_BIT_SIZE;
-            let mut ret = self.bessel_y_int_hankel_at(n, p_x, cc)?;
-            if ret.try_set_precision(p, rm, p_wrk)? {
+            let (mut ret, scale) = self.bessel_y_int_hankel_at(n, p_x, cc)?;
+            let ok = match bessel_eff_bits(&ret, scale, p_wrk, p) {
+                Some(bits) => ret.try_set_precision(p, rm, bits)?,
+                None => false,
+            };
+            if ok {
                 ret.set_inexact(ret.inexact() | self.inexact());
                 return Ok(ret);
             }
@@ -2330,11 +2474,18 @@ impl ExactNumNumber {
         }
     }
 
-    fn bessel_y_int_hankel_at(&self, n: i32, p: usize, cc: &mut Consts) -> Result<Self, Error> {
+    /// Y_n by Hankel Y_0, Y_1 and the forward recurrence, with the error scale of
+    /// bessel_eff_bits carried through the recurrence (bessel_y_recur).
+    fn bessel_y_int_hankel_at(
+        &self,
+        n: i32,
+        p: usize,
+        cc: &mut Consts,
+    ) -> Result<(Self, Exponent), Error> {
         let an = n.unsigned_abs();
         let zero = Self::from_word(0, p)?;
         let y0 = self.bessel_hankel_y(&zero, p, cc)?;
-        let y = if an == 0 {
+        let (y, sc) = if an == 0 {
             y0
         } else {
             let one = Self::from_word(1, p)?;
@@ -2342,35 +2493,58 @@ impl ExactNumNumber {
             if an == 1 {
                 y1
             } else {
-                let mut ym2 = y0;
-                let mut ym1 = y1;
-                for m in 1..an {
-                    let two_m = Self::from_word((2 * m) as Word, p)?;
-                    let ym = two_m
-                        .div(self, p, RoundingMode::None)?
-                        .mul(&ym1, p, RoundingMode::None)?
-                        .sub(&ym2, p, RoundingMode::None)?;
-                    ym2 = ym1;
-                    ym1 = ym;
-                }
-                ym1
+                self.bessel_y_recur(y0, y1, an, p)?
             }
         };
         if n >= 0 || n % 2 == 0 {
-            Ok(y)
+            Ok((y, sc))
         } else {
-            y.neg()
+            Ok((y.neg()?, sc))
         }
     }
 
-    fn bessel_y_at(&self, nu: &Self, p: usize, cc: &mut Consts) -> Result<Self, Error> {
+    /// Forward recurrence Y_{m+1} = (2m/x) Y_m - Y_{m-1} from (Y_0, Y_1) to Y_n, n >= 2, each with its error
+    /// scale S (absolute error at most 2^(S - p + c)). Step m: S_{m+1} = max(e(2m/x) + S_m, S_{m-1}) + 1, which
+    /// also covers the rounding of the new value (its exponent is at most that maximum plus one). Near a zero of
+    /// Y_n the value is far below 2^S and the claim shrinks by the difference.
+    fn bessel_y_recur(
+        &self,
+        y0: (Self, Exponent),
+        y1: (Self, Exponent),
+        n: u32,
+        p: usize,
+    ) -> Result<(Self, Exponent), Error> {
+        let (mut ym2, mut s2) = y0;
+        let (mut ym1, mut s1) = y1;
+        for m in 1..n {
+            let two_m = Self::from_word((2 * m) as Word, p)?;
+            let f = two_m.div(self, p, RoundingMode::None)?;
+            let ym = f
+                .mul(&ym1, p, RoundingMode::None)?
+                .sub(&ym2, p, RoundingMode::None)?;
+            let sm = bessel_exp_or_min(&f)
+                .saturating_add(s1)
+                .max(s2)
+                .max(bessel_exp_or_min(&ym))
+                .saturating_add(1);
+            ym2 = ym1;
+            s2 = s1;
+            ym1 = ym;
+            s1 = sm;
+        }
+        Ok((ym1, s1))
+    }
+
+    /// Y_nu at working width p with its error scale S (absolute error at most 2^(S - p + c), c covered by the
+    /// callers' word of slack); see bessel_eff_bits.
+    fn bessel_y_at(&self, nu: &Self, p: usize, cc: &mut Consts) -> Result<(Self, Exponent), Error> {
         if let Some(n) = as_i32_exact(nu, p)? {
             let an = n.unsigned_abs();
-            let y = self.bessel_y_int(an, p, cc)?;
+            let (y, sc) = self.bessel_y_int(an, p, cc)?;
             if n >= 0 || n % 2 == 0 {
-                Ok(y)
+                Ok((y, sc))
             } else {
-                y.neg()
+                Ok((y.neg()?, sc))
             }
         } else {
             let pi = cc.pi_num(p, RoundingMode::None)?;
@@ -2383,9 +2557,18 @@ impl ExactNumNumber {
             let nneg = nu.with_sign(if nu.is_positive() { Sign::Neg } else { Sign::Pos })?;
             let jm = self.bessel_jn_series(&nneg, p, cc, true)?;
             let c = nupi.cos(p, RoundingMode::None, cc)?;
-            jp.mul(&c, p, RoundingMode::None)?
+            // (J_nu cos - J_-nu)/sin: J_+-nu carry their own relative errors, cos and sin an absolute error of
+            // about |nu pi| 2^-p, and the difference cancels near a zero of Y_nu.
+            let jpc = jp.mul(&c, p, RoundingMode::None)?;
+            let v = jpc
                 .sub(&jm, p, RoundingMode::None)?
-                .div(&s, p, RoundingMode::None)
+                .div(&s, p, RoundingMode::None)?;
+            let sc = bessel_exp_or_min(&jp)
+                .max(bessel_exp_or_min(&jm))
+                .saturating_add(nu.exponent().max(0))
+                .saturating_add(3)
+                .saturating_sub(s.exponent());
+            Ok((v, sc))
         }
     }
 
@@ -2521,7 +2704,7 @@ impl ExactNumNumber {
             .max(self.mantissa_max_bit_len())
             .max(nu.mantissa_max_bit_len())
             + p_inc;
-        let guard = if alternating { bessel_cancel_bits(self, 3, 2)? } else { 0 };
+        let guard = if alternating { bessel_series_guard(self, p)? } else { 0 };
         loop {
             let p_x = p_wrk + WORD_BIT_SIZE + guard;
             let (mut ret, peak, terms) = self.bessel_jn_series_peak(nu, p_x, cc, alternating)?;
@@ -2616,17 +2799,25 @@ impl ExactNumNumber {
         cc: &mut Consts,
     ) -> Result<Self, Error> {
         let mut p_inc = WORD_BIT_SIZE;
-        let extra = extra_bits_for_degree(n.min(u32::MAX as usize) as u32);
-        let mut p_wrk = p.max(self.mantissa_max_bit_len()) + p_inc + extra;
+        // No order-sized guard here: the Hankel error scale (bessel_hankel_j, peak term included) covers the order.
+        // round_p(n) bits, added twice, had J_11863283(2^40) at p = 64 work at about 2^24.5 bits for minutes.
+        // The seed is r-sized, not order-sized (hankel_p_wrk_seed).
+        let nu_seed = from_usize_p(n, 128)?;
+        let mut p_wrk =
+            (p.max(self.mantissa_max_bit_len()) + p_inc).max(hankel_p_wrk_seed(self, &nu_seed, p));
         loop {
-            let p_x = p_wrk + WORD_BIT_SIZE + extra;
+            let p_x = p_wrk + WORD_BIT_SIZE;
             let nu = from_usize_p(n, p_x)?;
             let ax = self.abs()?;
-            let mut ret = ax.bessel_hankel_j(&nu, p_x, cc)?;
+            let (mut ret, scale) = ax.bessel_hankel_j(&nu, p_x, cc)?;
             if self.is_negative() && n % 2 == 1 {
                 ret = ret.neg()?;
             }
-            if ret.try_set_precision(p, rm, p_wrk)? {
+            let ok = match bessel_eff_bits(&ret, scale, p_wrk, p) {
+                Some(bits) => ret.try_set_precision(p, rm, bits)?,
+                None => false,
+            };
+            if ok {
                 ret.set_inexact(ret.inexact() | self.inexact());
                 return Ok(ret);
             }
@@ -2643,18 +2834,23 @@ impl ExactNumNumber {
         first_kind: bool,
     ) -> Result<Self, Error> {
         let mut p_inc = WORD_BIT_SIZE;
-        let mut p_wrk = p
+        let mut p_wrk = (p
             .max(self.mantissa_max_bit_len())
             .max(nu.mantissa_max_bit_len())
-            + p_inc;
+            + p_inc)
+            .max(hankel_p_wrk_seed(self, nu, p));
         loop {
             let p_x = p_wrk + WORD_BIT_SIZE;
-            let mut ret = if first_kind {
+            let (mut ret, scale) = if first_kind {
                 self.bessel_hankel_j(nu, p_x, cc)?
             } else {
                 self.bessel_hankel_y(nu, p_x, cc)?
             };
-            if ret.try_set_precision(p, rm, p_wrk)? {
+            let ok = match bessel_eff_bits(&ret, scale, p_wrk, p) {
+                Some(bits) => ret.try_set_precision(p, rm, bits)?,
+                None => false,
+            };
+            if ok {
                 ret.set_inexact(ret.inexact() | self.inexact() | nu.inexact());
                 return Ok(ret);
             }
@@ -2686,7 +2882,7 @@ impl ExactNumNumber {
     }
 
     /// Hankel amplitude series P, Q (DLMF 10.17.3–4), stopped at the smallest term.
-    fn bessel_hankel_pq(&self, nu: &Self, p: usize) -> Result<(Self, Self), Error> {
+    fn bessel_hankel_pq(&self, nu: &Self, p: usize) -> Result<(Self, Self, Exponent), Error> {
         let two = Self::from_word(2, p)?;
         let eight = Self::from_word(8, p)?;
         let two_nu = two.mul(nu, p, RoundingMode::None)?;
@@ -2698,7 +2894,17 @@ impl ExactNumNumber {
         let mut psum = Self::from_word(1, p)?;
         let mut qsum = Self::from_word(0, p)?;
         let mut prev_e = Exponent::MAX;
-        let k_max = (p + 64).min((Word::MAX as usize - 1) / 2);
+        // r = mu/(8x) = nu^2/(2x): while (2k+1)^2 < mu each ratio |t_{k+1}/t_k| is at most r/(k+1), so from
+        // k + 2 >= 2r (R = ceil(r)) the ratios below k = nu - 1/2 are at most R/(2R - 1) <= 2/3 (1/2 for R = 1; Rusty
+        // r12: 2/3 is reached at R = 2), and from nu - 1/2 on Watson's bound holds (the remainder
+        // of P or Q is below its first omitted term, DLMF 10.17(iii)): a stop at t_k < 2^-p with k + 2 >= 2r leaves
+        // a tail under 3 t_k. Before that the terms may rise (to about e^r): e_max reports the
+        // peak so the caller's error scale covers the cancellation.
+        let r_up = hankel_r_up(self, nu);
+        let k_max = (p + 64)
+            .saturating_add(r_up.saturating_mul(4))
+            .min((Word::MAX as usize - 1) / 2);
+        let mut e_max = Exponent::MIN;
         // Cap or divergence without meeting the bound: never use the partial sum.
         let mut done = false;
         for k in 1..=k_max {
@@ -2719,12 +2925,18 @@ impl ExactNumNumber {
                 let signed = if ((k - 1) / 2) % 2 == 1 { term.neg()? } else { term.clone()? };
                 qsum = qsum.add(&signed, p, RoundingMode::None)?;
             }
-            let e = term.exponent();
-            if term.is_zero() || e + (p as i64) < 0 {
+            if term.is_zero() {
                 done = true;
                 break;
             }
-            if k > 2 && e > prev_e {
+            let e = term.exponent();
+            e_max = e_max.max(e);
+            let past_rise = k + 2 >= r_up.saturating_mul(2);
+            if past_rise && e + (p as i64) < 0 {
+                done = true;
+                break;
+            }
+            if past_rise && k > 2 && e > prev_e {
                 break;
             }
             prev_e = e;
@@ -2732,17 +2944,25 @@ impl ExactNumNumber {
         if !done {
             return Err(Error::PrecisionRetryExhausted);
         }
-        Ok((psum, qsum))
+        Ok((psum, qsum, e_max))
     }
 
     /// `J_ν(self)` for `self > 0` via the Hankel expansion (DLMF 10.17.5).
-    fn bessel_hankel_j(&self, nu: &Self, p: usize, cc: &mut Consts) -> Result<Self, Error> {
+    fn bessel_hankel_j(
+        &self,
+        nu: &Self,
+        p: usize,
+        cc: &mut Consts,
+    ) -> Result<(Self, Exponent), Error> {
         let chi = self.bessel_hankel_chi(nu, p, cc)?;
         let omega = self.bessel_hankel_omega(p, cc)?;
-        let (pp, qq) = self.bessel_hankel_pq(nu, p)?;
+        let (pp, qq, pe) = self.bessel_hankel_pq(nu, p)?;
         let c = chi.cos(p, RoundingMode::None, cc)?;
         let s = chi.sin(p, RoundingMode::None, cc)?;
-        omega.mul(
+        // cos and sin of chi carry an absolute error of about |chi| 2^-p (chi = x - (2 nu + 1) pi/4 is rounded
+        // relative to its own size), and P cos -/+ Q sin cancels near a zero: the error scale is
+        // e(omega) + max(e(P), e(Q)) + max(e(chi), 0) + 2.
+        let v = omega.mul(
             &pp.mul(&c, p, RoundingMode::None)?.sub(
                 &qq.mul(&s, p, RoundingMode::None)?,
                 p,
@@ -2750,17 +2970,30 @@ impl ExactNumNumber {
             )?,
             p,
             RoundingMode::None,
-        )
+        )?;
+        let sc = bessel_exp_or_min(&omega)
+            .saturating_add(bessel_exp_or_min(&pp).max(bessel_exp_or_min(&qq)).max(pe))
+            .saturating_add(bessel_exp_or_min(&chi).max(0))
+            .saturating_add(2);
+        Ok((v, sc))
     }
 
     /// `Y_ν(self)` for `self > 0` via the Hankel expansion (DLMF 10.17.6).
-    fn bessel_hankel_y(&self, nu: &Self, p: usize, cc: &mut Consts) -> Result<Self, Error> {
+    fn bessel_hankel_y(
+        &self,
+        nu: &Self,
+        p: usize,
+        cc: &mut Consts,
+    ) -> Result<(Self, Exponent), Error> {
         let chi = self.bessel_hankel_chi(nu, p, cc)?;
         let omega = self.bessel_hankel_omega(p, cc)?;
-        let (pp, qq) = self.bessel_hankel_pq(nu, p)?;
+        let (pp, qq, pe) = self.bessel_hankel_pq(nu, p)?;
         let c = chi.cos(p, RoundingMode::None, cc)?;
         let s = chi.sin(p, RoundingMode::None, cc)?;
-        omega.mul(
+        // cos and sin of chi carry an absolute error of about |chi| 2^-p (chi = x - (2 nu + 1) pi/4 is rounded
+        // relative to its own size), and P cos -/+ Q sin cancels near a zero: the error scale is
+        // e(omega) + max(e(P), e(Q)) + max(e(chi), 0) + 2.
+        let v = omega.mul(
             &pp.mul(&s, p, RoundingMode::None)?.add(
                 &qq.mul(&c, p, RoundingMode::None)?,
                 p,
@@ -2768,137 +3001,122 @@ impl ExactNumNumber {
             )?,
             p,
             RoundingMode::None,
-        )
+        )?;
+        let sc = bessel_exp_or_min(&omega)
+            .saturating_add(bessel_exp_or_min(&pp).max(bessel_exp_or_min(&qq)).max(pe))
+            .saturating_add(bessel_exp_or_min(&chi).max(0))
+            .saturating_add(2);
+        Ok((v, sc))
     }
 
-    fn bessel_y_int(&self, n: u32, p: usize, cc: &mut Consts) -> Result<Self, Error> {
+    fn bessel_y_int(&self, n: u32, p: usize, cc: &mut Consts) -> Result<(Self, Exponent), Error> {
         if n == 0 {
             return self.bessel_y0(p, cc);
         }
         if n == 1 {
             return self.bessel_y1(p, cc);
         }
-        let mut ym2 = self.bessel_y0(p, cc)?;
-        let mut ym1 = self.bessel_y1(p, cc)?;
-        for m in 1..n {
-            let two_m = Self::from_word((2 * m) as Word, p)?;
-            let ym = two_m
-                .div(self, p, RoundingMode::None)?
-                .mul(&ym1, p, RoundingMode::None)?
-                .sub(&ym2, p, RoundingMode::None)?;
-            ym2 = ym1;
-            ym1 = ym;
-        }
-        Ok(ym1)
+        let y0 = self.bessel_y0(p, cc)?;
+        let y1 = self.bessel_y1(p, cc)?;
+        self.bessel_y_recur(y0, y1, n, p)
     }
 
-    fn bessel_y0(&self, p: usize, cc: &mut Consts) -> Result<Self, Error> {
+    /// Y_0 by 10.8.2 with its error scale: the larger exponent of (gamma + ln(x/2)) J_0 and the sum, plus one.
+    fn bessel_y0(&self, p: usize, cc: &mut Consts) -> Result<(Self, Exponent), Error> {
         let pi = cc.pi_num(p, RoundingMode::None)?;
         let two = Self::from_word(2, p)?;
         let two_pi = two.div(&pi, p, RoundingMode::None)?;
         let half = self.div(&two, p, RoundingMode::None)?;
-        let j0 = self.bessel_j(0, p, RoundingMode::None, cc)?;
         let g = cc.euler_gamma_num(p, RoundingMode::None)?;
         let prefix = g.add(&half.ln(p, RoundingMode::None, cc)?, p, RoundingMode::None)?;
         let z = half.mul(&half, p, RoundingMode::None)?;
-        let mut fact = Self::from_word(1, p)?;
-        let mut zk = Self::from_word(1, p)?;
+        // u_m = (-1)^m z^m/(m!)^2 and d_m = u_m H_m by recurrence, with word divisions only:
+        // u_m = -(z/m^2) u_{m-1}, d_m = -(z/m^2)(d_{m-1} + u_{m-1}/m). The sum is -sum d_m.
+        // J_0 = sum u_m (10.2.2) comes from the same terms; |u_m| <= |d_m| (m >= 1) so one stop test ends both.
+        let mut u = Self::from_word(1, p)?;
+        let mut d = Self::from_word(0, p)?;
         let mut sum = Self::from_word(0, p)?;
+        let mut j0 = Self::from_word(1, p)?;
         // Cap or divergence without meeting the bound: never use the partial sum.
         let mut m: usize = 1;
         loop {
-            fact = fact.mul(
-                &Self::from_word(
-                    Word::try_from(m).map_err(|_| Error::PrecisionRetryExhausted)?,
-                    p,
-                )?,
-                p,
-                RoundingMode::None,
-            )?;
-            zk = zk.mul(&z, p, RoundingMode::None)?;
-            let h = harmonic_u(m, p)?;
-            let mut term = h.div(
-                &fact.mul(&fact, p, RoundingMode::None)?,
-                p,
-                RoundingMode::None,
-            )?;
-            term = term.mul(&zk, p, RoundingMode::None)?;
-            if m.is_multiple_of(2) {
-                term = term.neg()?;
-            }
-            sum = sum.add(&term, p, RoundingMode::None)?;
-            if term.is_zero() || term.exponent() + (p as i64) < 0 {
+            let mw = Word::try_from(m).map_err(|_| Error::PrecisionRetryExhausted)?;
+            let m2 = Self::from_word(mw.checked_mul(mw).ok_or(Error::PrecisionRetryExhausted)?, p)?;
+            let u_m = u.div(&Self::from_word(mw, p)?, p, RoundingMode::None)?;
+            d = d
+                .add(&u_m, p, RoundingMode::None)?
+                .mul(&z, p, RoundingMode::None)?
+                .div(&m2, p, RoundingMode::None)?
+                .neg()?;
+            u = u
+                .mul(&z, p, RoundingMode::None)?
+                .div(&m2, p, RoundingMode::None)?
+                .neg()?;
+            j0 = j0.add(&u, p, RoundingMode::None)?;
+            sum = sum.sub(&d, p, RoundingMode::None)?;
+            if d.is_zero() || d.exponent() + (p as i64) < 0 {
                 break;
             }
             m = m.checked_add(1).ok_or(Error::PrecisionRetryExhausted)?;
         }
-        two_pi.mul(
-            &prefix
-                .mul(&j0, p, RoundingMode::None)?
-                .add(&sum, p, RoundingMode::None)?,
-            p,
-            RoundingMode::None,
-        )
+        let pj = prefix.mul(&j0, p, RoundingMode::None)?;
+        let sc = bessel_exp_or_min(&pj)
+            .max(bessel_exp_or_min(&sum))
+            .saturating_add(1);
+        let v = two_pi.mul(&pj.add(&sum, p, RoundingMode::None)?, p, RoundingMode::None)?;
+        Ok((v, sc))
     }
 
-    fn bessel_y1(&self, p: usize, cc: &mut Consts) -> Result<Self, Error> {
+    /// Y_1 by 10.8.2 with its error scale: the largest exponent of its three parts, plus one.
+    fn bessel_y1(&self, p: usize, cc: &mut Consts) -> Result<(Self, Exponent), Error> {
         let pi = cc.pi_num(p, RoundingMode::None)?;
         let two = Self::from_word(2, p)?;
         let two_pi = two.div(&pi, p, RoundingMode::None)?;
         let half = self.div(&two, p, RoundingMode::None)?;
-        let j1 = self.bessel_j(1, p, RoundingMode::None, cc)?;
         let g = cc.euler_gamma_num(p, RoundingMode::None)?;
         let prefix = g.add(&half.ln(p, RoundingMode::None, cc)?, p, RoundingMode::None)?;
         let z = half.mul(&half, p, RoundingMode::None)?;
-        let mut kfact = Self::from_word(1, p)?;
-        let mut kp1fact = Self::from_word(1, p)?;
-        let mut zk = Self::from_word(1, p)?;
+        // u_k = (-1)^k z^k/(k!(k+1)!) and d_k = u_k H_k by recurrence, with word divisions only:
+        // u_k = -(z/(k(k+1))) u_{k-1}, d_k = -(z/(k(k+1)))(d_{k-1} + u_{k-1}/k); term k is
+        // u_k (H_k + H_{k+1}) = 2 d_k + u_k/(k+1), of size at least |u_k| (k >= 1), and J_1 = (x/2) sum u_k
+        // (10.2.2) comes from the same terms, ended by the same test.
+        let mut u = Self::from_word(1, p)?;
+        let mut d = Self::from_word(0, p)?;
         let mut sum = Self::from_word(0, p)?;
+        let mut ju = Self::from_word(1, p)?;
         // Cap or divergence without meeting the bound: never use the partial sum.
         let mut k: usize = 0;
         loop {
-            let hk = harmonic_u(k, p)?;
-            let hkp1 = hk.add(
-                &Self::from_word((k + 1) as Word, p)?.reciprocal(p, RoundingMode::None)?,
+            let k1 = Word::try_from(k.checked_add(1).ok_or(Error::PrecisionRetryExhausted)?)
+                .map_err(|_| Error::PrecisionRetryExhausted)?;
+            let term = d.mul(&two, p, RoundingMode::None)?.add(
+                &u.div(&Self::from_word(k1, p)?, p, RoundingMode::None)?,
                 p,
                 RoundingMode::None,
             )?;
-            let mut term = hk
-                .add(&hkp1, p, RoundingMode::None)?
-                .div(
-                    &kfact.mul(&kp1fact, p, RoundingMode::None)?,
-                    p,
-                    RoundingMode::None,
-                )?
-                .mul(&zk, p, RoundingMode::None)?;
-            if k % 2 == 1 {
-                term = term.neg()?;
-            }
             sum = sum.add(&term, p, RoundingMode::None)?;
             if (term.is_zero() || term.exponent() + (p as i64) < 0) && k > 0 {
                 break;
             }
-            let kp = k.checked_add(1).ok_or(Error::PrecisionRetryExhausted)?;
-            kfact = kfact.mul(
-                &Self::from_word(
-                    Word::try_from(kp).map_err(|_| Error::PrecisionRetryExhausted)?,
-                    p,
-                )?,
+            let kk1 = Self::from_word(
+                k1.checked_mul(k1.checked_add(1).ok_or(Error::PrecisionRetryExhausted)?)
+                    .ok_or(Error::PrecisionRetryExhausted)?,
                 p,
-                RoundingMode::None,
             )?;
-            kp1fact = kp1fact.mul(
-                &Self::from_word(
-                    Word::try_from(kp.checked_add(1).ok_or(Error::PrecisionRetryExhausted)?)
-                        .map_err(|_| Error::PrecisionRetryExhausted)?,
-                    p,
-                )?,
-                p,
-                RoundingMode::None,
-            )?;
-            zk = zk.mul(&z, p, RoundingMode::None)?;
-            k = kp;
+            let u_k = u.div(&Self::from_word(k1, p)?, p, RoundingMode::None)?;
+            d = d
+                .add(&u_k, p, RoundingMode::None)?
+                .mul(&z, p, RoundingMode::None)?
+                .div(&kk1, p, RoundingMode::None)?
+                .neg()?;
+            u = u
+                .mul(&z, p, RoundingMode::None)?
+                .div(&kk1, p, RoundingMode::None)?
+                .neg()?;
+            ju = ju.add(&u, p, RoundingMode::None)?;
+            k = k.checked_add(1).ok_or(Error::PrecisionRetryExhausted)?;
         }
+        let j1 = half.mul(&ju, p, RoundingMode::None)?;
         let a = two_pi.mul(
             &prefix.mul(&j1, p, RoundingMode::None)?,
             p,
@@ -2908,8 +3126,14 @@ impl ExactNumNumber {
         let c = self
             .div(&two.mul(&pi, p, RoundingMode::None)?, p, RoundingMode::None)?
             .mul(&sum, p, RoundingMode::None)?;
-        a.sub(&b, p, RoundingMode::None)?
-            .sub(&c, p, RoundingMode::None)
+        let sc = bessel_exp_or_min(&a)
+            .max(bessel_exp_or_min(&b))
+            .max(bessel_exp_or_min(&c))
+            .saturating_add(1);
+        let v = a
+            .sub(&b, p, RoundingMode::None)?
+            .sub(&c, p, RoundingMode::None)?;
+        Ok((v, sc))
     }
 
     fn k_half_integer(&self, n: u32, p: usize, cc: &mut Consts) -> Result<Self, Error> {
@@ -4086,16 +4310,12 @@ impl ExactNumNumber {
         }
     }
 
+    /// Bonnet's recurrence from P_{-1} = 0 (its coefficient k is 0 at the first step) and P_0 = 1, so P_1 = x comes out
+    /// of the first step exactly (p is at least the bits of x) and x is only borrowed.
     fn legendre_p_at(&self, n: u32, p: usize) -> Result<Self, Error> {
-        if n == 0 {
-            return Self::from_word(1, p);
-        }
-        if n == 1 {
-            return self.clone();
-        }
-        let mut pm2 = Self::from_word(1, p)?;
-        let mut pm1 = self.clone()?;
-        let mut k = 1u32;
+        let mut pm2 = Self::from_word(0, p)?;
+        let mut pm1 = Self::from_word(1, p)?;
+        let mut k = 0u32;
         while k < n {
             let kk = Self::from_word(k as Word, p)?;
             let kp1 = Self::from_word((k + 1) as Word, p)?;
@@ -4928,6 +5148,23 @@ pub(crate) fn digamma_terms(p: usize) -> usize {
 /// term and the digamma term [`asymp_min_exponent`] measures. Bound at
 /// `p + WORD_BIT_SIZE`, the precision `ln_gamma_stirling` checks its
 /// stop rule against.
+/// Smallest p at which ExactNumNumber::gamma_brent replaces the Stirling path for short x.
+const GAMMA_BRENT_MIN_P: usize = 8192;
+
+/// Bits from the leading one to the lowest one of the mantissa (0 for zero).
+fn gamma_sig_bits(v: &ExactNumNumber) -> usize {
+    let mut tz = 0usize;
+    for w in v.mantissa().digits() {
+        if *w == 0 {
+            tz += WORD_BIT_SIZE;
+        } else {
+            tz += w.trailing_zeros() as usize;
+            break;
+        }
+    }
+    v.mantissa_max_bit_len().saturating_sub(tz)
+}
+
 pub(crate) fn gamma_stirling_plan(p: usize) -> (usize, Exponent) {
     let pw = p + WORD_BIT_SIZE;
     let e64 = stirling_min_exponent(pw, 372, 127, 6);
@@ -4956,6 +5193,21 @@ pub(crate) fn asymp_min_exponent(p: usize, terms: usize) -> Exponent {
 /// Largest `n` for which Γ(n+½) and ψ(n+½) use their closed forms.
 /// Beta function `B(a, b)` at `p` bits with `rm`; see [`ExactNumNumber::beta`].
 pub fn beta(a: &ExactNum, b: &ExactNum, p: usize, rm: RoundingMode, cc: &mut Consts) -> ExactNum {
+    if !crate::defs::precision_in_range(p) {
+        return crate::defs::Refuse::refused();
+    }
+    beta_body(a, b, p, rm, cc)
+}
+
+/// Body of [`beta`]: the same computation without the ceiling check, for the kernels at
+/// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+pub(crate) fn beta_body(
+    a: &ExactNum,
+    b: &ExactNum,
+    p: usize,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> ExactNum {
     let a_c = a.exact_copy_ext();
     let b_c = b.exact_copy_ext();
     ExactNum::round_exact(
@@ -6099,29 +6351,63 @@ fn hankel_mag_ok(x: &ExactNumNumber, dest_p: usize) -> bool {
     }
 }
 
-/// First Hankel term decreases when `|ν|² < 2|x|`.
-fn hankel_order_ok(x: &ExactNumNumber, nu: &ExactNumNumber) -> bool {
+/// Y_n by forward recurrence from Hankel Y_0, Y_1 only for |n| up to this times (p + retry budget).
+const BESSEL_Y_RECUR_MAX_FACTOR: usize = 2;
+
+/// Largest ceil(nu^2/(2|x|)) the Hankel path takes at destination p: p, or half the Ziv retry budget when that is wider.
+/// The amplitude terms peak near e^r (about 1.443 r bits of cancellation, reported as e_max and added to the error
+/// scale), so r up to half the budget still certifies within it, and bessel_hankel_pq refuses when the terms do not get
+/// small enough. Past it only the convergent series is left.
+fn hankel_r_max(dest_p: usize) -> usize {
+    dest_p.max(1).max(prec_retry_budget(dest_p) / 2)
+}
+
+/// Working precision the Hankel retry loops start at: p plus the peak-term cancellation (about 1.443 r bits;
+/// hankel_r_max), so a call at the widened gate certifies on the first pass instead of re-running the amplitude
+/// series and the chi sin/cos at +20% precision about 25 times to reach the same width. Measured 2026-12-24 on
+/// Pop, unseeded: J and Y at x = 2^40, r = 8192, p = 64 or 128 took 3.9 s release and 59.6 s debug per call
+/// (every rounding mode alike), so the 48 such calls in b2_bessel_jy_hankel_gate_widen alone ran about 50 min
+/// in the debug gate once every mode ran there. The seed stays inside the retry budget (r <= hankel_r_max(p)
+/// keeps 1.443 r + 256 under prec_retry_budget(p) at every p), so a near-zero result still has budget to
+/// retry into; the certification (bessel_eff_bits) is unchanged.
+fn hankel_p_wrk_seed(x: &ExactNumNumber, nu: &ExactNumNumber, p: usize) -> usize {
+    let r = hankel_r_up(x, nu).min(hankel_r_max(p));
+    p.saturating_add(r.saturating_mul(1443) / 1000)
+        .saturating_add(256)
+}
+
+/// Widest cancellation guard (bits) the convergent J/Y series take at small p: the guard is about 1.5 x, and the series
+/// runs about x terms at width p + guard, so its time grows like x (p + x). Measured at p = 64 (ww/cl-new3.out): x = 21835
+/// (guard 2^15) 3.6 s for Y, 0.8 s for J; x = 2^20 runs for hours (Rusty r12: the old 2^26 cap left x up to 44739232).
+const BESSEL_SERIES_GUARD_MAX: usize = 1 << 15;
+
+/// bessel_cancel_bits(x, 3, 2), refused with MemoryAllocation past max(BESSEL_SERIES_GUARD_MAX, p): a guard up to p at most
+/// doubles the width the destination already costs (integer Y_1 just below the Hankel switch at p = 65536, x = 22975,
+/// guard 34478, takes about 4 s), while at small p the fixed cap keeps the x^2 series bounded.
+fn bessel_series_guard(x: &ExactNumNumber, p: usize) -> Result<usize, Error> {
+    let guard = bessel_cancel_bits(x, 3, 2)?;
+    if guard > BESSEL_SERIES_GUARD_MAX.max(p) {
+        return Err(Error::MemoryAllocation);
+    }
+    Ok(guard)
+}
+
+/// ceil(nu^2 / (2|x|)) rounded up, or usize::MAX when it does not fit: the Hankel growth ratio r.
+fn hankel_r_up(x: &ExactNumNumber, nu: &ExactNumNumber) -> usize {
     let p = WORD_BIT_SIZE;
-    let Ok(two) = ExactNumNumber::from_word(2, p) else {
-        return false;
-    };
-    let Ok(ax) = x.abs() else {
-        return false;
-    };
-    let Ok(an) = nu.abs() else {
-        return false;
-    };
-    let Ok(nu2) = an.mul(&an, p, RoundingMode::None) else {
-        return false;
-    };
-    let Ok(two_x) = two.mul(&ax, p, RoundingMode::None) else {
-        return false;
-    };
-    nu2.cmp(&two_x) < 0
+    let up = RoundingMode::Up;
+    let r = nu.mul(nu, p, up).and_then(|n2| {
+        x.abs()
+            .and_then(|ax| ax.mul(&ExactNumNumber::from_word(2, p)?, p, RoundingMode::Down))
+            .and_then(|tx| n2.div(&tx, p, up))
+    });
+    r.and_then(|r| r.ceil())
+        .and_then(|c| c.int_as_usize())
+        .unwrap_or(usize::MAX)
 }
 
 fn use_bessel_hankel_real(x: &ExactNumNumber, nu: &ExactNumNumber, dest_p: usize) -> bool {
-    if x.is_zero() || !hankel_order_ok(x, nu) {
+    if x.is_zero() || hankel_r_up(x, nu) > hankel_r_max(dest_p) {
         return false;
     }
     hankel_mag_ok(x, dest_p)
@@ -6141,6 +6427,33 @@ fn from_usize_p(n: usize, p: usize) -> Result<ExactNumNumber, Error> {
 
 /// `⌈num/den · |x|⌉ + 16` guard bits for a series whose terms grow like `e^{c|x|}`
 /// (`num/den ≥ c·log2(e)`); 16 for `|x| < 1`.
+/// Exponent of v, or a floor far below every real scale for zero (so it never wins a max).
+fn bessel_exp_or_min(v: &ExactNumNumber) -> Exponent {
+    if v.is_zero() {
+        Exponent::MIN / 4
+    } else {
+        v.exponent()
+    }
+}
+
+/// Bits a Bessel Ziv loop may claim for a value v whose absolute error is at most 2^(scale - p_x + c), where
+/// p_x = p_wrk + one word (+ the series guards) and c fits in that word: p_wrk minus the cancellation
+/// scale - e(v). A zero value, or a claim of at most p + 1 bits, is None (retry wider): near a zero of the
+/// function the pieces cancel and their relative accuracy is not the result's (Rusty round 9 item A).
+fn bessel_eff_bits(v: &ExactNumNumber, scale: Exponent, p_wrk: usize, p: usize) -> Option<usize> {
+    if v.is_zero() {
+        return None;
+    }
+    let loss = usize::try_from(scale.saturating_sub(v.exponent()).max(0)).ok()?;
+    // Whole words only: try_set_precision takes a word-aligned count of correct bits (round_mantissa
+    // debug_asserts it). Rounding the claim down keeps it a lower bound.
+    let bits = p_wrk.checked_sub(loss)? / WORD_BIT_SIZE * WORD_BIT_SIZE;
+    if bits <= p + 1 {
+        return None;
+    }
+    Some(bits)
+}
+
 fn bessel_cancel_bits(x: &ExactNumNumber, num: usize, den: usize) -> Result<usize, Error> {
     if x.is_zero() || x.exponent() <= 0 {
         return Ok(16);
@@ -6976,19 +7289,6 @@ fn as_i32_exact(x: &ExactNumNumber, p: usize) -> Result<Option<i32>, Error> {
     }
     let n = u as i32;
     Ok(Some(if x.is_negative() { -n } else { n }))
-}
-
-fn harmonic_u(n: usize, p: usize) -> Result<ExactNumNumber, Error> {
-    let mut h = ExactNumNumber::from_word(0, p)?;
-    for k in 1..=n {
-        let t = ExactNumNumber::from_word(1, p)?.div(
-            &ExactNumNumber::from_word(k as Word, p)?,
-            p,
-            RoundingMode::None,
-        )?;
-        h = h.add(&t, p, RoundingMode::None)?;
-    }
-    Ok(h)
 }
 
 fn half_integer_n(nu: &ExactNumNumber, p: usize) -> Result<Option<u32>, Error> {
@@ -9914,6 +10214,70 @@ mod tests {
             None,
             "estimate should refuse a pole after 256-bit rounding"
         );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod gamma_brent_limits {
+    use super::*;
+
+    /// x = a / 2^s, exact.
+    fn dyadic(a: u128, s: Exponent) -> Result<ExactNumNumber, Error> {
+        let mut x = ExactNumNumber::from_u128(a, 192)?;
+        let e = x.exponent();
+        x.set_exponent(e - s);
+        Ok(x)
+    }
+
+    /// Which shapes gamma_brent takes, at each limit and one past it: p = GAMMA_BRENT_MIN_P (8192) and 8191;
+    /// s = 32 (x = 1 + 2^-32) and 33; x_up = p/8 = 1024 (x = 1023.5) and 1025 (x = 1024.5).
+    #[test]
+    fn takes_short_dyadics_up_to_each_limit() -> Result<(), Error> {
+        let mut cc = Consts::new()?;
+        let p = GAMMA_BRENT_MIN_P;
+        let rows: [(u128, Exponent, usize, bool, &str); 6] = [
+            (5, 2, p, true, "x = 5/4, p = 8192"),
+            (5, 2, p - 1, false, "x = 5/4, p = 8191"),
+            ((1 << 32) + 1, 32, p, true, "s = 32"),
+            ((1 << 33) + 1, 33, p, false, "s = 33"),
+            (2047, 1, p, true, "x_up = p/8"),
+            (2049, 1, p, false, "x_up = p/8 + 1"),
+        ];
+        let mut bad = Vec::new();
+        for (a, s, q, want, tag) in rows {
+            if dyadic(a, s)?.gamma_brent(q, &mut cc)?.is_some() != want {
+                bad.push(tag);
+            }
+        }
+        assert!(bad.is_empty(), "wrong shape decisions: {bad:?}");
+        Ok(())
+    }
+
+    /// An accepted value carries p bits: |G(p) - G(2p)| / G(2p) < 2^(4-p), with G(2p) as the reference (its own
+    /// error is near 2^(-2p)). A working precision below p (p - 128 for p + 128) misses by about 2^124.
+    #[test]
+    fn accepted_values_carry_p_bits() -> Result<(), Error> {
+        let mut cc = Consts::new()?;
+        let p = GAMMA_BRENT_MIN_P;
+        let lim = 4 - Exponent::try_from(p).map_err(|_| Error::InvalidArgument)?;
+        let mut bad = Vec::new();
+        for (a, s) in [(5u128, 2), (3, 10), ((1 << 32) + 1, 32), (2047, 1)] {
+            let x = dyadic(a, s)?;
+            match (x.gamma_brent(p, &mut cc)?, x.gamma_brent(2 * p, &mut cc)?) {
+                (Some(g), Some(r)) => {
+                    let d = g.sub(&r, 4 * p, RoundingMode::None)?;
+                    if !d.is_zero() && d.exponent() - r.exponent() > lim {
+                        bad.push(format!(
+                            "x = {a}/2^{s}: error 2^{}",
+                            d.exponent() - r.exponent()
+                        ));
+                    }
+                }
+                _ => bad.push(format!("x = {a}/2^{s}: not taken")),
+            }
+        }
+        assert!(bad.is_empty(), "{bad:?}");
         Ok(())
     }
 }

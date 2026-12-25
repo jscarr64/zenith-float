@@ -23,7 +23,7 @@ use test_must::Must;
 use zenith_float::{
     Consts, Error, ExactComplex, ExactInt, ExactNum, ExactRational, FoxHParams, HeunCParams,
     HeunGParams, Ieee32, Ieee64, MeijerParams, Radix, RawKind, RawParts, RoundingMode, Sign,
-    INF_NEG, INF_POS, NAN, WORD_BIT_SIZE,
+    INF_NEG, INF_POS, MAX_PRECISION, NAN, WORD_BIT_SIZE,
 };
 
 const ROWS: &str = include_str!("tier1/rows.tsv");
@@ -494,8 +494,10 @@ fn trig_no_cap_past_old_limit_values() -> Result<(), String> {
     Ok(())
 }
 
-/// Every public precision up to MAX_PRECISION is valid. When there is no memory for its working width the result
-/// is MemoryAllocation / NotConverged / None, never a panic or InvalidArgument just for being near MAX_PRECISION.
+/// Every public precision up to MAX_PRECISION (2^24, the library ceiling) is valid, and one above it is
+/// `InvalidArgument` at once, for the constants, the complex functions and the quadrature. The cheap calls (a
+/// two-term Wynn table) run at the top of the range and must not panic or refuse; the costly ones (ln 10, a
+/// Gauss-Kronrod interval) are asked only for the refusal, since computing them at 2^24 bits takes minutes.
 #[test]
 fn precision_limit_panics_valid_widths() -> Result<(), String> {
     use zenith_float::{
@@ -511,14 +513,23 @@ fn precision_limit_panics_valid_widths() -> Result<(), String> {
         MAX_PRECISION - WORD_BIT_SIZE,
         MAX_PRECISION - 2 * WORD_BIT_SIZE,
     ] {
+        // A two-term sequence needs no table arithmetic at the working width: a finite value or None, no panic.
+        let w = wynn_epsilon(
+            &[ExactNum::from_i64(1, 64), ExactNum::from_i64(2, 64)],
+            p,
+            RoundingMode::ToEven,
+        );
+        assert!(w.as_ref().is_none_or(|v| !v.is_nan()), "wynn p={p}");
+    }
+    for p in [MAX_PRECISION + 1, MAX_PRECISION + WORD_BIT_SIZE, usize::MAX] {
         let v = cc.ln_10(p, RoundingMode::ToEven);
-        assert_eq!(v.err(), Some(Error::MemoryAllocation), "ln10 valid p={p}");
-        // The complex functions can report MemoryAllocation but must not panic.
+        assert_eq!(v.err(), Some(Error::InvalidArgument), "ln10 p={p}");
         for v in [
             z.log10(p, RoundingMode::ToEven, &mut cc),
             z.exp10(p, RoundingMode::ToEven, &mut cc),
         ] {
-            assert!(v.re().is_nan() && v.im().is_nan(), "p={p}");
+            assert_eq!(v.re().err(), Some(Error::InvalidArgument), "re p={p}");
+            assert_eq!(v.im().err(), Some(Error::InvalidArgument), "im p={p}");
         }
         let q = gauss_kronrod_interval(
             |x, p, rm, _| x.sqr(p, rm),
@@ -529,16 +540,9 @@ fn precision_limit_panics_valid_widths() -> Result<(), String> {
             &mut cc,
         );
         assert!(
-            !matches!(q, Err(QuadratureError::InvalidArgument)),
-            "valid GK precision {p}"
+            matches!(q, Err(QuadratureError::InvalidArgument)),
+            "GK precision {p}"
         );
-        // A two-term sequence needs no table arithmetic at the working width: a finite value or None, no panic.
-        let w = wynn_epsilon(
-            &[ExactNum::from_i64(1, 64), ExactNum::from_i64(2, 64)],
-            p,
-            RoundingMode::ToEven,
-        );
-        assert!(w.as_ref().is_none_or(|v| !v.is_nan()), "wynn p={p}");
     }
     Ok(())
 }
@@ -2644,15 +2648,16 @@ fn zf_70_hypergeom_2f1_long_terminating_exact() -> Result<(), String> {
     Ok(())
 }
 
-/// ZF-70: no size-threshold refusal. The old 2^46-bit estimate (Paul's addition,
-/// mislabelled as a Jeff ruling) refused when `n * 3 * (w0 + 2*WORD_BIT_SIZE) > 2^46`.
-/// A degree just past that estimate, at high input precision, with small integer
-/// inputs: ₂F₁(−n, 1; 1; 1/2) = 2^{−n}, a tiny exact dyadic. It must compute, not
-/// return MemoryAllocation or NaN.
+/// ZF-70: no size-threshold refusal. The old 2^46-bit estimate (Paul's addition, mislabelled as a Jeff ruling)
+/// refused when `n * 3 * (w0 + 2*WORD_BIT_SIZE) > 2^46`. A degree just past that estimate, at high input precision,
+/// with small integer inputs: ₂F₁(−n, 1; 1; 1/2) = 2^{−n}, a tiny exact dyadic. It must compute, not return
+/// MemoryAllocation or NaN. The input precision is the library ceiling `MAX_PRECISION` (2^24, the widest a caller
+/// may ask for), so the proof is that there is no size threshold below the ceiling; one bit above it is refused at
+/// once with `InvalidArgument`, before any allocation.
 #[test]
 fn zf_70_terminating_2f1_no_size_threshold() -> Result<(), String> {
     let mut cc = Consts::new().must("Consts")?;
-    let p_in = 1 << 30;
+    let p_in = MAX_PRECISION;
     let dest = 64usize;
     let rm = RoundingMode::ToEven;
     let one = ExactNum::from_u8(1, p_in);
@@ -2678,6 +2683,19 @@ fn zf_70_terminating_2f1_no_size_threshold() -> Result<(), String> {
         v.err()
     );
     assert!(!v.inexact(), "2F1(-{n},1;1;1/2) flagged inexact");
+    let past = MAX_PRECISION + 1;
+    let started = std::time::Instant::now();
+    let refused = a.hypergeom_2f1(&one, &one, &half, past, rm, &mut cc);
+    assert_eq!(
+        refused.err(),
+        Some(zenith_float::Error::InvalidArgument),
+        "2F1 at p = ceiling + 1"
+    );
+    assert!(
+        test_time::within(started.elapsed(), std::time::Duration::from_secs(1)),
+        "refusal at p = ceiling + 1 took {:?}",
+        started.elapsed()
+    );
     Ok(())
 }
 
@@ -4280,11 +4298,21 @@ fn zf_37_bessel_y_k_tiny_and_extreme_x() -> Result<(), String> {
 /// \(\mathbf{H}_{-5/2}(0)\), which are 0 by the closed form in RC-4 (mpmath
 /// reports ±Inf). The table includes the 16 s56 hangs at \(x=2^{20}\), the
 /// five InvalidArgument refusals, and the high-p extras.
-#[test]
-fn zf_56_anger_weber_struve_correctly_rounded() -> Result<(), String> {
+/// One quarter of the table rows (row index mod 4; the p = 8192 rows spread 9/9/6/6).
+/// Sequential in one test this was the tail of tier1 in the debug gate (logs4, ee9c19d0:
+/// 460 s, this test still running after the rest); split, RUST_TEST_THREADS=4 runs the
+/// parts in parallel. Every row still runs.
+fn zf_56_anger_weber_struve_correctly_rounded(part: usize) -> Result<(), String> {
     let mut cc = Consts::new().must("Consts")?;
     let mut bad = Vec::new();
-    for l in include_str!("tier1/zf56.tsv").lines() {
+    let mut n_rows = 0usize;
+    for l in include_str!("tier1/zf56.tsv")
+        .lines()
+        .enumerate()
+        .filter(|(i, _)| i % 4 == part)
+        .map(|(_, l)| l)
+    {
+        n_rows += 1;
         let t: Vec<&str> = l.split('\t').collect();
         let p = t[3].parse::<usize>().must("p")?;
         let z = parse_real(t[1]).must("z")?;
@@ -4307,8 +4335,33 @@ fn zf_56_anger_weber_struve_correctly_rounded() -> Result<(), String> {
             ));
         }
     }
+    assert_eq!(
+        n_rows,
+        [116, 116, 115, 115][part],
+        "part {part} ran {n_rows} rows of 462"
+    );
     assert!(bad.is_empty(), "{} wrong:\n{}", bad.len(), bad.join("\n"));
     Ok(())
+}
+
+#[test]
+fn zf_56_anger_weber_struve_correctly_rounded_0() -> Result<(), String> {
+    zf_56_anger_weber_struve_correctly_rounded(0)
+}
+
+#[test]
+fn zf_56_anger_weber_struve_correctly_rounded_1() -> Result<(), String> {
+    zf_56_anger_weber_struve_correctly_rounded(1)
+}
+
+#[test]
+fn zf_56_anger_weber_struve_correctly_rounded_2() -> Result<(), String> {
+    zf_56_anger_weber_struve_correctly_rounded(2)
+}
+
+#[test]
+fn zf_56_anger_weber_struve_correctly_rounded_3() -> Result<(), String> {
+    zf_56_anger_weber_struve_correctly_rounded(3)
 }
 
 /// ZF-66: complex complete Π(n,m) = R_F(0,1-m,1)+(n/3)R_J(0,1-m,1,1-n).

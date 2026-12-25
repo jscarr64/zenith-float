@@ -52,7 +52,7 @@ let mut ctx = Context::new(
     Consts::new().expect("constants cache"),
     -10_000,
     10_000,
-);
+).expect("precision in range");
 
 let y = expr!(sin(pi / 6), &mut ctx);
 ```
@@ -83,7 +83,7 @@ let mut ctx = Context::new(
     Consts::new().expect("constants cache"),
     -10_000,
     10_000,
-);
+).expect("precision in range");
 let y = expr!(sin(pi / 6), &mut ctx);
 
 println!("{}", y);
@@ -129,7 +129,7 @@ let mut ctx = Context::new(
     Consts::new().expect("constants cache"),
     -10_000,
     10_000,
-);
+).expect("precision in range");
 let z = cexpr!(I * I, &mut ctx); // −1 + 0i
 ```
 
@@ -230,7 +230,7 @@ let mut ctx = Context::new(
     Consts::new().expect("constants cache"),
     -10_000,
     10_000,
-);
+).expect("precision in range");
 let z = cexpr!(sqrt(-1), &mut ctx); // +i
 let w = cexpr!(erf(I), &mut ctx);
 ```

@@ -1186,8 +1186,10 @@ fn traverse_path(expr: &ExprPath) -> Result<TokenStream, Error> {
         quote!({ cc.euler_gamma(p_wrk, zenith_float::RoundingMode::None) })
     } else {
         quote!({
-            let mut arg = zenith_float::ExactNum::from_ext((#expr).clone(), p_wrk, zenith_float::RoundingMode::ToEven, cc);
-            arg.set_inexact(false);
+            let mut arg = {
+                use zenith_float::macro_util::ExprLeaf as _;
+                (#expr).expr_leaf(p_wrk, cc)
+            };
             arg = zenith_float::macro_util::check_exponent_range(arg, emin, emax);
             arg
         })
@@ -1252,11 +1254,13 @@ pub fn expr(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
         let emax = ctx.emax();
         let cc = ctx.consts();
 
-        let mut p_rnd = p + zenith_float::WORD_BIT_SIZE;
         let mut errs: [usize; #err_sz] = [#(#err, )*];
 
         loop {
-            let p_wrk = p_rnd.saturating_add(errs.iter().sum());
+            let p_wrk = match zenith_float::macro_util::working_precision(p, &errs) {
+                Ok(w) => w,
+                Err(err) => break zenith_float::ExactNum::nan(Some(err)),
+            };
 
             let mut ret: zenith_float::ExactNum = (#expr).into();
 

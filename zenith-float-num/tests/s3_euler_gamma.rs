@@ -82,8 +82,17 @@ fn rows(keep: fn(usize) -> bool) -> Result<Vec<(String, usize, RoundingMode, Exa
 }
 
 /// Every row from a cold cache, then again from the warm one; both getters must match the gold.
-fn check(keep: fn(usize) -> bool) -> Result<(), String> {
-    let rows = rows(keep)?;
+/// `part` of `parts` row quarters (index mod `parts`); the high rows sequential in one
+/// test were 135 s in debug (measured 2026-12-24, threads=4; unfinished in the logs4
+/// 90 min debug step), each row a cold-cache euler_gamma at p = 65536 or 131072.
+fn check(keep: fn(usize) -> bool, part: usize, parts: usize) -> Result<(), String> {
+    let all = rows(keep)?;
+    let rows: Vec<_> = all
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| i % parts == part)
+        .map(|(_, row)| row)
+        .collect();
     if rows.is_empty() {
         return Err("no gold rows".to_string());
     }
@@ -126,10 +135,25 @@ fn check(keep: fn(usize) -> bool) -> Result<(), String> {
 
 #[test]
 fn euler_gamma_golds_low() -> Result<(), String> {
-    check(|p| p < HIGH_P)
+    check(|p| p < HIGH_P, 0, 1)
 }
 
 #[test]
-fn euler_gamma_golds_high() -> Result<(), String> {
-    check(|p| p >= HIGH_P)
+fn euler_gamma_golds_high_0() -> Result<(), String> {
+    check(|p| p >= HIGH_P, 0, 4)
+}
+
+#[test]
+fn euler_gamma_golds_high_1() -> Result<(), String> {
+    check(|p| p >= HIGH_P, 1, 4)
+}
+
+#[test]
+fn euler_gamma_golds_high_2() -> Result<(), String> {
+    check(|p| p >= HIGH_P, 2, 4)
+}
+
+#[test]
+fn euler_gamma_golds_high_3() -> Result<(), String> {
+    check(|p| p >= HIGH_P, 3, 4)
 }

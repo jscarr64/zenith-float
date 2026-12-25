@@ -96,13 +96,54 @@ fn hypot_prec_out_of_range_is_invalid() -> Result<(), String> {
     want_invalid("hypot prec 0", a.hypot(&b, 0))
 }
 
-#[test]
-fn hypot_valid_prec_at_the_top_is_not_invalid() -> Result<(), String> {
-    for d in [65usize, 64, 63, 2, 1, 0] {
+/// One precision offset of the top rows. Sequential in one test this was the tail of the
+/// harness binary in the debug gate (logs4, ee9c19d0: 74 s, the other 460 tests done in
+/// the first seconds); split, RUST_TEST_THREADS=4 runs the parts in parallel. Every row
+/// still runs.
+fn hypot_valid_prec_at_the_top_is_not_invalid(part: usize) -> Result<(), String> {
+    let mut n_rows = 0usize;
+    for d in [65usize, 64, 63, 2, 1, 0]
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| *i == part)
+        .map(|(_, d)| d)
+    {
+        n_rows += 1;
         let prec = MAX_PRECISION.checked_sub(d).ok_or("prec")?;
         for (sx, sy) in [(1i64, 1i64), (-1, 1), (1, -1), (-1, -1)] {
             valid_prec_row(sx, sy, prec)?;
         }
     }
+    assert_eq!(n_rows, 1, "part {part} ran {n_rows} offsets of 6");
     Ok(())
+}
+
+#[test]
+fn hypot_valid_prec_at_the_top_is_not_invalid_0() -> Result<(), String> {
+    hypot_valid_prec_at_the_top_is_not_invalid(0)
+}
+
+#[test]
+fn hypot_valid_prec_at_the_top_is_not_invalid_1() -> Result<(), String> {
+    hypot_valid_prec_at_the_top_is_not_invalid(1)
+}
+
+#[test]
+fn hypot_valid_prec_at_the_top_is_not_invalid_2() -> Result<(), String> {
+    hypot_valid_prec_at_the_top_is_not_invalid(2)
+}
+
+#[test]
+fn hypot_valid_prec_at_the_top_is_not_invalid_3() -> Result<(), String> {
+    hypot_valid_prec_at_the_top_is_not_invalid(3)
+}
+
+#[test]
+fn hypot_valid_prec_at_the_top_is_not_invalid_4() -> Result<(), String> {
+    hypot_valid_prec_at_the_top_is_not_invalid(4)
+}
+
+#[test]
+fn hypot_valid_prec_at_the_top_is_not_invalid_5() -> Result<(), String> {
+    hypot_valid_prec_at_the_top_is_not_invalid(5)
 }

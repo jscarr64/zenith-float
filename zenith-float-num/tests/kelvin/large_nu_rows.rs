@@ -609,8 +609,12 @@ fn hq_eval(
 /// must not appear. Pinned at the cutoffs and one either side: `x` exponent 60/61/62 (2^60-1, 2^60, 2^61-1, 2^61,
 /// 4e18 < 2^62) and `|nu|` exponent 29/30/31 (2^28, 2^29, 2^30). The refusal rows are exact; the two outside-gate rows
 /// must answer with the sign and binary exponent that the same call returns at `p = 64`.
-#[test]
-fn kelvin_hankel_q_gate_and_precision_cap() -> Result<(), String> {
+/// One part of the gate/cap rows: part 0 is the p = 2^16 cap row alone, parts 1-3 are the
+/// other twelve cap rows in table order (four each), part 3 also runs the inside-gate refusal
+/// rows, and part 4 the outside-gate rows. Sequential in one test this was the straggler of
+/// the debug gate (logs4, ee9c19d0: audit_g1g5 869 s, this test still running after the other
+/// 36 finished); split, RUST_TEST_THREADS=4 runs the parts in parallel. Every row still runs.
+fn kelvin_hankel_q_gate_and_precision_cap(part: usize) -> Result<(), String> {
     memory_watchdog();
     const P_CAP: usize = 1 << 16;
     let fast = test_time::budget(Duration::from_secs(10))?;
@@ -631,7 +635,7 @@ fn kelvin_hankel_q_gate_and_precision_cap() -> Result<(), String> {
         ("ker", 1 << 61, 1 << 29, true),
         ("bei", (1 << 61) + 12_345, (1 << 29) + 1, false),
     ];
-    for (f, x, nu, neg) in inside {
+    for (f, x, nu, neg) in inside.into_iter().filter(|_| part == 3) {
         let v = hq_eval(f, x, nu, neg, P_CAP + 1, fast)?;
         if got_of(&v) != Got::NaN(Some(pre)) {
             return Err(format!(
@@ -781,7 +785,13 @@ fn kelvin_hankel_q_gate_and_precision_cap() -> Result<(), String> {
             )),
         ),
     ];
-    for (f, x, nu, p, want) in CAP_ROWS {
+    let mut n_cap = 0usize;
+    for (i, (f, x, nu, p, want)) in CAP_ROWS.into_iter().enumerate() {
+        let row_part = if i == 12 { 0 } else { 1 + i / 4 };
+        if row_part != part {
+            continue;
+        }
+        n_cap += 1;
         let v = hq_eval(f, x, nu, false, p, slow)?;
         let rp = v.as_raw_parts();
         let got = match (&rp.kind, rp.words.first(), rp.words.last()) {
@@ -802,8 +812,16 @@ fn kelvin_hankel_q_gate_and_precision_cap() -> Result<(), String> {
             ));
         }
     }
+    assert_eq!(
+        n_cap,
+        [1, 4, 4, 4, 0][part],
+        "part {part} ran {n_cap} cap rows of 13"
+    );
     // Outside the gate: |nu| = 2^28 (exponent 29) and x = 2^60 - 1 (exponent 60) answer.
-    for (f, x, nu) in [("ber", 1u64 << 61, 1u64 << 28), ("ber", (1 << 60) - 1, 1 << 29)] {
+    for (f, x, nu) in [("ber", 1u64 << 61, 1u64 << 28), ("ber", (1 << 60) - 1, 1 << 29)]
+        .into_iter()
+        .filter(|_| part == 4)
+    {
         let lo_v = hq_eval(f, x, nu, false, 64, slow)?;
         let lo = lo_v.as_raw_parts();
         let (lo_neg, lo_exp) = (lo.negative, lo.exponent);
@@ -817,6 +835,31 @@ fn kelvin_hankel_q_gate_and_precision_cap() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[test]
+fn kelvin_hankel_q_gate_and_precision_cap_0() -> Result<(), String> {
+    kelvin_hankel_q_gate_and_precision_cap(0)
+}
+
+#[test]
+fn kelvin_hankel_q_gate_and_precision_cap_1() -> Result<(), String> {
+    kelvin_hankel_q_gate_and_precision_cap(1)
+}
+
+#[test]
+fn kelvin_hankel_q_gate_and_precision_cap_2() -> Result<(), String> {
+    kelvin_hankel_q_gate_and_precision_cap(2)
+}
+
+#[test]
+fn kelvin_hankel_q_gate_and_precision_cap_3() -> Result<(), String> {
+    kelvin_hankel_q_gate_and_precision_cap(3)
+}
+
+#[test]
+fn kelvin_hankel_q_gate_and_precision_cap_4() -> Result<(), String> {
+    kelvin_hankel_q_gate_and_precision_cap(4)
 }
 
 /// `ber_ν(x)` / `ker_ν(x)` at `x` next to a zero of the Hankel sum, `|ν| ≥ 2^29`, `x ≈ 2^61` (inside the

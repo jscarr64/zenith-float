@@ -27,7 +27,7 @@ fn rm() -> RoundingMode {
 fn z_on_lower_cut(z: &ExactComplex, p: usize) -> ExactComplex {
     if z.im().is_zero()
         && !z.im().is_negative()
-        && matches!(z.re().compare(&ExactNum::from_u8(1, p)), Some(cmp) if cmp > 0)
+        && matches!(z.re().compare(&ExactNum::from_u8_body(1, p)), Some(cmp) if cmp > 0)
     {
         let mut im = z.im().clone();
         im.set_sign(crate::Sign::Neg);
@@ -43,7 +43,12 @@ fn z_on_lower_cut(z: &ExactComplex, p: usize) -> ExactComplex {
 /// and `Arg(1−z) = +π`.
 fn one_minus(z: &ExactComplex, p: usize) -> ExactComplex {
     let z = z_on_lower_cut(z, p);
-    neg_c(ExactComplex::sub_ref(&z, &ExactComplex::one(p), p, rm()))
+    neg_c(ExactComplex::sub_ref_body(
+        &z,
+        &ExactComplex::one_body(p),
+        p,
+        rm(),
+    ))
 }
 
 fn is_c_zero(z: &ExactComplex) -> bool {
@@ -51,7 +56,7 @@ fn is_c_zero(z: &ExactComplex) -> bool {
 }
 
 fn is_c_one(z: &ExactComplex, p: usize) -> bool {
-    z.im().is_zero() && z.re().compare(&ExactNum::from_u8(1, p)) == Some(0)
+    z.im().is_zero() && z.re().compare(&ExactNum::from_u8_body(1, p)) == Some(0)
 }
 
 fn c_eq(a: &ExactComplex, b: &ExactComplex) -> bool {
@@ -59,12 +64,12 @@ fn c_eq(a: &ExactComplex, b: &ExactComplex) -> bool {
 }
 
 fn abs_lt_one(z: &ExactComplex, p: usize) -> bool {
-    let az = z.abs(p, rm());
-    matches!(az.compare(&ExactNum::from_u8(1, p)), Some(c) if c < 0)
+    let az = z.abs_body(p, rm());
+    matches!(az.compare(&ExactNum::from_u8_body(1, p)), Some(c) if c < 0)
 }
 
 fn mag64(z: &ExactComplex) -> ExactNum {
-    z.abs(64, rm())
+    z.abs_body(64, rm())
 }
 
 fn mag_lt(a: &ExactNum, b: &ExactNum) -> bool {
@@ -126,9 +131,9 @@ fn hypergeom_series(
     z: &ExactComplex,
     p: usize,
 ) -> ExactComplex {
-    let mut term = ExactComplex::one(p);
-    let mut sum = ExactComplex::one(p);
-    let tiny = ExactNum::from_u8(1, p).ldexp(-((p as Exponent) - 8), p, rm());
+    let mut term = ExactComplex::one_body(p);
+    let mut sum = ExactComplex::one_body(p);
+    let tiny = ExactNum::from_u8_body(1, p).ldexp_body(-((p as Exponent) - 8), p, rm());
     // Stop when the term is below 2^-p relative to the sum, past the largest parameter (so the
     // terms are decreasing). Hitting the cap means the series has not converged: NaN rather than
     // a silently truncated value.
@@ -138,19 +143,19 @@ fn hypergeom_series(
         if n > 0 && u64::from(n) > big && term_small_rel(&term, &sum, p) {
             return sum;
         }
-        let nn = ExactComplex::from_real(ExactNum::from_u32(n, p), p);
+        let nn = ExactComplex::from_real_body(ExactNum::from_u32_body(n, p), p);
         let n_plus_c = int_plus(n, c, p);
-        let n_plus_1 = trim_c(ExactComplex::one(p).add(&nn, p, rm()));
-        let den = trim_c(n_plus_c.mul(&n_plus_1, p, rm()));
-        if matches!(den.abs(p, rm()).compare(&tiny), Some(c) if c < 0) {
+        let n_plus_1 = trim_c(ExactComplex::one_body(p).add_body(&nn, p, rm()));
+        let den = trim_c(n_plus_c.mul_body(&n_plus_1, p, rm()));
+        if matches!(den.abs_body(p, rm()).compare(&tiny), Some(c) if c < 0) {
             return nan_pair(Error::InvalidArgument);
         }
         term = term
-            .mul(&int_plus(n, a, p), p, rm())
-            .mul(&int_plus(n, b, p), p, rm())
-            .div(&den, p, rm())
-            .mul(z, p, rm());
-        sum = sum.add(&term, p, rm());
+            .mul_body(&int_plus(n, a, p), p, rm())
+            .mul_body(&int_plus(n, b, p), p, rm())
+            .div_body(&den, p, rm())
+            .mul_body(z, p, rm());
+        sum = sum.add_body(&term, p, rm());
         if terminating_after(a, n.saturating_add(1), p)
             || terminating_after(b, n.saturating_add(1), p)
         {
@@ -176,7 +181,7 @@ fn trim_zero_words(mut x: ExactNum) -> ExactNum {
         return x;
     }
     let q = (words.len() - zeros) * WORD_BIT_SIZE;
-    match x.set_precision(q, RoundingMode::ToZero) {
+    match x.set_precision_body(q, RoundingMode::ToZero) {
         Ok(()) => x,
         Err(e) => ExactNum::nan(Some(e)),
     }
@@ -192,13 +197,13 @@ fn trim_c(z: ExactComplex) -> ExactComplex {
 /// the sum is exact in a few words, which keeps the per-term products and quotient of the
 /// `p`-bit term cheap at a high working precision.
 fn int_plus(n: u32, a: &ExactComplex, p: usize) -> ExactComplex {
-    trim_c(ExactComplex::from_real(ExactNum::from_u32(n, p), p).add(a, p, rm()))
+    trim_c(ExactComplex::from_real_body(ExactNum::from_u32_body(n, p), p).add_body(a, p, rm()))
 }
 
 /// Upper bound on `max(|a|, |b|, |c|)` as an integer (saturating).
 fn max_abs_param(v: &[&ExactComplex], p: usize) -> u64 {
     v.iter()
-        .map(|z| match z.abs(p.min(128), rm()).exponent() {
+        .map(|z| match z.abs_body(p.min(128), rm()).exponent() {
             Some(e) if e > 0 => 1u64 << (e as u32).min(62),
             _ => 1,
         })
@@ -216,14 +221,14 @@ const ABS_LEAD_BITS: usize = 128;
 fn abs_lead(z: &ExactComplex) -> ExactNum {
     // `x + 0` at ABS_LEAD_BITS toward zero is `x` cut to its leading bits, as a new value.
     let lead = |x: &ExactNum| {
-        ExactNum::add_ref(
+        ExactNum::add_ref_body(
             x,
-            &ExactNum::new(ABS_LEAD_BITS),
+            &ExactNum::new_body(ABS_LEAD_BITS),
             ABS_LEAD_BITS,
             RoundingMode::ToZero,
         )
     };
-    ExactComplex::new(lead(z.re()), lead(z.im())).abs(64, rm())
+    ExactComplex::new(lead(z.re()), lead(z.im())).abs_body(64, rm())
 }
 
 /// `|t| < 2^-p |s|` (or `t = 0`).
@@ -248,7 +253,7 @@ fn kummer_z_one(
     p: usize,
     cc: &mut Consts,
 ) -> ExactComplex {
-    let cab = ExactComplex::sub_ref(c, a, p, rm()).sub(b, p, rm());
+    let cab = ExactComplex::sub_ref_body(c, a, p, rm()).sub_body(b, p, rm());
     if !re_positive_strict(&cab) {
         return nan_pair(Error::InvalidArgument);
     }
@@ -257,22 +262,22 @@ fn kummer_z_one(
     if gc.is_nan() || gcab.is_nan() {
         return nan_pair(Error::InvalidArgument);
     }
-    let rgca = rgamma_c(&ExactComplex::sub_ref(c, a, p, rm()), p, cc);
-    let rgcb = rgamma_c(&ExactComplex::sub_ref(c, b, p, rm()), p, cc);
-    gc.mul(&gcab, p, rm())
-        .mul(&rgca.mul(&rgcb, p, rm()), p, rm())
+    let rgca = rgamma_c(&ExactComplex::sub_ref_body(c, a, p, rm()), p, cc);
+    let rgcb = rgamma_c(&ExactComplex::sub_ref_body(c, b, p, rm()), p, cc);
+    gc.mul_body(&gcab, p, rm())
+        .mul_body(&rgca.mul_body(&rgcb, p, rm()), p, rm())
 }
 
 /// \({}_2F_1(1,1;2;z)=-\ln(1-z)/z\).
 fn is_112(a: &ExactComplex, b: &ExactComplex, c: &ExactComplex, p: usize) -> bool {
-    let one = ExactComplex::one(p);
-    let two = ExactComplex::from_real(ExactNum::from_u8(2, p), p);
+    let one = ExactComplex::one_body(p);
+    let two = ExactComplex::from_real_body(ExactNum::from_u8_body(2, p), p);
     c_eq(a, &one) && c_eq(b, &one) && c_eq(c, &two)
 }
 
 fn f112(z: &ExactComplex, p: usize, cc: &mut Consts) -> ExactComplex {
     let omz = one_minus(z, p);
-    neg_c(omz.ln(p, rm(), cc)).div(z, p, rm())
+    neg_c(omz.ln_body(p, rm(), cc)).div_body(z, p, rm())
 }
 
 fn pfaff(
@@ -284,15 +289,15 @@ fn pfaff(
     cc: &mut Consts,
     seen: u8,
 ) -> ExactComplex {
-    let one = ExactComplex::one(p);
-    let zm1 = ExactComplex::sub_ref(z, &one, p, rm());
+    let one = ExactComplex::one_body(p);
+    let zm1 = ExactComplex::sub_ref_body(z, &one, p, rm());
     if is_c_zero(&zm1) {
         return nan_pair(Error::InvalidArgument);
     }
-    let w = z.div(&zm1, p, rm());
-    let pref = one_minus(z, p).pow(&a.neg_via_mul(), p, rm(), cc);
-    let cb = ExactComplex::sub_ref(c, b, p, rm());
-    pref.mul(&hypergeom_at(a, &cb, c, &w, p, cc, seen), p, rm())
+    let w = z.div_body(&zm1, p, rm());
+    let pref = one_minus(z, p).pow_body(&a.neg_via_mul(), p, rm(), cc);
+    let cb = ExactComplex::sub_ref_body(c, b, p, rm());
+    pref.mul_body(&hypergeom_at(a, &cb, c, &w, p, cc, seen), p, rm())
 }
 
 /// A&S 15.3.6: argument \(1-z\).
@@ -305,68 +310,70 @@ fn transform_1mz(
     cc: &mut Consts,
     seen: u8,
 ) -> ExactComplex {
-    let one = ExactComplex::one(p);
+    let one = ExactComplex::one_body(p);
     let omz = one_minus(z, p);
-    let cab = ExactComplex::sub_ref(c, a, p, rm()).sub(b, p, rm());
+    let cab = ExactComplex::sub_ref_body(c, a, p, rm()).sub_body(b, p, rm());
     if is_nonpos_integer(&cab) || is_nonpos_integer(&cab.neg_via_mul()) {
         return nan_pair(Error::InvalidArgument);
     }
     let gc = gamma_fixed(c, p, cc);
     let gcab = gamma_fixed(&cab, p, cc);
-    let abc = ExactComplex::add_ref(a, b, p, rm()).sub(c, p, rm());
+    let abc = ExactComplex::add_ref_body(a, b, p, rm()).sub_body(c, p, rm());
     let gabc = gamma_fixed(&abc, p, cc);
     if gc.is_nan() || gcab.is_nan() || gabc.is_nan() {
         return nan_pair(Error::InvalidArgument);
     }
     // Denominator Γs as 1/Γ: a pole there (c − a, c − b, a or b a non-positive integer) makes
     // that term exactly zero, not NaN.
-    let rgca = rgamma_c(&ExactComplex::sub_ref(c, a, p, rm()), p, cc);
-    let rgcb = rgamma_c(&ExactComplex::sub_ref(c, b, p, rm()), p, cc);
+    let rgca = rgamma_c(&ExactComplex::sub_ref_body(c, a, p, rm()), p, cc);
+    let rgcb = rgamma_c(&ExactComplex::sub_ref_body(c, b, p, rm()), p, cc);
     let rga = rgamma_c(a, p, cc);
     let rgb = rgamma_c(b, p, cc);
     let a_pref = gc
-        .mul(&gcab, p, rm())
-        .mul(&rgca.mul(&rgcb, p, rm()), p, rm());
-    let b_pref = gc.mul(&gabc, p, rm()).mul(&rga.mul(&rgb, p, rm()), p, rm());
-    let cap1 = ExactComplex::add_ref(a, b, p, rm())
-        .sub(c, p, rm())
-        .add(&one, p, rm());
-    let t1 = a_pref.mul(&hypergeom_at(a, b, &cap1, &omz, p, cc, seen), p, rm());
+        .mul_body(&gcab, p, rm())
+        .mul_body(&rgca.mul_body(&rgcb, p, rm()), p, rm());
+    let b_pref = gc
+        .mul_body(&gabc, p, rm())
+        .mul_body(&rga.mul_body(&rgb, p, rm()), p, rm());
+    let cap1 = ExactComplex::add_ref_body(a, b, p, rm())
+        .sub_body(c, p, rm())
+        .add_body(&one, p, rm());
+    let t1 = a_pref.mul_body(&hypergeom_at(a, b, &cap1, &omz, p, cc, seen), p, rm());
     let f2 = hypergeom_at(
-        &ExactComplex::sub_ref(c, a, p, rm()),
-        &ExactComplex::sub_ref(c, b, p, rm()),
-        &one.add(&cab, p, rm()),
+        &ExactComplex::sub_ref_body(c, a, p, rm()),
+        &ExactComplex::sub_ref_body(c, b, p, rm()),
+        &one.add_body(&cab, p, rm()),
         &omz,
         p,
         cc,
         seen,
     );
     let t2 = b_pref
-        .mul(&omz.pow(&cab, p, rm(), cc), p, rm())
-        .mul(&f2, p, rm());
-    t1.add(&t2, p, rm())
+        .mul_body(&omz.pow_body(&cab, p, rm(), cc), p, rm())
+        .mul_body(&f2, p, rm());
+    t1.add_body(&t2, p, rm())
 }
 
 /// `1/Γ(z)`, exactly zero at the poles.
 fn rgamma_c(z: &ExactComplex, p: usize, cc: &mut Consts) -> ExactComplex {
     if is_nonpos_integer(z) {
-        return ExactComplex::zero(p);
+        return ExactComplex::zero_body(p);
     }
-    ExactComplex::one(p).div(&z.gamma_at(p, cc), p, rm())
+    ExactComplex::one_body(p).div_body(&z.gamma_at(p, cc), p, rm())
 }
 
 /// `z^n` for `n ≥ 0` by repeated multiplication (no branch cut).
 fn powi_c(z: &ExactComplex, n: u32, p: usize) -> ExactComplex {
-    let mut acc = ExactComplex::one(p);
+    let mut acc = ExactComplex::one_body(p);
     for _ in 0..n {
-        acc = acc.mul(z, p, rm());
+        acc = acc.mul_body(z, p, rm());
     }
     acc
 }
 
 /// Binary exponent of `|z|` (`Exponent::MIN` for zero / non-finite).
 fn cexp(z: &ExactComplex) -> Exponent {
-    match z.abs(64, rm()).exponent() {
+    match z.abs_body(64, rm()).exponent() {
         Some(e) if !z.is_nan() => e,
         _ => Exponent::MIN,
     }
@@ -374,7 +381,7 @@ fn cexp(z: &ExactComplex) -> Exponent {
 
 /// Integer \(m=c-a-b\) (real, \(\lvert m\rvert\le 10\,000\)), if it is one.
 fn int_cab(a: &ExactComplex, b: &ExactComplex, c: &ExactComplex, p: usize) -> Option<i32> {
-    let cab = ExactComplex::sub_ref(c, a, p, rm()).sub(b, p, rm());
+    let cab = ExactComplex::sub_ref_body(c, a, p, rm()).sub_body(b, p, rm());
     as_i32_real_int(&cab, p)
 }
 
@@ -396,91 +403,94 @@ fn log_case_sum(
     p: usize,
     cc: &mut Consts,
 ) -> Option<(ExactComplex, Exponent)> {
-    let one = ExactComplex::one(p);
+    let one = ExactComplex::one_body(p);
     let w = one_minus(z, p);
-    let re = |v: u32| ExactComplex::from_real(ExactNum::from_u32(v, p), p);
+    let re = |v: u32| ExactComplex::from_real_body(ExactNum::from_u32_body(v, p), p);
     let mf = re(m);
     let gc = c.gamma_at(p, cc);
     let mut max_e = Exponent::MIN;
-    let mut total = ExactComplex::zero(p);
+    let mut total = ExactComplex::zero_body(p);
     if m >= 1 {
         // Finite part. (1-m)_n ≠ 0 for n < m; Γ(a+m) = Γ(c-b), Γ(b+m) = Γ(c-a).
         let pref = factorial_c(m - 1, p)
-            .mul(&gc, p, rm())
-            .mul(&rgamma_c(&re(m).add(a, p, rm()), p, cc), p, rm())
-            .mul(&rgamma_c(&re(m).add(b, p, rm()), p, cc), p, rm());
-        let mut t = ExactComplex::one(p);
-        let mut s = ExactComplex::one(p);
-        let one_m = ExactComplex::from_real(ExactNum::from_i64(1 - m as i64, p), p);
+            .mul_body(&gc, p, rm())
+            .mul_body(&rgamma_c(&re(m).add_body(a, p, rm()), p, cc), p, rm())
+            .mul_body(&rgamma_c(&re(m).add_body(b, p, rm()), p, cc), p, rm());
+        let mut t = ExactComplex::one_body(p);
+        let mut s = ExactComplex::one_body(p);
+        let one_m = ExactComplex::from_real_body(ExactNum::from_i64_body(1 - m as i64, p), p);
         for n in 0..m - 1 {
             let nn = re(n);
-            let num = re(n).add(a, p, rm()).mul(&re(n).add(b, p, rm()), p, rm());
-            let den = re(n + 1).mul(&nn.add(&one_m, p, rm()), p, rm());
-            t = t.mul(&num, p, rm()).div(&den, p, rm()).mul(&w, p, rm());
-            max_e = max_e.max(cexp(&t.mul(&pref, p, rm())));
-            s = s.add(&t, p, rm());
+            let num = re(n)
+                .add_body(a, p, rm())
+                .mul_body(&re(n).add_body(b, p, rm()), p, rm());
+            let den = re(n + 1).mul_body(&nn.add_body(&one_m, p, rm()), p, rm());
+            t = t
+                .mul_body(&num, p, rm())
+                .div_body(&den, p, rm())
+                .mul_body(&w, p, rm());
+            max_e = max_e.max(cexp(&t.mul_body(&pref, p, rm())));
+            s = s.add_body(&t, p, rm());
         }
-        let part = pref.mul(&s, p, rm());
+        let part = pref.mul_body(&s, p, rm());
         max_e = max_e.max(cexp(&pref));
         total = part;
     }
     // Logarithmic part; skipped when 1/(Γ(a)Γ(b)) = 0.
-    let rg = rgamma_c(a, p, cc).mul(&rgamma_c(b, p, cc), p, rm());
+    let rg = rgamma_c(a, p, cc).mul_body(&rgamma_c(b, p, cc), p, rm());
     if is_c_zero(&rg) {
         return Some((total, max_e));
     }
     let mut pref2 = powi_c(&w.neg_via_mul(), m, p)
-        .mul(&gc, p, rm())
-        .mul(&rg, p, rm());
+        .mul_body(&gc, p, rm())
+        .mul_body(&rg, p, rm());
     pref2 = neg_c(pref2);
-    let am = re(m).add(a, p, rm());
-    let bm = mf.add(b, p, rm());
-    let lnw = w.ln(p, rm(), cc);
+    let am = re(m).add_body(a, p, rm());
+    let bm = mf.add_body(b, p, rm());
+    let lnw = w.ln_body(p, rm(), cc);
     let mut psi_n1 = one.digamma_at(p, cc);
     let mut psi_nm1 = re(m + 1).digamma_at(p, cc);
     let mut psi_a = am.digamma_at(p, cc);
     let mut psi_b = bm.digamma_at(p, cc);
-    let mut coef = ExactComplex::one(p).div(&factorial_c(m, p), p, rm());
-    let mut wn = ExactComplex::one(p);
-    let mut sum = ExactComplex::zero(p);
+    let mut coef = ExactComplex::one_body(p).div_body(&factorial_c(m, p), p, rm());
+    let mut wn = ExactComplex::one_body(p);
+    let mut sum = ExactComplex::zero_body(p);
     let big = max_abs_param(&[a, b, c], p);
     let mut n: u32 = 0;
     loop {
-        let bracket = ExactComplex::sub_ref(&lnw, &psi_n1, p, rm())
-            .sub(&psi_nm1, p, rm())
-            .add(&psi_a, p, rm())
-            .add(&psi_b, p, rm());
-        let term = coef.mul(&wn, p, rm()).mul(&bracket, p, rm());
-        sum = sum.add(&term, p, rm());
-        max_e = max_e.max(cexp(&term.mul(&pref2, p, rm())));
+        let bracket = ExactComplex::sub_ref_body(&lnw, &psi_n1, p, rm())
+            .sub_body(&psi_nm1, p, rm())
+            .add_body(&psi_a, p, rm())
+            .add_body(&psi_b, p, rm());
+        let term = coef.mul_body(&wn, p, rm()).mul_body(&bracket, p, rm());
+        sum = sum.add_body(&term, p, rm());
+        max_e = max_e.max(cexp(&term.mul_body(&pref2, p, rm())));
         if u64::from(n) > big && n > 0 && term_small_rel(&term, &sum, p) {
-            let v = total.add(&pref2.mul(&sum, p, rm()), p, rm());
+            let v = total.add_body(&pref2.mul_body(&sum, p, rm()), p, rm());
             return Some((v, max_e));
         }
         let next = n.checked_add(1)?;
         let nn = re(n);
-        let a_n = re(n).add(&am, p, rm());
-        let b_n = nn.add(&bm, p, rm());
-        coef = coef.mul(&a_n.mul(&b_n, p, rm()), p, rm()).div(
-            &re(next).mul(&re(n + m + 1), p, rm()),
-            p,
-            rm(),
-        );
-        wn = wn.mul(&w, p, rm());
-        psi_n1 = psi_n1.add(&one.div(&re(next), p, rm()), p, rm());
-        psi_nm1 = psi_nm1.add(&one.div(&re(n + m + 1), p, rm()), p, rm());
-        psi_a = psi_a.add(&one.div(&a_n, p, rm()), p, rm());
-        psi_b = psi_b.add(&one.div(&b_n, p, rm()), p, rm());
+        let a_n = re(n).add_body(&am, p, rm());
+        let b_n = nn.add_body(&bm, p, rm());
+        coef = coef
+            .mul_body(&a_n.mul_body(&b_n, p, rm()), p, rm())
+            .div_body(&re(next).mul_body(&re(n + m + 1), p, rm()), p, rm());
+        wn = wn.mul_body(&w, p, rm());
+        psi_n1 = psi_n1.add_body(&one.div_body(&re(next), p, rm()), p, rm());
+        psi_nm1 = psi_nm1.add_body(&one.div_body(&re(n + m + 1), p, rm()), p, rm());
+        psi_a = psi_a.add_body(&one.div_body(&a_n, p, rm()), p, rm());
+        psi_b = psi_b.add_body(&one.div_body(&b_n, p, rm()), p, rm());
         n = next;
     }
 }
 
 fn factorial_c(n: u32, p: usize) -> ExactComplex {
-    let mut acc = ExactNum::from_u8(1, p);
+    let mut acc = ExactNum::from_u8_body(1, p);
     for k in 2..=n {
-        acc = acc.mul(&ExactNum::from_u32(k, p), p, rm());
+        acc = acc.mul_body(&ExactNum::from_u32_body(k, p), p, rm());
     }
-    ExactComplex::from_real(acc, p)
+    ExactComplex::from_real_body(acc, p)
 }
 
 /// \(1-z\) transform for integer \(m=c-a-b\), \(\lvert 1-z\rvert<1\). Negative \(m\) goes through
@@ -495,12 +505,12 @@ fn transform_1mz_log(
     seen: u8,
 ) -> ExactComplex {
     if m < 0 {
-        let one = ExactComplex::one(p);
+        let one = ExactComplex::one_body(p);
         let w = one_minus(z, p);
-        let wm = one.div(&powi_c(&w, m.unsigned_abs(), p), p, rm());
+        let wm = one.div_body(&powi_c(&w, m.unsigned_abs(), p), p, rm());
         let f = hypergeom_at(
-            &ExactComplex::sub_ref(c, a, p, rm()),
-            &ExactComplex::sub_ref(c, b, p, rm()),
+            &ExactComplex::sub_ref_body(c, a, p, rm()),
+            &ExactComplex::sub_ref_body(c, b, p, rm()),
             c,
             z,
             p,
@@ -510,7 +520,7 @@ fn transform_1mz_log(
             // it must not see it as tried. Marking it sent |z| → 1 to the plain series (404a9b5).
             seen & !(1 << 6),
         );
-        return wm.mul(&f, p, rm());
+        return wm.mul_body(&f, p, rm());
     }
     let m = m as u32;
     let mut pw = p + 32;
@@ -538,7 +548,7 @@ fn transform_1mz_log(
 /// \(1/\delta\), \(\delta\) = distance of \(c-a-b\) to the nearest integer, and the two terms cancel
 /// to \(O(1)\). Returns \(\lceil\log_2(1/\delta)\rceil\) (0 when \(\delta\ge 1/2\)).
 fn near_int_loss(a: &ExactComplex, b: &ExactComplex, c: &ExactComplex, p: usize) -> usize {
-    let cab = ExactComplex::sub_ref(c, a, p, rm()).sub(b, p, rm());
+    let cab = ExactComplex::sub_ref_body(c, a, p, rm()).sub_body(b, p, rm());
     let e = |x: &ExactNum| -> i64 {
         if x.is_zero() {
             i64::MIN / 2
@@ -548,7 +558,7 @@ fn near_int_loss(a: &ExactComplex, b: &ExactComplex, c: &ExactComplex, p: usize)
     };
     let (re, im) = cab.into_parts();
     let f = re.fract().abs();
-    let g = ExactNum::from_u8(1, p).sub(&f, p, rm());
+    let g = ExactNum::from_u8_body(1, p).sub_body(&f, p, rm());
     let re_e = e(&f).min(e(&g));
     let dist_e = re_e.max(e(&im));
     usize::try_from(-dist_e).unwrap_or(0)
@@ -585,12 +595,12 @@ fn transform_inv(
     if c_eq(a, b) {
         return nan_pair(Error::InvalidArgument);
     }
-    let one = ExactComplex::one(p);
-    let inv = one.div(z, p, rm());
+    let one = ExactComplex::one_body(p);
+    let inv = one.div_body(z, p, rm());
     let mz = z.neg_via_mul();
     let t1 = inv_term([a, b, c], &mz, &inv, p, cc, seen);
     let t2 = inv_term([b, a, c], &mz, &inv, p, cc, seen);
-    t1.add(&t2, p, rm())
+    t1.add_body(&t2, p, rm())
 }
 
 fn inv_term(
@@ -601,26 +611,26 @@ fn inv_term(
     cc: &mut Consts,
     seen: u8,
 ) -> ExactComplex {
-    let one = ExactComplex::one(p);
+    let one = ExactComplex::one_body(p);
     let gc = gamma_fixed(c, p, cc);
-    let gbma = gamma_fixed(&ExactComplex::sub_ref(b, a, p, rm()), p, cc);
+    let gbma = gamma_fixed(&ExactComplex::sub_ref_body(b, a, p, rm()), p, cc);
     if gc.is_nan() || gbma.is_nan() {
         return nan_pair(Error::InvalidArgument);
     }
     // 1/Γ(b) and 1/Γ(c − a): zero at a pole (the term vanishes), never NaN.
     let rgb = rgamma_c(b, p, cc);
-    let rgcma = rgamma_c(&ExactComplex::sub_ref(c, a, p, rm()), p, cc);
+    let rgcma = rgamma_c(&ExactComplex::sub_ref_body(c, a, p, rm()), p, cc);
     if is_c_zero(&rgb) || is_c_zero(&rgcma) {
-        return ExactComplex::zero(p);
+        return ExactComplex::zero_body(p);
     }
     let pref = gc
-        .mul(&gbma, p, rm())
-        .mul(&rgb.mul(&rgcma, p, rm()), p, rm());
-    let pow = mz.pow(&a.neg_via_mul(), p, rm(), cc);
-    let ac1 = ExactComplex::sub_ref(a, c, p, rm()).add(&one, p, rm());
-    let ab1 = ExactComplex::sub_ref(a, b, p, rm()).add(&one, p, rm());
-    pref.mul(&pow, p, rm())
-        .mul(&hypergeom_at(a, &ac1, &ab1, inv, p, cc, seen), p, rm())
+        .mul_body(&gbma, p, rm())
+        .mul_body(&rgb.mul_body(&rgcma, p, rm()), p, rm());
+    let pow = mz.pow_body(&a.neg_via_mul(), p, rm(), cc);
+    let ac1 = ExactComplex::sub_ref_body(a, c, p, rm()).add_body(&one, p, rm());
+    let ab1 = ExactComplex::sub_ref_body(a, b, p, rm()).add_body(&one, p, rm());
+    pref.mul_body(&pow, p, rm())
+        .mul_body(&hypergeom_at(a, &ac1, &ab1, inv, p, cc, seen), p, rm())
 }
 
 /// `(lo, hi, m)` with `hi = lo + m`, `m` a non-negative integer, if `a − b` is an integer.
@@ -629,7 +639,7 @@ fn int_ab<'x>(
     b: &'x ExactComplex,
     p: usize,
 ) -> Option<(&'x ExactComplex, &'x ExactComplex, u32)> {
-    let d = as_i32_real_int(&ExactComplex::sub_ref(b, a, p, rm()), p)?;
+    let d = as_i32_real_int(&ExactComplex::sub_ref_body(b, a, p, rm()), p)?;
     if d >= 0 {
         Some((a, b, d.unsigned_abs()))
     } else {
@@ -655,47 +665,51 @@ fn inv_log_sum(
     p: usize,
     cc: &mut Consts,
 ) -> Option<(ExactComplex, Exponent)> {
-    let re = |v: u32| ExactComplex::from_real(ExactNum::from_u32(v, p), p);
-    let one = ExactComplex::one(p);
+    let re = |v: u32| ExactComplex::from_real_body(ExactNum::from_u32_body(v, p), p);
+    let one = ExactComplex::one_body(p);
     let mz = z.neg_via_mul();
-    let lnmz = mz.ln(p, rm(), cc);
-    let pw = mz.pow(&a.neg_via_mul(), p, rm(), cc);
-    let zinv = one.div(z, p, rm());
-    let am = re(m).add(a, p, rm());
-    let ca = ExactComplex::sub_ref(c, a, p, rm());
+    let lnmz = mz.ln_body(p, rm(), cc);
+    let pw = mz.pow_body(&a.neg_via_mul(), p, rm(), cc);
+    let zinv = one.div_body(z, p, rm());
+    let am = re(m).add_body(a, p, rm());
+    let ca = ExactComplex::sub_ref_body(c, a, p, rm());
     let mut max_e = Exponent::MIN;
-    let mut total = ExactComplex::zero(p);
+    let mut total = ExactComplex::zero_body(p);
     if m >= 1 {
-        let pref1 = pw.mul(&rgamma_c(&am, p, cc), p, rm());
-        let mut poch = ExactComplex::one(p);
+        let pref1 = pw.mul_body(&rgamma_c(&am, p, cc), p, rm());
+        let mut poch = ExactComplex::one_body(p);
         let mut rg = rgamma_c(&ca, p, cc);
-        let mut zk = ExactComplex::one(p);
-        let mut s1 = ExactComplex::zero(p);
+        let mut zk = ExactComplex::one_body(p);
+        let mut s1 = ExactComplex::zero_body(p);
         for k in 0..m {
             let t = poch
-                .mul(&factorial_c(m - k - 1, p), p, rm())
-                .div(&factorial_c(k, p), p, rm())
-                .mul(&rg, p, rm())
-                .mul(&zk, p, rm());
-            max_e = max_e.max(cexp(&t.mul(&pref1, p, rm())));
-            s1 = s1.add(&t, p, rm());
-            poch = poch.mul(&re(k).add(a, p, rm()), p, rm());
+                .mul_body(&factorial_c(m - k - 1, p), p, rm())
+                .div_body(&factorial_c(k, p), p, rm())
+                .mul_body(&rg, p, rm())
+                .mul_body(&zk, p, rm());
+            max_e = max_e.max(cexp(&t.mul_body(&pref1, p, rm())));
+            s1 = s1.add_body(&t, p, rm());
+            poch = poch.mul_body(&re(k).add_body(a, p, rm()), p, rm());
             // 1/Γ(x − 1) = (x − 1)/Γ(x): exact zero once x passes a pole.
-            rg = rg.mul(&ExactComplex::sub_ref(&ca, &re(k + 1), p, rm()), p, rm());
-            zk = zk.mul(&zinv, p, rm());
+            rg = rg.mul_body(
+                &ExactComplex::sub_ref_body(&ca, &re(k + 1), p, rm()),
+                p,
+                rm(),
+            );
+            zk = zk.mul_body(&zinv, p, rm());
         }
-        total = pref1.mul(&s1, p, rm());
+        total = pref1.mul_body(&s1, p, rm());
     }
     let rga = rgamma_c(a, p, cc);
     if is_c_zero(&rga) {
         return Some((total, max_e));
     }
-    let pref2 = pw.mul(&rga, p, rm());
+    let pref2 = pw.mul_body(&rga, p, rm());
     // x = c − a − m − k, with r = 1/Γ(x) and q = ψ(x)/Γ(x).
-    let mut x = ExactComplex::sub_ref(&ca, &re(m), p, rm());
+    let mut x = ExactComplex::sub_ref_body(&ca, &re(m), p, rm());
     let mut pole_n: Option<u32> = None;
     let mut r = rgamma_c(&x, p, cc);
-    let mut psi_x = ExactComplex::zero(p);
+    let mut psi_x = ExactComplex::zero_body(p);
     let mut q;
     if let Some(n0) = as_i32_real_int(&x, p).filter(|&n| n <= 0) {
         pole_n = Some(n0.unsigned_abs());
@@ -705,59 +719,59 @@ fn inv_log_sum(
         }
     } else {
         psi_x = x.digamma_at(p, cc);
-        q = psi_x.mul(&r, p, rm());
+        q = psi_x.mul_body(&r, p, rm());
     }
-    let mut coef = powi_c(&zinv, m, p).div(&factorial_c(m, p), p, rm());
+    let mut coef = powi_c(&zinv, m, p).div_body(&factorial_c(m, p), p, rm());
     let mut psi1m = re(m + 1).digamma_at(p, cc);
     let mut psi1 = one.digamma_at(p, cc);
     let mut psiam = am.digamma_at(p, cc);
     let mzinv = zinv.neg();
     let big = max_abs_param(&[a, c], p) + u64::from(m);
-    let mut sum = ExactComplex::zero(p);
+    let mut sum = ExactComplex::zero_body(p);
     let mut k: u32 = 0;
     loop {
         let bracket = r
-            .mul(
-                &ExactComplex::add_ref(&lnmz, &psi1m, p, rm())
-                    .add(&psi1, p, rm())
-                    .sub(&psiam, p, rm()),
+            .mul_body(
+                &ExactComplex::add_ref_body(&lnmz, &psi1m, p, rm())
+                    .add_body(&psi1, p, rm())
+                    .sub_body(&psiam, p, rm()),
                 p,
                 rm(),
             )
-            .sub(&q, p, rm());
-        let term = coef.mul(&bracket, p, rm());
-        sum = sum.add(&term, p, rm());
-        max_e = max_e.max(cexp(&term.mul(&pref2, p, rm())));
+            .sub_body(&q, p, rm());
+        let term = coef.mul_body(&bracket, p, rm());
+        sum = sum.add_body(&term, p, rm());
+        max_e = max_e.max(cexp(&term.mul_body(&pref2, p, rm())));
         if u64::from(k) > big && term_small_rel(&term, &sum, p) {
-            let v = total.add(&pref2.mul(&sum, p, rm()), p, rm());
+            let v = total.add_body(&pref2.mul_body(&sum, p, rm()), p, rm());
             return Some((v, max_e));
         }
         let next = k.checked_add(1)?;
-        let amk = re(k).add(&am, p, rm());
+        let amk = re(k).add_body(&am, p, rm());
         coef = coef
-            .mul(&amk, p, rm())
-            .div(&re(next).mul(&re(k + m + 1), p, rm()), p, rm())
-            .mul(&mzinv, p, rm());
-        psi1m = psi1m.add(&one.div(&re(m + k + 1), p, rm()), p, rm());
-        psi1 = psi1.add(&one.div(&re(next), p, rm()), p, rm());
-        psiam = psiam.add(&one.div(&amk, p, rm()), p, rm());
-        let xm1 = ExactComplex::sub_ref(&x, &one, p, rm());
+            .mul_body(&amk, p, rm())
+            .div_body(&re(next).mul_body(&re(k + m + 1), p, rm()), p, rm())
+            .mul_body(&mzinv, p, rm());
+        psi1m = psi1m.add_body(&one.div_body(&re(m + k + 1), p, rm()), p, rm());
+        psi1 = psi1.add_body(&one.div_body(&re(next), p, rm()), p, rm());
+        psiam = psiam.add_body(&one.div_body(&amk, p, rm()), p, rm());
+        let xm1 = ExactComplex::sub_ref_body(&x, &one, p, rm());
         match pole_n {
             Some(n) => {
                 // ψ(−n−1)/Γ(−n−1) = −(n+1)·ψ(−n)/Γ(−n).
-                q = neg_c(q.mul(&re(n + 1), p, rm()));
+                q = neg_c(q.mul_body(&re(n + 1), p, rm()));
                 pole_n = Some(n + 1);
             }
             None if is_c_zero(&xm1) => {
                 // x = 1 → 0: 1/Γ(0) = 0, ψ(0)/Γ(0) = −1.
-                r = ExactComplex::zero(p);
-                q = neg_c(ExactComplex::one(p));
+                r = ExactComplex::zero_body(p);
+                q = neg_c(ExactComplex::one_body(p));
                 pole_n = Some(0);
             }
             None => {
-                psi_x = psi_x.sub(&one.div(&xm1, p, rm()), p, rm());
-                r = r.mul(&xm1, p, rm());
-                q = psi_x.mul(&r, p, rm());
+                psi_x = psi_x.sub_body(&one.div_body(&xm1, p, rm()), p, rm());
+                r = r.mul_body(&xm1, p, rm());
+                q = psi_x.mul_body(&r, p, rm());
             }
         }
         x = xm1;
@@ -783,7 +797,7 @@ fn transform_inv_log(
         let lost = if ve == Exponent::MIN { 0 } else { max_e.saturating_sub(ve).max(0) as usize };
         if ve == Exponent::MIN || lost + 16 <= pw - p {
             let gc = gamma_fixed(c, pw, cc);
-            return gc.mul(&v, pw, rm());
+            return gc.mul_body(&v, pw, rm());
         }
         let next = p + lost + 48;
         if next <= pw {
@@ -810,7 +824,7 @@ fn hypergeom_at(
     let z_lower = z_on_lower_cut(z, p);
     let z = &z_lower;
     if is_c_zero(z) || is_c_zero(a) || is_c_zero(b) {
-        return ExactComplex::one(p);
+        return ExactComplex::one_body(p);
     }
     if pole_c(c, a, b, p) {
         return nan_pair(Error::InvalidArgument);
@@ -826,17 +840,17 @@ fn hypergeom_at(
     }
     // c = b: F(a, b; b; z) = (1 − z)^(−a) on the whole cut plane (and c = a likewise).
     if c_eq(c, b) {
-        return one_minus(z, p).pow(&a.neg_via_mul(), p, rm(), cc);
+        return one_minus(z, p).pow_body(&a.neg_via_mul(), p, rm(), cc);
     }
     if c_eq(c, a) {
-        return one_minus(z, p).pow(&b.neg_via_mul(), p, rm(), cc);
+        return one_minus(z, p).pow_body(&b.neg_via_mul(), p, rm(), cc);
     }
     // Integer c − a − b near z = 1: the direct series converges too slowly (or not at all for
     // |z| ≥ 1) and the generic 1 − z transform is singular, so use the logarithmic connection.
     if let Some(m) = int_cab(a, b, c, p) {
-        let omz = ExactComplex::one(p).sub(z, p, rm());
-        let half = ExactNum::from_u8(1, p).div(&ExactNum::from_u8(2, p), p, rm());
-        let near = matches!(omz.abs(p, rm()).compare(&half), Some(o) if o <= 0);
+        let omz = ExactComplex::one_body(p).sub_body(z, p, rm());
+        let half = ExactNum::from_u8_body(1, p).div_body(&ExactNum::from_u8_body(2, p), p, rm());
+        let near = matches!(omz.abs_body(p, rm()).compare(&half), Some(o) if o <= 0);
         if seen & (1 << 6) == 0 && (near || (abs_lt_one(&omz, p) && !abs_lt_one(z, p))) {
             return transform_1mz_log([a, b, c], z, m, p, cc, seen | (1 << 6));
         }
@@ -846,14 +860,14 @@ fn hypergeom_at(
     // cap used to refuse a computable series (P9); the term budget now scales with
     // p and 1 − |w|, and this picker prefers a cheaper map when one exists
     // (e.g. 1/z over Pfaff at z = −10 + 3i).
-    let one = ExactComplex::one(p);
+    let one = ExactComplex::one_body(p);
     let mut best_m: Option<ExactNum> = None;
     let mut best: u8 = 0; // 1 series, 2 pfaff, 3 1-z, 4 1/z, 5 1/z log
     let consider = |m: ExactNum, tag: u8, best_m: &mut Option<ExactNum>, best: &mut u8| {
         if tag != 1 && seen & (1 << tag) != 0 {
             return;
         }
-        if !mag_lt(&m, &ExactNum::from_u8(1, 64)) {
+        if !mag_lt(&m, &ExactNum::from_u8_body(1, 64)) {
             return;
         }
         if best_m.as_ref().is_none_or(|b| mag_lt(&m, b)) {
@@ -862,15 +876,15 @@ fn hypergeom_at(
         }
     };
     consider(mag64(z), 1, &mut best_m, &mut best);
-    let zm1 = ExactComplex::sub_ref(z, &one, p, rm());
+    let zm1 = ExactComplex::sub_ref_body(z, &one, p, rm());
     if !is_c_zero(&zm1) {
-        consider(mag64(&z.div(&zm1, p, rm())), 2, &mut best_m, &mut best);
+        consider(mag64(&z.div_body(&zm1, p, rm())), 2, &mut best_m, &mut best);
     }
-    let cab = ExactComplex::sub_ref(c, a, p, rm()).sub(b, p, rm());
+    let cab = ExactComplex::sub_ref_body(c, a, p, rm()).sub_body(b, p, rm());
     if int_cab(a, b, c, p).is_none() && !is_nonpos_integer(&cab) {
         consider(mag64(&one_minus(z, p)), 3, &mut best_m, &mut best);
     }
-    let inv = one.div(z, p, rm());
+    let inv = one.div_body(z, p, rm());
     if let Some((lo, _hi, m)) = int_ab(a, b, p) {
         consider(mag64(&inv), 5, &mut best_m, &mut best);
         if best == 5 {
@@ -909,14 +923,14 @@ fn divergent_at_one(
     {
         return None;
     }
-    let cab = ExactNum::sub_ref(c.re(), a.re(), p, rm()).sub(b.re(), p, rm());
+    let cab = ExactNum::sub_ref_body(c.re(), a.re(), p, rm()).sub_body(b.re(), p, rm());
     if cab.is_positive() && !cab.is_zero() {
         return None;
     }
-    let neg = |x: &ExactNum, cc: &mut Consts| x.gamma(64, rm(), cc).is_negative();
+    let neg = |x: &ExactNum, cc: &mut Consts| x.gamma_body(64, rm(), cc).is_negative();
     let flip = neg(c.re(), cc) ^ neg(a.re(), cc) ^ neg(b.re(), cc);
     let inf = if flip { crate::INF_NEG } else { crate::INF_POS };
-    Some(ExactComplex::new(inf, ExactNum::new(p)))
+    Some(ExactComplex::new(inf, ExactNum::new_body(p)))
 }
 
 impl ExactComplex {
@@ -952,12 +966,29 @@ impl ExactComplex {
         rm: RoundingMode,
         cc: &mut Consts,
     ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.hypergeom_2f1_body(b, c, z, p, rm, cc)
+    }
+
+    /// Body of [`Self::hypergeom_2f1`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn hypergeom_2f1_body(
+        &self,
+        b: &Self,
+        c: &Self,
+        z: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
         if any_nan(&[self, b, c, z]) {
             return nan_pair(Error::InvalidArgument);
         }
         let dest = round_p(p);
         if is_c_zero(z) || is_c_zero(self) || is_c_zero(b) {
-            let mut one = ExactComplex::one(dest);
+            let mut one = ExactComplex::one_body(dest);
             one.set_inexact(self.inexact() | b.inexact() | c.inexact() | z.inexact());
             return one;
         }
@@ -970,13 +1001,13 @@ impl ExactComplex {
             && b.im().is_zero()
             && c.im().is_zero()
             && z.im().is_zero()
-            && matches!(z.re().compare(&ExactNum::from_u8(1, dest)), Some(o) if o < 0)
+            && matches!(z.re().compare(&ExactNum::from_u8_body(1, dest)), Some(o) if o < 0)
         {
             let r = self
                 .re()
-                .hypergeom_2f1(b.re(), c.re(), z.re(), dest, rm, cc);
+                .hypergeom_2f1_body(b.re(), c.re(), z.re(), dest, rm, cc);
             if !r.is_nan() {
-                return ExactComplex::new(r, ExactNum::new(dest));
+                return ExactComplex::new(r, ExactNum::new_body(dest));
             }
         }
         if let Some(inf) = divergent_at_one(self, b, c, z, dest, cc) {

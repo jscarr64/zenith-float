@@ -420,7 +420,7 @@ mod cost_overflow_tests {
             Ok(gen) => assert_eq!(gen.iter_cost(), expect, "p={p}"),
             Err(_) => {
                 assert!(
-                    p > crate::defs::MAX_PRECISION,
+                    p > crate::defs::MAX_INTERNAL_WORKING_WIDTH,
                     "tan iter cost does not allocate p={p}"
                 );
             }
@@ -439,7 +439,7 @@ mod cost_overflow_tests {
             1625,
             2_643_876,
             1usize << 28,
-            crate::defs::MAX_PRECISION,
+            crate::defs::MAX_INTERNAL_WORKING_WIDTH,
         ];
         for p in ps {
             let per = tan_per(p);
@@ -465,18 +465,18 @@ mod cost_overflow_tests {
             1625,
             2_643_876,
             1usize << 28,
-            crate::defs::MAX_PRECISION,
+            crate::defs::MAX_INTERNAL_WORKING_WIDTH,
         ];
         for p in ps {
             assert_iter(p);
         }
         // Smallest precision whose clamped iter cost is `u64::MAX`. The cap is reached below
-        // MAX_PRECISION: `9 * isqrt(2^60 - 1)^3 = 9 * (2^30 - 1)^3 > u64::MAX`, and p = 1 is far below it.
-        let max_p = crate::defs::MAX_PRECISION;
+        // MAX_INTERNAL_WORKING_WIDTH: `9 * isqrt(2^60 - 1)^3 = 9 * (2^30 - 1)^3 > u64::MAX`, and p = 1 is far below it.
+        let max_p = crate::defs::MAX_INTERNAL_WORKING_WIDTH;
         assert_eq!(
             tan_iter_oracle(max_p),
             u64::MAX,
-            "cap reached at MAX_PRECISION"
+            "cap reached at MAX_INTERNAL_WORKING_WIDTH"
         );
         assert!(tan_iter_oracle(1) != u64::MAX, "p = 1 below the cap");
         let mut lo = 1usize;

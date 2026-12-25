@@ -22,7 +22,7 @@ fn finite(x: &ExactNum) -> bool {
 
 fn finish(mut y: ExactNum, p: usize, rm: RoundingMode) -> ExactNum {
     let w = WORD_BIT_SIZE.max(1);
-    let _ = y.set_precision(p.div_ceil(w).saturating_mul(w), rm);
+    let _ = y.set_precision_body(p.div_ceil(w).saturating_mul(w), rm);
     y
 }
 
@@ -40,6 +40,15 @@ impl ExactNum {
     ///
     /// Accuracy: working-precision, 32 bits
     pub fn hermite_he(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.hermite_he_body(n, p, rm)
+    }
+
+    /// Body of [`Self::hermite_he`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn hermite_he_body(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
         let this = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             this.hermite_he_word(n, q, r)
@@ -53,17 +62,17 @@ impl ExactNum {
         }
         let wrk = work_p(p);
         if n == 0 {
-            return finish(ExactNum::from_u8(1, wrk), p, rm);
+            return finish(ExactNum::from_u8_body(1, wrk), p, rm);
         }
         if n == 1 {
             return finish_ref(self, p, rm);
         }
-        let mut prev = ExactNum::from_u8(1, wrk);
+        let mut prev = ExactNum::from_u8_body(1, wrk);
         let mut cur = self.rounded_to(wrk, RoundingMode::None);
         for k in 1..n {
-            let kf = ExactNum::from_u32(k as u32, wrk);
-            let next = ExactNum::mul_ref(self, &cur, wrk, RoundingMode::None).sub(
-                &kf.mul(&prev, wrk, RoundingMode::None),
+            let kf = ExactNum::from_u32_body(k as u32, wrk);
+            let next = ExactNum::mul_ref_body(self, &cur, wrk, RoundingMode::None).sub_body(
+                &kf.mul_body(&prev, wrk, RoundingMode::None),
                 wrk,
                 RoundingMode::None,
             );
@@ -80,6 +89,15 @@ impl ExactNum {
     ///
     /// Accuracy: working-precision, 32 bits
     pub fn hermite_h(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.hermite_h_body(n, p, rm)
+    }
+
+    /// Body of [`Self::hermite_h`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn hermite_h_body(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
         let this = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             this.hermite_h_word(n, q, r)
@@ -92,22 +110,22 @@ impl ExactNum {
             return op_nan();
         }
         let wrk = work_p(p);
-        let two = ExactNum::from_u8(2, wrk);
+        let two = ExactNum::from_u8_body(2, wrk);
         if n == 0 {
-            return finish(ExactNum::from_u8(1, wrk), p, rm);
+            return finish(ExactNum::from_u8_body(1, wrk), p, rm);
         }
         if n == 1 {
-            return finish(two.mul(self, wrk, RoundingMode::None), p, rm);
+            return finish(two.mul_body(self, wrk, RoundingMode::None), p, rm);
         }
-        let mut prev = ExactNum::from_u8(1, wrk);
-        let mut cur = ExactNum::from_u8(2, wrk).mul(self, wrk, RoundingMode::None);
+        let mut prev = ExactNum::from_u8_body(1, wrk);
+        let mut cur = ExactNum::from_u8_body(2, wrk).mul_body(self, wrk, RoundingMode::None);
         for k in 1..n {
-            let two_k = ExactNum::from_u32((2 * k) as u32, wrk);
-            let next = ExactNum::from_u8(2, wrk)
-                .mul(self, wrk, RoundingMode::None)
-                .mul(&cur, wrk, RoundingMode::None)
-                .sub(
-                    &two_k.mul(&prev, wrk, RoundingMode::None),
+            let two_k = ExactNum::from_u32_body((2 * k) as u32, wrk);
+            let next = ExactNum::from_u8_body(2, wrk)
+                .mul_body(self, wrk, RoundingMode::None)
+                .mul_body(&cur, wrk, RoundingMode::None)
+                .sub_body(
+                    &two_k.mul_body(&prev, wrk, RoundingMode::None),
                     wrk,
                     RoundingMode::None,
                 );
@@ -125,6 +143,15 @@ impl ExactNum {
     ///
     /// Accuracy: working-precision, 32 bits
     pub fn laguerre(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.laguerre_body(n, p, rm)
+    }
+
+    /// Body of [`Self::laguerre`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn laguerre_body(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
         let this = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             this.laguerre_word(n, q, r)
@@ -133,7 +160,7 @@ impl ExactNum {
 
     /// Word-precision implementation of [`Self::laguerre`].
     fn laguerre_word(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
-        self.gen_laguerre(n, &ExactNum::new(p), p, rm)
+        self.gen_laguerre_body(n, &ExactNum::new_body(p), p, rm)
     }
 
     /// Generalized Laguerre `L_n^{(α)}(self)`.
@@ -144,6 +171,21 @@ impl ExactNum {
     ///
     /// Accuracy: working-precision, 32 bits
     pub fn gen_laguerre(&self, n: usize, alpha: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.gen_laguerre_body(n, alpha, p, rm)
+    }
+
+    /// Body of [`Self::gen_laguerre`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn gen_laguerre_body(
+        &self,
+        n: usize,
+        alpha: &Self,
+        p: usize,
+        rm: RoundingMode,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let alpha_c = alpha.exact_copy_ext();
         Self::round_exact(
@@ -160,37 +202,41 @@ impl ExactNum {
             return op_nan();
         }
         let wrk = work_p(p);
-        let one = ExactNum::from_u8(1, wrk);
+        let one = ExactNum::from_u8_body(1, wrk);
         if n == 0 {
             return finish(one, p, rm);
         }
         if n == 1 {
             return finish(
-                one.add(alpha, wrk, RoundingMode::None)
-                    .sub(self, wrk, RoundingMode::None),
+                one.add_body(alpha, wrk, RoundingMode::None).sub_body(
+                    self,
+                    wrk,
+                    RoundingMode::None,
+                ),
                 p,
                 rm,
             );
         }
-        let mut prev = ExactNum::from_u8(1, wrk);
-        let mut cur = one
-            .add(alpha, wrk, RoundingMode::None)
-            .sub(self, wrk, RoundingMode::None);
+        let mut prev = ExactNum::from_u8_body(1, wrk);
+        let mut cur =
+            one.add_body(alpha, wrk, RoundingMode::None)
+                .sub_body(self, wrk, RoundingMode::None);
         for k in 1..n {
-            let kf = ExactNum::from_u32(k as u32, wrk);
-            let two_k_1 = ExactNum::from_u32((2 * k + 1) as u32, wrk);
-            let coeff =
-                two_k_1
-                    .add(alpha, wrk, RoundingMode::None)
-                    .sub(self, wrk, RoundingMode::None);
-            let k_a = kf.add(alpha, wrk, RoundingMode::None);
-            let num = coeff.mul(&cur, wrk, RoundingMode::None).sub(
-                &k_a.mul(&prev, wrk, RoundingMode::None),
+            let kf = ExactNum::from_u32_body(k as u32, wrk);
+            let two_k_1 = ExactNum::from_u32_body((2 * k + 1) as u32, wrk);
+            let coeff = two_k_1.add_body(alpha, wrk, RoundingMode::None).sub_body(
+                self,
                 wrk,
                 RoundingMode::None,
             );
-            let den = ExactNum::from_u32((k + 1) as u32, wrk);
-            let next = num.div(&den, wrk, RoundingMode::None);
+            let k_a = kf.add_body(alpha, wrk, RoundingMode::None);
+            let num = coeff.mul_body(&cur, wrk, RoundingMode::None).sub_body(
+                &k_a.mul_body(&prev, wrk, RoundingMode::None),
+                wrk,
+                RoundingMode::None,
+            );
+            let den = ExactNum::from_u32_body((k + 1) as u32, wrk);
+            let next = num.div_body(&den, wrk, RoundingMode::None);
             prev = cur;
             cur = next;
         }
@@ -204,6 +250,15 @@ impl ExactNum {
     ///
     /// Accuracy: working-precision, 32 bits
     pub fn chebyshev_t(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.chebyshev_t_body(n, p, rm)
+    }
+
+    /// Body of [`Self::chebyshev_t`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn chebyshev_t_body(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
         let this = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             this.chebyshev_t_word(n, q, r)
@@ -217,18 +272,18 @@ impl ExactNum {
         }
         let wrk = work_p(p);
         if n == 0 {
-            return finish(ExactNum::from_u8(1, wrk), p, rm);
+            return finish(ExactNum::from_u8_body(1, wrk), p, rm);
         }
         if n == 1 {
             return finish_ref(self, p, rm);
         }
-        let mut prev = ExactNum::from_u8(1, wrk);
+        let mut prev = ExactNum::from_u8_body(1, wrk);
         let mut cur = self.rounded_to(wrk, RoundingMode::None);
         for _ in 1..n {
-            let next = ExactNum::from_u8(2, wrk)
-                .mul(self, wrk, RoundingMode::None)
-                .mul(&cur, wrk, RoundingMode::None)
-                .sub(&prev, wrk, RoundingMode::None);
+            let next = ExactNum::from_u8_body(2, wrk)
+                .mul_body(self, wrk, RoundingMode::None)
+                .mul_body(&cur, wrk, RoundingMode::None)
+                .sub_body(&prev, wrk, RoundingMode::None);
             prev = cur;
             cur = next;
         }
@@ -242,6 +297,15 @@ impl ExactNum {
     ///
     /// Accuracy: working-precision, 32 bits
     pub fn chebyshev_u(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.chebyshev_u_body(n, p, rm)
+    }
+
+    /// Body of [`Self::chebyshev_u`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn chebyshev_u_body(&self, n: usize, p: usize, rm: RoundingMode) -> Self {
         let this = self.exact_copy_ext();
         Self::round_exact(self.inexact_accumulated(), p, rm, |q, r| {
             this.chebyshev_u_word(n, q, r)
@@ -254,20 +318,20 @@ impl ExactNum {
             return op_nan();
         }
         let wrk = work_p(p);
-        let two = ExactNum::from_u8(2, wrk);
+        let two = ExactNum::from_u8_body(2, wrk);
         if n == 0 {
-            return finish(ExactNum::from_u8(1, wrk), p, rm);
+            return finish(ExactNum::from_u8_body(1, wrk), p, rm);
         }
         if n == 1 {
-            return finish(two.mul(self, wrk, RoundingMode::None), p, rm);
+            return finish(two.mul_body(self, wrk, RoundingMode::None), p, rm);
         }
-        let mut prev = ExactNum::from_u8(1, wrk);
-        let mut cur = ExactNum::from_u8(2, wrk).mul(self, wrk, RoundingMode::None);
+        let mut prev = ExactNum::from_u8_body(1, wrk);
+        let mut cur = ExactNum::from_u8_body(2, wrk).mul_body(self, wrk, RoundingMode::None);
         for _ in 1..n {
-            let next = ExactNum::from_u8(2, wrk)
-                .mul(self, wrk, RoundingMode::None)
-                .mul(&cur, wrk, RoundingMode::None)
-                .sub(&prev, wrk, RoundingMode::None);
+            let next = ExactNum::from_u8_body(2, wrk)
+                .mul_body(self, wrk, RoundingMode::None)
+                .mul_body(&cur, wrk, RoundingMode::None)
+                .sub_body(&prev, wrk, RoundingMode::None);
             prev = cur;
             cur = next;
         }
@@ -284,6 +348,21 @@ impl ExactNum {
     ///
     /// Accuracy: working-precision, 32 bits
     pub fn gegenbauer(&self, n: usize, lambda: &Self, p: usize, rm: RoundingMode) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.gegenbauer_body(n, lambda, p, rm)
+    }
+
+    /// Body of [`Self::gegenbauer`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn gegenbauer_body(
+        &self,
+        n: usize,
+        lambda: &Self,
+        p: usize,
+        rm: RoundingMode,
+    ) -> Self {
         let this = self.exact_copy_ext();
         let lambda_c = lambda.exact_copy_ext();
         Self::round_exact(
@@ -300,46 +379,49 @@ impl ExactNum {
             return op_nan();
         }
         let wrk = work_p(p);
-        let one = ExactNum::from_u8(1, wrk);
+        let one = ExactNum::from_u8_body(1, wrk);
         if n == 0 {
             return finish(one, p, rm);
         }
-        let two = ExactNum::from_u8(2, wrk);
+        let two = ExactNum::from_u8_body(2, wrk);
         if n == 1 {
             return finish(
-                two.mul(lambda, wrk, RoundingMode::None)
-                    .mul(self, wrk, RoundingMode::None),
+                two.mul_body(lambda, wrk, RoundingMode::None).mul_body(
+                    self,
+                    wrk,
+                    RoundingMode::None,
+                ),
                 p,
                 rm,
             );
         }
-        let mut prev = ExactNum::from_u8(1, wrk);
-        let mut cur = ExactNum::from_u8(2, wrk)
-            .mul(lambda, wrk, RoundingMode::None)
-            .mul(self, wrk, RoundingMode::None);
+        let mut prev = ExactNum::from_u8_body(1, wrk);
+        let mut cur = ExactNum::from_u8_body(2, wrk)
+            .mul_body(lambda, wrk, RoundingMode::None)
+            .mul_body(self, wrk, RoundingMode::None);
         for k in 1..n {
-            let two_n_l = ExactNum::from_u8(2, wrk).mul(
-                &ExactNum::from_u32(k as u32, wrk).add(lambda, wrk, RoundingMode::None),
+            let two_n_l = ExactNum::from_u8_body(2, wrk).mul_body(
+                &ExactNum::from_u32_body(k as u32, wrk).add_body(lambda, wrk, RoundingMode::None),
                 wrk,
                 RoundingMode::None,
             );
-            let n_2l_1 = ExactNum::from_u32(k as u32, wrk)
-                .add(
-                    &ExactNum::from_u8(2, wrk).mul(lambda, wrk, RoundingMode::None),
+            let n_2l_1 = ExactNum::from_u32_body(k as u32, wrk)
+                .add_body(
+                    &ExactNum::from_u8_body(2, wrk).mul_body(lambda, wrk, RoundingMode::None),
                     wrk,
                     RoundingMode::None,
                 )
-                .sub(&one, wrk, RoundingMode::None);
+                .sub_body(&one, wrk, RoundingMode::None);
             let num = two_n_l
-                .mul(self, wrk, RoundingMode::None)
-                .mul(&cur, wrk, RoundingMode::None)
-                .sub(
-                    &n_2l_1.mul(&prev, wrk, RoundingMode::None),
+                .mul_body(self, wrk, RoundingMode::None)
+                .mul_body(&cur, wrk, RoundingMode::None)
+                .sub_body(
+                    &n_2l_1.mul_body(&prev, wrk, RoundingMode::None),
                     wrk,
                     RoundingMode::None,
                 );
-            let den = ExactNum::from_u32((k + 1) as u32, wrk);
-            let next = num.div(&den, wrk, RoundingMode::None);
+            let den = ExactNum::from_u32_body((k + 1) as u32, wrk);
+            let next = num.div_body(&den, wrk, RoundingMode::None);
             prev = cur;
             cur = next;
         }
@@ -357,6 +439,22 @@ impl ExactNum {
     ///
     /// Accuracy: working-precision, 32 bits
     pub fn jacobi_p(
+        &self,
+        n: usize,
+        alpha: &Self,
+        beta: &Self,
+        p: usize,
+        rm: RoundingMode,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.jacobi_p_body(n, alpha, beta, p, rm)
+    }
+
+    /// Body of [`Self::jacobi_p`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn jacobi_p_body(
         &self,
         n: usize,
         alpha: &Self,
@@ -388,82 +486,87 @@ impl ExactNum {
             return op_nan();
         }
         let wrk = work_p(p);
-        let one = ExactNum::from_u8(1, wrk);
-        let two = ExactNum::from_u8(2, wrk);
+        let one = ExactNum::from_u8_body(1, wrk);
+        let two = ExactNum::from_u8_body(2, wrk);
         if n == 0 {
             return finish(one, p, rm);
         }
         // α+β of two borrowed (retry-invariant) inputs that are read again below.
-        let apb = ExactNum::add_ref(alpha, beta, wrk, RoundingMode::None);
-        let amb = ExactNum::sub_ref(alpha, beta, wrk, RoundingMode::None);
+        let apb = ExactNum::add_ref_body(alpha, beta, wrk, RoundingMode::None);
+        let amb = ExactNum::sub_ref_body(alpha, beta, wrk, RoundingMode::None);
         let p1 = amb
-            .add(
-                &ExactNum::from_u8(2, wrk)
-                    .add(&apb, wrk, RoundingMode::None)
-                    .mul(self, wrk, RoundingMode::None),
+            .add_body(
+                &ExactNum::from_u8_body(2, wrk)
+                    .add_body(&apb, wrk, RoundingMode::None)
+                    .mul_body(self, wrk, RoundingMode::None),
                 wrk,
                 RoundingMode::None,
             )
-            .div(&two, wrk, RoundingMode::None);
+            .div_body(&two, wrk, RoundingMode::None);
         if n == 1 {
             return finish(p1, p, rm);
         }
-        let mut prev = ExactNum::from_u8(1, wrk);
+        let mut prev = ExactNum::from_u8_body(1, wrk);
         let mut cur = p1;
         for k in 1..n {
-            let k1 = ExactNum::from_u32((k + 1) as u32, wrk);
-            let two_k_apb =
-                ExactNum::from_u32((2 * k) as u32, wrk).add(&apb, wrk, RoundingMode::None);
-            let two_k_apb_1 = ExactNum::from_u32((2 * k) as u32, wrk)
-                .add(&apb, wrk, RoundingMode::None)
-                .add(&one, wrk, RoundingMode::None);
-            let two_k_apb_2 = ExactNum::from_u32((2 * k) as u32, wrk)
-                .add(&apb, wrk, RoundingMode::None)
-                .add(&two, wrk, RoundingMode::None);
-            let a_den = ExactNum::from_u8(2, wrk)
-                .mul(&k1, wrk, RoundingMode::None)
-                .mul(
-                    &ExactNum::from_u32(k as u32, wrk)
-                        .add(&apb, wrk, RoundingMode::None)
-                        .add(&one, wrk, RoundingMode::None),
+            let k1 = ExactNum::from_u32_body((k + 1) as u32, wrk);
+            let two_k_apb = ExactNum::from_u32_body((2 * k) as u32, wrk).add_body(
+                &apb,
+                wrk,
+                RoundingMode::None,
+            );
+            let two_k_apb_1 = ExactNum::from_u32_body((2 * k) as u32, wrk)
+                .add_body(&apb, wrk, RoundingMode::None)
+                .add_body(&one, wrk, RoundingMode::None);
+            let two_k_apb_2 = ExactNum::from_u32_body((2 * k) as u32, wrk)
+                .add_body(&apb, wrk, RoundingMode::None)
+                .add_body(&two, wrk, RoundingMode::None);
+            let a_den = ExactNum::from_u8_body(2, wrk)
+                .mul_body(&k1, wrk, RoundingMode::None)
+                .mul_body(
+                    &ExactNum::from_u32_body(k as u32, wrk)
+                        .add_body(&apb, wrk, RoundingMode::None)
+                        .add_body(&one, wrk, RoundingMode::None),
                     wrk,
                     RoundingMode::None,
                 )
-                .mul(&two_k_apb, wrk, RoundingMode::None);
-            let a2mb2 = alpha.sqr(wrk, RoundingMode::None).sub(
-                &beta.sqr(wrk, RoundingMode::None),
+                .mul_body(&two_k_apb, wrk, RoundingMode::None);
+            let a2mb2 = alpha.sqr_body(wrk, RoundingMode::None).sub_body(
+                &beta.sqr_body(wrk, RoundingMode::None),
                 wrk,
                 RoundingMode::None,
             );
-            let b_num = a2mb2.mul(&two_k_apb_1, wrk, RoundingMode::None);
-            let c_num = two_k_apb.mul(&two_k_apb_1, wrk, RoundingMode::None).mul(
-                &two_k_apb_2,
-                wrk,
-                RoundingMode::None,
-            );
-            let d_num = ExactNum::from_u8(2, wrk)
-                .mul(
-                    &ExactNum::from_u32(k as u32, wrk).add(alpha, wrk, RoundingMode::None),
+            let b_num = a2mb2.mul_body(&two_k_apb_1, wrk, RoundingMode::None);
+            let c_num = two_k_apb
+                .mul_body(&two_k_apb_1, wrk, RoundingMode::None)
+                .mul_body(&two_k_apb_2, wrk, RoundingMode::None);
+            let d_num = ExactNum::from_u8_body(2, wrk)
+                .mul_body(
+                    &ExactNum::from_u32_body(k as u32, wrk).add_body(
+                        alpha,
+                        wrk,
+                        RoundingMode::None,
+                    ),
                     wrk,
                     RoundingMode::None,
                 )
-                .mul(
-                    &ExactNum::from_u32(k as u32, wrk).add(beta, wrk, RoundingMode::None),
+                .mul_body(
+                    &ExactNum::from_u32_body(k as u32, wrk).add_body(beta, wrk, RoundingMode::None),
                     wrk,
                     RoundingMode::None,
                 )
-                .mul(&two_k_apb_2, wrk, RoundingMode::None);
-            let lin = b_num.add(
-                &c_num.mul(self, wrk, RoundingMode::None),
+                .mul_body(&two_k_apb_2, wrk, RoundingMode::None);
+            let lin = b_num.add_body(
+                &c_num.mul_body(self, wrk, RoundingMode::None),
                 wrk,
                 RoundingMode::None,
             );
-            let num = lin.mul(&cur, wrk, RoundingMode::None).sub(
-                &d_num.mul(&prev, wrk, RoundingMode::None),
+            let num = lin.mul_body(&cur, wrk, RoundingMode::None).sub_body(
+                &d_num.mul_body(&prev, wrk, RoundingMode::None),
                 wrk,
                 RoundingMode::None,
             );
-            let next = num.div(&a_den, wrk, RoundingMode::None);
+            let next = num.div_body(&a_den, wrk, RoundingMode::None);
             prev = cur;
             cur = next;
         }
