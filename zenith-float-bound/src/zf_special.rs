@@ -2386,6 +2386,283 @@ fn carlson_remainder(
     result_interval(op, &total_lo, &total_hi, prec)
 }
 
+impl Ball {
+    /// Polylogarithm `Li_n(self)` at integer order `n` (CONTRACT 16.S4c.7). General real order
+    /// `Li_s` is deferred; orders above 4096 are `Resource`, a stated cap. The num `polylog`
+    /// kernel is documented `Accuracy: unspecified` and is not trusted.
+    ///
+    /// `Li_0(z) = z / (1 - z)` and `Li_1(z) = -ln(1 - z)` are composed from certified balls
+    /// (`Li_1` domain `z < 1`; exact `z = 1` is `Domain` under both policies for both, a ball
+    /// containing `1` is `Domain` under `Strict` and all reals under `Clip`). `Li_2` covers
+    /// `z <= 1` by the series on `|z| <= 15/16`, the reflection
+    /// `Li_2(z) = pi^2/6 - ln(z) ln(1-z) - Li_2(1-z)` for `z >= 1/2`, the inversion
+    /// `Li_2(z) = -Li_2(1/z) - pi^2/6 - ln^2(-z)/2` for `z <= -2`, and the Landen identity
+    /// `Li_2(z) = -Li_2(z/(z-1)) - ln^2(1-z)/2` between, subdividing a ball that straddles a
+    /// region boundary. For `n >= 3` the certified region is the series on `|z| <= 15/16` plus
+    /// the exact points `z = 1` (`zeta(n)`) and `z = -1` (`-(1 - 2^(1-n)) zeta(n)`); a non-exact
+    /// ball reaching outside `|z| <= 15/16` is `Resource`, a stated uncertified region. For
+    /// `n >= 2`, `z > 1` is `Domain`: a ball with `lo > 1` under both policies, one reaching
+    /// above `1` `Domain` under `Strict`, clipped to `z <= 1` under `Clip` for `n = 2` and
+    /// `Resource` under `Clip` for `n >= 3`. `Li_n(0) = 0` exact at every valid `prec`.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `Domain` per `policy`; `Resource` at
+    /// the ceiling, for `n > 4096`, and in the stated uncertified region.
+    pub fn polylog(&self, n: usize, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
+        const OP: &str = "Ball::polylog";
+        check_prec(OP, prec)?;
+        if n > MAX_POLYLOG_ORDER {
+            return Err(resource(OP, "order above 4096 is not certified (16.S4c.7)"));
+        }
+        if exact_point(self, 0) {
+            return Ball::exact(num(0), prec);
+        }
+        let strict = is_strict(policy);
+        let (lo_sign, hi_sign) = endpoint_signs(self, 1);
+        if n <= 1 {
+            if exact_point(self, 1) {
+                return Err(domain(OP, "z = 1"));
+            }
+            if lo_sign != Ordering::Greater && hi_sign != Ordering::Less {
+                return unbounded(OP, prec, strict);
+            }
+            if n == 1 && lo_sign == Ordering::Greater {
+                return Err(domain(OP, "the ball misses z < 1"));
+            }
+            let wp = working_prec(OP, prec)?;
+            let one_minus = Ball::exact_w(num(1), wp)?.sub_w(self, wp)?;
+            let out = if n == 0 {
+                clone_ball(self, wp)?.div_w(&one_minus, wp)?
+            } else {
+                ln_ball(&one_minus, wp)?.negated()
+            };
+            return ball_to_prec(OP, &out, prec);
+        }
+        if lo_sign == Ordering::Greater {
+            return Err(domain(OP, "the ball misses z <= 1"));
+        }
+        if hi_sign == Ordering::Greater {
+            if strict {
+                return Err(domain(OP, "the ball reaches above z = 1"));
+            }
+            if n >= 3 {
+                return Err(resource(
+                    OP,
+                    "clip above z = 1 is not certified for n >= 3 (16.S4c.7)",
+                ));
+            }
+        }
+        let wp = working_prec(OP, prec)?;
+        let Some((lo, hi)) = endpoints(OP, self, prec)? else {
+            return unbounded(OP, prec, strict);
+        };
+        let hi = min_num(hi, num(1));
+        if n == 2 {
+            if exact_point(self, 1) {
+                let pi = pi_ball(wp)?;
+                let out = pi.sqr_w(wp)?.div_w(&Ball::exact_w(num(6), wp)?, wp)?;
+                return ball_to_prec(OP, &out, prec);
+            }
+            if exact_point(self, -1) {
+                let pi = pi_ball(wp)?;
+                let out = pi
+                    .sqr_w(wp)?
+                    .div_w(&Ball::exact_w(num(12), wp)?, wp)?
+                    .negated();
+                return ball_to_prec(OP, &out, prec);
+            }
+            let out = polylog2_interval(OP, &lo, &hi, wp, 0)?;
+            return ball_to_prec(OP, &out, prec);
+        }
+        // n >= 3: exact +-1 through zeta, else the certified series region.
+        if exact_point(self, 1) || exact_point(self, -1) {
+            let zeta = Ball::exact_w(num(i64::try_from(n).unwrap_or(i64::MAX)), wp)?
+                .riemann_zeta(wp, &DomainPolicy::Strict)?;
+            if exact_point(self, 1) {
+                return ball_to_prec(OP, &zeta, prec);
+            }
+            let ln2 = ln_int_ball(2, wp)?;
+            let one_minus_n = Ball::exact_w(
+                num(1).sub_full_prec(&num(i64::try_from(n).unwrap_or(i64::MAX))),
+                wp,
+            )?;
+            let pow2 = exp_ball(&one_minus_n.mul_w(&ln2, wp)?, wp)?;
+            let factor = Ball::exact_w(num(1), wp)?.sub_w(&pow2, wp)?;
+            let out = factor.mul_w(&zeta, wp)?.negated();
+            return ball_to_prec(OP, &out, prec);
+        }
+        let bound = num(15).div_w(&num(16), wp, RoundingMode::Down);
+        let neg_bound = num(0).sub_w(&bound, wp, RoundingMode::Up);
+        if cmp(&hi, &bound) == Some(Ordering::Greater)
+            || cmp(&lo, &neg_bound) == Some(Ordering::Less)
+        {
+            return Err(resource(
+                OP,
+                "outside the certified series region |z| <= 15/16 for n >= 3 (16.S4c.7)",
+            ));
+        }
+        let z = result_interval(OP, &lo, &hi, wp)?;
+        let out = polylog_series(OP, n, &z, (&lo, &hi), wp)?;
+        ball_to_prec(OP, &out, prec)
+    }
+}
+
+/// Stated integer-order cap for `polylog` (16.S4c.7).
+const MAX_POLYLOG_ORDER: usize = 4096;
+
+/// `Li_2` over the interval `[lo, hi]` with `hi <= 1`, at working precision `wp` (16.S4c.7):
+/// series, reflection, inversion, or Landen identity by region, subdividing at the midpoint
+/// when the interval straddles a region boundary (depth at most 64, then `Resource`).
+fn polylog2_interval(
+    op: &'static str,
+    lo: &ExactNum,
+    hi: &ExactNum,
+    wp: Precision,
+    depth: usize,
+) -> BoundResult<Ball> {
+    let bound = num(15).div_w(&num(16), wp, RoundingMode::Down);
+    let neg_bound = num(0).sub_w(&bound, wp, RoundingMode::Up);
+    let z = result_interval(op, lo, hi, wp)?;
+    if cmp(hi, &bound) != Some(Ordering::Greater) && cmp(lo, &neg_bound) != Some(Ordering::Less) {
+        return polylog_series(op, 2, &z, (lo, hi), wp);
+    }
+    if cmp(lo, &bound) != Some(Ordering::Less) {
+        // [15/16, 1]: Li_2 is increasing there, hull of Li_2(lo) and pi^2/6 (the reflection
+        // log term is singular at z = 1 although its product tends to 0).
+        let lower = polylog_series(op, 2, &result_interval(op, lo, lo, wp)?, (lo, lo), wp)?;
+        let pi = pi_ball(wp)?;
+        let upper = pi.sqr_w(wp)?.div_w(&Ball::exact_w(num(6), wp)?, wp)?;
+        let (Some(a_iv), Some(b_iv)) = (endpoints(op, &lower, wp)?, endpoints(op, &upper, wp)?)
+        else {
+            return Ball::all_reals(wp);
+        };
+        return result_interval(op, &min_num(a_iv.0, b_iv.0), &max_num(a_iv.1, b_iv.1), wp);
+    }
+    let half = num(1).ldexp_w(-1, wp, RoundingMode::Down);
+    if cmp(lo, &half) != Some(Ordering::Less) && cmp(hi, &num(1)) == Some(Ordering::Less) {
+        // Reflection: pi^2/6 - ln(z) ln(1-z) - Li_2(1-z), 1-z in [0, 1/2].
+        let pi = pi_ball(wp)?;
+        let pi2_6 = pi.sqr_w(wp)?.div_w(&Ball::exact_w(num(6), wp)?, wp)?;
+        let one_minus = Ball::exact_w(num(1), wp)?.sub_w(&z, wp)?;
+        let inner = polylog_series(op, 2, &one_minus, (&num(0), &half), wp)?;
+        let log_term = ln_ball(&z, wp)?.mul_w(&ln_ball(&one_minus, wp)?, wp)?;
+        return pi2_6.sub_w(&log_term, wp)?.sub_w(&inner, wp);
+    }
+    if cmp(hi, &num(-2)) != Some(Ordering::Greater) {
+        // Inversion: -Li_2(1/z) - pi^2/6 - ln^2(-z)/2, 1/z in [-1/2, 0].
+        let pi = pi_ball(wp)?;
+        let pi2_6 = pi.sqr_w(wp)?.div_w(&Ball::exact_w(num(6), wp)?, wp)?;
+        let inv_z = Ball::exact_w(num(1), wp)?.div_w(&z, wp)?;
+        let neg_half = num(-1).ldexp_w(-1, wp, RoundingMode::Up);
+        let inner = polylog_series(op, 2, &inv_z, (&neg_half, &num(0)), wp)?;
+        let ln_neg = ln_ball(&z.negated(), wp)?;
+        let log_term = ln_neg.sqr_w(wp)?.mul_2exp_w(-1, wp)?;
+        return inner.negated().sub_w(&pi2_6, wp)?.sub_w(&log_term, wp);
+    }
+    if cmp(lo, &num(-2)) != Some(Ordering::Less) && cmp(hi, &num(0)) == Some(Ordering::Less) {
+        // Landen: -Li_2(z/(z-1)) - ln^2(1-z)/2, z/(z-1) in [0, 2/3].
+        let z_minus_one = clone_ball(&z, wp)?.sub_w(&Ball::exact_w(num(1), wp)?, wp)?;
+        let ratio = clone_ball(&z, wp)?.div_w(&z_minus_one, wp)?;
+        let two_thirds = num(2).div_w(&num(3), wp, RoundingMode::Up);
+        let inner = polylog_series(op, 2, &ratio, (&num(0), &two_thirds), wp)?;
+        let one_minus = Ball::exact_w(num(1), wp)?.sub_w(&z, wp)?;
+        let ln_term = ln_ball(&one_minus, wp)?.sqr_w(wp)?.mul_2exp_w(-1, wp)?;
+        return inner.negated().sub_w(&ln_term, wp);
+    }
+    if depth >= 64 {
+        return Err(resource(op, "polylog2 subdivision depth"));
+    }
+    let mid =
+        copy_num(lo)
+            .add_w(hi, wp, RoundingMode::ToEven)
+            .ldexp_w(-1, wp, RoundingMode::ToEven);
+    if cmp(&mid, lo) != Some(Ordering::Greater) || cmp(&mid, hi) != Some(Ordering::Less) {
+        return Err(resource(op, "polylog2 subdivision midpoint"));
+    }
+    let a = polylog2_interval(op, lo, &mid, wp, depth.saturating_add(1))?;
+    let b = polylog2_interval(op, &mid, hi, wp, depth.saturating_add(1))?;
+    let (Some(a_iv), Some(b_iv)) = (endpoints(op, &a, wp)?, endpoints(op, &b, wp)?) else {
+        return Ball::all_reals(wp);
+    };
+    result_interval(op, &min_num(a_iv.0, b_iv.0), &max_num(a_iv.1, b_iv.1), wp)
+}
+
+/// `Li_n(z) = sum_{k>=1} z^k / k^n` in ball arithmetic at `wp`, for a ball `z` whose interval
+/// `[lo, hi]` lies inside `|z| <= q < 1` (16.S4c.7). Terms are summed until the proven tail
+/// bound `q^(N+1) / ((N+1)^n (1-q))` is at most `2^-(wp + 8)`, then widened for explicitly.
+/// Each denominator `k^n` enters as a directed interval ball, so no rounded denominator is
+/// trusted.
+fn polylog_series(
+    op: &'static str,
+    n: usize,
+    z: &Ball,
+    iv: (&ExactNum, &ExactNum),
+    wp: Precision,
+) -> BoundResult<Ball> {
+    let up = RoundingMode::Up;
+    let down = RoundingMode::Down;
+    let (lo, hi) = iv;
+    let q = max_num(abs_num(lo), abs_num(hi));
+    if cmp(&q, &num(1)) != Some(Ordering::Less) {
+        return Err(resource(op, "polylog series outside |z| < 1"));
+    }
+    let target = num(1).ldexp_w(
+        0i64.saturating_sub(i64::try_from(wp).unwrap_or(i64::MAX).saturating_add(8)),
+        wp,
+        down,
+    );
+    let cap = wp.saturating_mul(16).saturating_add(1024);
+    let mut sum = Ball::exact_w(num(0), wp)?;
+    let mut power = Ball::exact_w(num(1), wp)?;
+    let mut tail = num(1).ldexp_w(1 << 20, wp, up);
+    for k in 1..=cap {
+        power = power.mul_w(z, wp)?;
+        let k_num = num(i64::try_from(k).unwrap_or(i64::MAX));
+        let den_lo = k_num.powi(n, wp, down);
+        let den_hi = k_num.powi(n, wp, up);
+        let den = result_interval(op, &den_lo, &den_hi, wp)?;
+        let term = clone_ball(&power, wp)?.div_w(&den, wp)?;
+        sum = sum.add_w(&term, wp)?;
+        tail = polylog_tail(op, n, k, &q, wp)?;
+        if cmp(&tail, &target) != Some(Ordering::Greater) {
+            break;
+        }
+        if k == cap {
+            return Err(resource(op, "polylog series term cap"));
+        }
+    }
+    widen_ball(op, &sum, &tail, wp)
+}
+
+/// Proven tail bound after `k` terms: `q^(k+1) / ((k+1)^n (1-q))`, directed up through
+/// `exp((k+1) ln q - n ln(k+1)) / (1-q)` (16.S4c.7). Zero `q` has zero tail.
+fn polylog_tail(
+    op: &'static str,
+    n: usize,
+    k: usize,
+    q: &ExactNum,
+    wp: Precision,
+) -> BoundResult<ExactNum> {
+    let up = RoundingMode::Up;
+    let down = RoundingMode::Down;
+    if q.is_zero() {
+        return Ok(num(0));
+    }
+    let mut cc = consts(op)?;
+    let kp1 = k.saturating_add(1);
+    let kp1_num = num(i64::try_from(kp1).unwrap_or(i64::MAX));
+    let ln_q_up = Kernel::Ln.eval(q, wp, up, &mut cc);
+    let ln_kp1_down = Kernel::Ln.eval(&kp1_num, wp, down, &mut cc);
+    let exponent = kp1_num.mul_w(&ln_q_up, wp, up).sub_w(
+        &num(i64::try_from(n).unwrap_or(i64::MAX)).mul_w(&ln_kp1_down, wp, down),
+        wp,
+        up,
+    );
+    let numer = Kernel::Exp.eval(&exponent, wp, up, &mut cc);
+    let den = num(1).sub_w(q, wp, down);
+    Ok(numer.div_w(&den, wp, up))
+}
+
 /// In-module checks of private helpers (mutate.sh runs only integration suites, so these back the
 /// harness, they do not replace it).
 #[cfg(test)]

@@ -312,6 +312,10 @@ def exact_value(fn, xs):
         return ZERO
     if base == "polylog" and order == 0 and x == HALF:
         return ONE
+    if base == "polylog" and order == 0 and x == dy(3, -2):
+        return dy(3)
+    if base == "polylog" and order == 0 and x == dy(2):
+        return dy(-2)
     return None
 
 def image(fn, intervals, prec):
@@ -743,6 +747,30 @@ def rows():
     out.append(make_row("carlson_rc", "clip", 53, [B(dy(1)), B(dy(0))]))
     out.append(make_row("carlson_rc", "strict", 53, [B(dy(1)), B(dy(0), dy(1, -2))]))
     out.append(make_row("carlson_rc", "clip", 53, [B(dy(1)), B(dy(0), dy(1, -2))]))
+    # Polylog integer order.
+    for order in (0, 1, 2, 3, 5):
+        for prec in (53, 113):
+            for z in [dy(1, -2), dy(-1, -2), dy(3, -2), dy(0)]:
+                out.append(make_row(f"polylog{order}", "strict", prec, [B(z)]))
+        out.append(make_row(f"polylog{order}", "strict", 53, [B(dy(1, -2), dy(1, -8))]))
+        out.append(make_row(f"polylog{order}", "strict", 53, [B(dy(-1, -2), dy(1, -8))]))
+    for z in [dy(1), dy(-1), dy(-2), dy(-4), dy(15, -4)]:
+        out.append(make_row("polylog2", "strict", 53, [B(z)]))
+        out.append(make_row("polylog2", "strict", 113, [B(z)]))
+    out.append(make_row("polylog2", "strict", 53, [B(dy(-2), dy(1, -2))]))  # straddles regions
+    out.append(make_row("polylog2", "clip", 53, [B(dy(3, -2), dy(1, -1))]))  # clipped to 1
+    out.append(make_row("polylog2", "strict", 53, [B(dy(3, -2), dy(1, -1))]))
+    out.append(make_row("polylog3", "strict", 53, [B(dy(1))]))
+    out.append(make_row("polylog3", "strict", 53, [B(dy(-1))]))
+    out.append(make_row("polylog3", "strict", 53, [B(dy(15, -4))]))  # resource: outside series region
+    out.append(make_row("polylog3", "clip", 53, [B(dy(3, -2), dy(1, -1))]))  # resource clip
+    out.append(make_row("polylog0", "strict", 53, [B(dy(2))]))
+    out.append(make_row("polylog0", "strict", 53, [B(dy(1))]))
+    out.append(make_row("polylog0", "clip", 53, [B(dy(1))]))
+    out.append(make_row("polylog1", "strict", 53, [B(dy(2))]))
+    out.append(make_row("polylog1", "strict", 53, [B(dy(1))]))
+    out.append(make_row("polylog1", "clip", 53, [B(dy(1, -2), dy(1, -1))]))  # contains 1
+    out.append(make_row("polylog2", "strict", 53, [B(dy(2))]))
     return out
 
 def selftest():

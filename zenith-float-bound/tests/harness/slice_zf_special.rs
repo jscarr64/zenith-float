@@ -4,7 +4,7 @@
 //! (scripts/gen_zf_special_goldens.py: python-flint arb/acb corner brackets over the clipped input
 //! rectangle, mpmath sampled inside), plus hand rows for domain edges, the precision ceiling and
 //! radius shrinkage.
-//! COVERS: Ball::gamma, Ball::ln_gamma, Ball::digamma, Ball::beta, Ball::erf, Ball::erfc, Ball::riemann_zeta, Ball::bessel_j, Ball::bessel_y, Ball::bessel_i, Ball::bessel_k, Ball::elliptic_k, Ball::elliptic_e_complete, Ball::elliptic_pi_complete, Ball::elliptic_f, Ball::elliptic_e, Ball::elliptic_pi, Ball::carlson_rf, Ball::carlson_rd, Ball::carlson_rj, Ball::carlson_rc
+//! COVERS: Ball::gamma, Ball::ln_gamma, Ball::digamma, Ball::beta, Ball::erf, Ball::erfc, Ball::riemann_zeta, Ball::bessel_j, Ball::bessel_y, Ball::bessel_i, Ball::bessel_k, Ball::elliptic_k, Ball::elliptic_e_complete, Ball::elliptic_pi_complete, Ball::elliptic_f, Ball::elliptic_e, Ball::elliptic_pi, Ball::carlson_rf, Ball::carlson_rd, Ball::carlson_rj, Ball::carlson_rc, Ball::polylog
 
 use std::fs;
 
@@ -18,7 +18,7 @@ use zenith_float_bound::tri::Tri;
 use zenith_float_bound::MAX_PRECISION;
 use zenith_float_num::ExactNum;
 
-const GOLD_ROWS: usize = 701;
+const GOLD_ROWS: usize = 775;
 
 fn num(v: i64) -> ExactNum {
     ExactNum::from(v)
@@ -157,6 +157,7 @@ fn call(
             Some(("bessel_y", n)) => a.bessel_y(n, prec, policy),
             Some(("bessel_i", n)) => a.bessel_i(n, prec),
             Some(("bessel_k", n)) => a.bessel_k(n, prec, policy),
+            Some(("polylog", n)) => a.polylog(n, prec, policy),
             _ => Err(bad()),
         },
     }
@@ -570,6 +571,67 @@ fn zf_special_elliptic_carlson_edges() -> Result<(), String> {
         }
         let (_, r, _) = b.into_parts();
         prev = Some(r);
+    }
+    Ok(())
+}
+
+#[test]
+fn zf_special_polylog_edges() -> Result<(), String> {
+    let strict = DomainPolicy::Strict;
+    let clip = DomainPolicy::Clip;
+    let zero = exact(num(0), 53)?;
+    let one = exact(num(1), 53)?;
+    let two = exact(num(2), 53)?;
+    // Li_n(0) = 0 exact at the ceiling; order cap Resource.
+    match zero.polylog(3, MAX_PRECISION, &strict) {
+        Ok(b) if b.is_exact() && b.contains(&num(0)) == Tri::True => {}
+        got => return Err(format!("Li3(0) at MAX_PRECISION: {:?}", got)),
+    }
+    if !matches!(
+        one.polylog(4097, 53, &strict),
+        Err(BoundError::Resource { .. })
+    ) {
+        return Err("polylog order cap".to_string());
+    }
+    // Li_1(1) Domain both; Li_2(2) Domain both; Li_3 near 1 non-exact Resource.
+    for pol in [DomainPolicy::Strict, DomainPolicy::Clip] {
+        if !matches!(one.polylog(1, 53, &pol), Err(BoundError::Domain { .. })) {
+            return Err("Li1(1) domain".to_string());
+        }
+        if !matches!(two.polylog(2, 53, &pol), Err(BoundError::Domain { .. })) {
+            return Err("Li2(2) domain".to_string());
+        }
+    }
+    let near_one = ball(
+        num(1),
+        Mag::finite(0x8000_0000_0000_0000, -3).map_err(|e| format!("{:?}", e))?,
+        53,
+    )?;
+    if !matches!(
+        near_one.polylog(3, 53, &clip),
+        Err(BoundError::Resource { .. })
+    ) {
+        return Err("Li3 near 1 resource".to_string());
+    }
+    // Radius shrinks with prec: Li_2(1/2), Li_3(1/2).
+    let half = exact(
+        num(1).ldexp(-1, 64, zenith_float_num::RoundingMode::ToEven),
+        53,
+    )?;
+    for order in [2usize, 3] {
+        let mut prev: Option<Mag> = None;
+        for prec in [8, 53, 113, 256] {
+            let b = half
+                .polylog(order, prec, &strict)
+                .map_err(|e| format!("Li{} prec {}: {:?}", order, prec, e))?;
+            if let Some(p) = &prev {
+                if b.rad() >= p {
+                    return Err(format!("Li{} prec {}: rad did not shrink", order, prec));
+                }
+            }
+            let (_, r, _) = b.into_parts();
+            prev = Some(r);
+        }
     }
     Ok(())
 }
