@@ -34,13 +34,13 @@ mod slice_carlson;
 mod slice_cball;
 mod slice_cball_s1_cover;
 mod slice_cholesky;
+mod slice_eigen;
 mod slice_elementary;
 mod slice_lu;
 mod slice_matrix;
 mod slice_qr;
 
 // Held slices (HOLD.md at the repo root): not compiled; the mod line stays here, commented.
-// HOLD H08: mod slice_eigen;
 // HOLD H07: mod slice_gls;
 // HOLD H02: mod slice_hypergeom;
 // HOLD H04: mod slice_quadrature;
