@@ -1,6 +1,6 @@
 //! Slice LA1 harness rows (`src/cholesky.rs`). Owned by slice LA1 alone (H06 taken live: Cholesky,
-//! LDL, is_spd, solve, quad_form, logdet_spd). The general-logdet replay tests below stay ignored
-//! (red) until the LU `ln` wiring lands (H12); the LA1 factor replay and hand rows are live.
+//! LDL, is_spd, solve, quad_form, logdet_spd), and the general-logdet replay rows are live
+//! through the LU `ln` wiring (H12).
 //! Exact golds: Cassie (owns the zb LA exact golds, 2026-10-24).
 //! Goldens: tests/goldens/slices/cholesky/ (its own SHA256SUMS and GENERATORS). Mutants: tools/mutants/manifest.d/cholesky.txt, ids 1000..=1099.
 //! Golden file headers for this slice are declared here, not in tests/common/goldens.rs.
@@ -193,10 +193,8 @@ fn tightness(prec: u32, cond: Option<&CondCols>) -> Result<Tightness, String> {
     Ok(Tightness::Bound { log2_factor })
 }
 
-/// One replay row: its id and, for a non-refusal format-2 row, its cond columns.
+/// One replay row: for a non-refusal format-2 row, its cond columns.
 struct LogdetRow {
-    id: String,
-    refusal: bool,
     cond: Option<CondCols>,
 }
 
@@ -214,44 +212,102 @@ fn logdet_rows(text: &str) -> Result<Vec<LogdetRow>, String> {
             let skip = toks.len().checked_sub(ncond).ok_or("short row")?;
             Some(parse_cond_cols(id, toks.get(skip..).ok_or("short row")?)?)
         };
-        rows.push(LogdetRow {
-            id: (*id).to_string(),
-            refusal,
-            cond,
-        });
+        rows.push(LogdetRow { cond });
     }
     Ok(rows)
 }
 
-/// The red replay body for one prec: plans every row's rule (refusal, enforced bound, containment) and stops at the missing API.
-fn replay_red(prec: u32, prefix: &str) -> Result<(), String> {
-    let all = logdet_rows(&logdet_gate_text()?)?;
-    let rows: Vec<&LogdetRow> = all.iter().filter(|r| r.id.starts_with(prefix)).collect();
-    if rows.is_empty() {
-        return Err(format!("no la_logdet rows match {prefix:?}"));
-    }
-    let (mut refusals, mut bound, mut contain) = (0_usize, 0_usize, 0_usize);
-    let mut widest = None;
-    for r in rows.iter() {
-        if r.refusal {
-            refusals = refusals.checked_add(1).ok_or("count overflow")?;
+/// The LA4.2/16.LA1.7 replay body for one prec: every `prefix` row of la_logdet.txt through
+/// `BallMat::logdet` — sign exact, det encloses the exact det, `ln_abs_det` informative and
+/// covering the gold `[lo256, hi256]` interval (16.LA.5: covering is sufficient; at the replay
+/// precisions the ln balls are far wider than the 256-bit gold intervals). A value row whose
+/// `u_kk` straddles 0 is `Resource "undecided_det"` and is skipped; a refusal row is
+/// `Singular "singular"` or `undecided_det` (16.LA.4).
+fn replay_logdet(prec: u32, prefix: &str) -> Result<(), String> {
+    let prec = usize::try_from(prec).map_err(|e| format!("{e}"))?;
+    let text = logdet_gate_text()?;
+    let mut seen = 0_usize;
+    let mut decided = 0_usize;
+    for line in text
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+    {
+        let toks: Vec<&str> = line.split_whitespace().collect();
+        let id = toks.first().ok_or("empty row")?;
+        if !id.starts_with(prefix) {
             continue;
         }
-        match tightness(prec, r.cond.as_ref())? {
-            Tightness::Bound { log2_factor } => {
-                bound = bound.checked_add(1).ok_or("count overflow")?;
-                widest = Some((r.id.as_str(), log2_factor));
+        seen = seen.checked_add(1).ok_or("count")?;
+        let n: usize = toks
+            .get(1)
+            .ok_or("no dims")?
+            .parse()
+            .map_err(|e| format!("{id}: dims {e}"))?;
+        let nn = n.checked_mul(n).ok_or("dims overflow")?;
+        let a_r: Vec<Rat> = toks
+            .get(2..2 + nn)
+            .ok_or("short row")?
+            .iter()
+            .map(|t| rat(t))
+            .collect::<Result<Vec<Rat>, String>>()?;
+        let a = ball_mat(n, n, &a_r, prec)?;
+        let what = format!("{id}@{prec} logdet");
+        if toks.get(2 + nn) == Some(&"ERR") {
+            match a.logdet(prec) {
+                Err(BoundError::Singular {
+                    detail: "singular", ..
+                }) => {}
+                Err(BoundError::Resource {
+                    detail: "undecided_det",
+                    ..
+                }) => {}
+                other => {
+                    return Err(format!(
+                        "{what}: want Singular/undecided_det, got {other:?}"
+                    ))
+                }
             }
-            Tightness::ContainmentOnly => {
-                contain = contain.checked_add(1).ok_or("count overflow")?
-            }
+            continue;
+        }
+        let sign: i8 = toks
+            .get(2 + nn)
+            .ok_or("no sign")?
+            .parse()
+            .map_err(|e| format!("{id}: sign {e}"))?;
+        let det = rat(toks.get(3 + nn).ok_or("no det")?)?;
+        let lo = dyadic(toks.get(4 + nn).ok_or("no lo")?)?;
+        let hi = dyadic(toks.get(5 + nn).ok_or("no hi")?)?;
+        let v = match a.logdet(prec) {
+            Ok(v) => v,
+            Err(BoundError::Resource {
+                detail: "undecided_det",
+                ..
+            }) => continue,
+            Err(e) => return Err(format!("{what}: {e:?}")),
+        };
+        decided = decided.checked_add(1).ok_or("count")?;
+        if v.sign() != sign {
+            return Err(format!("{what}: sign {}, gold {sign}", v.sign()));
+        }
+        want_holds(&what, v.det(), &det)?;
+        if !v.ln_abs_det().is_informative() {
+            return Err(format!(
+                "{what}: ln_abs_det all-reals (must stay finite, 16.LA1.7)"
+            ));
+        }
+        if !covers(v.ln_abs_det(), &lo, &hi)? {
+            return Err(format!(
+                "{what}: ln_abs_det {:?} misses the gold interval",
+                v.ln_abs_det()
+            ));
         }
     }
-    Err(format!(
-        "not implemented: BallMat::logdet (CONTRACT 16.LA1.4, LA2 src/lu.rs) is not on main; prec {prec}: {} {prefix}* rows planned \
-         ({refusals} refusal, {bound} k_row bound, {contain} containment only; last bound row {widest:?})",
-        rows.len()
-    ))
+    if seen == 0 || decided == 0 {
+        return Err(format!(
+            "no decided la_logdet rows match {prefix:?} at prec {prec} (seen {seen})"
+        ));
+    }
+    Ok(())
 }
 
 #[test]
@@ -384,34 +440,30 @@ fn la1_tightness_rule_is_enforced_only_above_k_row_plus_8() -> Result<(), String
     Ok(())
 }
 
-/// Red until LA2 lands `BallMat::logdet` (stub `Resource "not_implemented"` on spence/zb-la-api; absent on main). All 51 rows, prec 53.
+/// All la_logdet rows at prec 53 (16.LA1.7).
 #[test]
-#[ignore = "red: CONTRACT 16.LA1.4: BallMat::logdet (LA2, src/lu.rs) not implemented; 16.LA1.7 replay of all la_logdet rows at prec 53"]
 fn la1_logdet_rows_replay_through_zb_prec53() -> Result<(), String> {
-    replay_red(53, "logdet.")
+    replay_logdet(53, "logdet.")
 }
 
 /// As above at prec 113.
 #[test]
-#[ignore = "red: CONTRACT 16.LA1.4: BallMat::logdet (LA2, src/lu.rs) not implemented; 16.LA1.7 replay of all la_logdet rows at prec 113"]
 fn la1_logdet_rows_replay_through_zb_prec113() -> Result<(), String> {
-    replay_red(113, "logdet.")
+    replay_logdet(113, "logdet.")
 }
 
 /// As above at prec 192.
 #[test]
-#[ignore = "red: CONTRACT 16.LA1.4: BallMat::logdet (LA2, src/lu.rs) not implemented; 16.LA1.7 replay of all la_logdet rows at prec 192"]
 fn la1_logdet_rows_replay_through_zb_prec192() -> Result<(), String> {
-    replay_red(192, "logdet.")
+    replay_logdet(192, "logdet.")
 }
 
-/// Red until slice LA1/LA2 lands zb logdet (the LA4 cosmo rows are tracked under mutants 1300..=1399): the `cosmo_*` rows at every
-/// replay prec, kept as their own CONTRACT LA4.2 marker so tools/la4_red_markers.sh keeps LA4 from being marked done meanwhile.
+/// The `cosmo_*` rows at every replay prec (CONTRACT LA4.2): sign/det/ln enclosure where the det
+/// product itself is far outside the exponent range.
 #[test]
-#[ignore = "red: not implemented: zb logdet (CONTRACT LA4.2: sign/det/ln enclosure on the cosmo_* la_logdet gate rows; API from slice LA1); un-ignore when src/cholesky.rs exports it"]
 fn la4_logdet_cosmo_rows_replay_through_zb() -> Result<(), String> {
     for prec in REPLAY_PRECS {
-        replay_red(prec, "logdet.cosmo_")?;
+        replay_logdet(prec, "logdet.cosmo_")?;
     }
     Ok(())
 }
