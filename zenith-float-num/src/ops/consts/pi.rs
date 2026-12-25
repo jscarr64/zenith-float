@@ -47,14 +47,14 @@ fn pqr(a: u64, b: u64) -> Result<(ExactNumNumber, ExactNumNumber, ExactNumNumber
     }
 }
 
+/// Merge the cached interval `[0, m)` with `[m, b)`; `b` is the exact term count wanted.
 fn pqr_inc(
     pa: &ExactNumNumber,
     qa: &ExactNumNumber,
     ra: &ExactNumNumber,
     m: u64,
+    b: u64,
 ) -> Result<(ExactNumNumber, ExactNumNumber, ExactNumNumber, u64), Error> {
-    let b = m * 2;
-
     let (pb, qb, rb) = pqr(m, b)?;
 
     let r = ra.mul_full_prec(&rb)?;
@@ -135,16 +135,12 @@ impl PiCache {
                 bump_prec_retry(&mut p_wrk, &mut p_inc, k)?;
             }
 
-            let mut pk;
-            let mut qk;
-            let mut rk;
-            let mut bb;
-
-            (pk, qk, rk, bb) = pqr_inc(&self.pk, &self.qk, &self.rk, self.b)?;
-
-            while bb <= kext as u64 {
-                (pk, qk, rk, bb) = pqr_inc(&pk, &qk, &rk, bb)?;
-            }
+            // Grow the cache to max(kext + 1, 2 * b) terms in one merge: doubling alone overshoots a
+            // large jump by up to 2x (pi at 2^24 bits summed 524288 Chudnovsky terms for the 356959
+            // needed, then took sqrt/div at 47 * 524288 bits), while the 2 * b floor keeps the
+            // amortized doubling for gradual growth. The invariant b > kext is unchanged.
+            let bb = (kext as u64 + 1).max(self.b * 2);
+            let (pk, qk, rk, bb) = pqr_inc(&self.pk, &self.qk, &self.rk, self.b, bb)?;
 
             self.val = Self::calc_pi(&pk, &qk, bb as usize * 47)?;
 

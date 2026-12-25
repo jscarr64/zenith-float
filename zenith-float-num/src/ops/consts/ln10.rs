@@ -34,14 +34,14 @@ fn pqr(a: usize, b: usize) -> Result<(ExactNumNumber, ExactNumNumber, ExactNumNu
     }
 }
 
+/// Merge the cached interval `[0, m)` with `[m, b)`; `b` is the exact term count wanted.
 fn pqr_inc(
     pa: &ExactNumNumber,
     qa: &ExactNumNumber,
     ra: &ExactNumNumber,
     m: usize,
+    b: usize,
 ) -> Result<(ExactNumNumber, ExactNumNumber, ExactNumNumber, usize), Error> {
-    let b = m * 2;
-
     let (pb, qb, rb) = pqr(m, b)?;
 
     let pq = pa.mul_full_prec(&qb)?;
@@ -118,16 +118,11 @@ impl Ln10Cache {
                 bump_prec_retry(&mut p_wrk, &mut p_inc, k)?;
             }
 
-            let mut pk;
-            let mut qk;
-            let mut rk;
-            let mut bb;
-
-            (pk, qk, rk, bb) = pqr_inc(&self.pk, &self.qk, &self.rk, self.b)?;
-
-            while bb <= kext {
-                (pk, qk, rk, bb) = pqr_inc(&pk, &qk, &rk, bb)?;
-            }
+            // Grow the cache to max(kext + 1, 2 * b) terms in one merge, as in pi.rs: doubling
+            // alone overshoots a large jump by up to 2x the terms needed, while the 2 * b floor
+            // keeps the amortized doubling for gradual growth. The invariant b > kext is unchanged.
+            let bb = (kext + 1).max(self.b * 2);
+            let (pk, qk, rk, bb) = pqr_inc(&self.pk, &self.qk, &self.rk, self.b, bb)?;
 
             self.val = Self::calc_ln10(&pk, &qk)?;
 
