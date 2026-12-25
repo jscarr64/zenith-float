@@ -34,10 +34,10 @@ pub mod hypergeom; // S4a
 pub mod lu; // LA2
 pub mod matrix; // S6
 pub mod qr; // LA3
+pub mod quadrature; // S5
 pub mod zf_special; // S4c
 
 // Held slices (HOLD.md at the repo root): not compiled; the mod line stays here, commented.
 // HOLD H07: pub mod gls; // LA4
-// HOLD H04: pub mod quadrature; // S5
 
 pub use precision::{Precision, MAX_PRECISION, MIN_PRECISION};
