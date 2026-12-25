@@ -53,6 +53,8 @@ unset MPFR_STEP_TIMEOUT || true
 [[ "$(timeout_for build-debug)" == 90m ]] || bad "build-debug default timeout is $(timeout_for build-debug), expected 90m (Jeff 2026-11-24 9:27 AM CT)"
 # Jeff 2026-11-24 12:58 AM CT: "Go: features-random-serde and prepublish get the same 60 min limit as build-debug".
 [[ "$(timeout_for features-random-serde)" == 90m ]] || bad "features-random-serde default timeout is $(timeout_for features-random-serde), expected 90m (Jeff 2026-11-24 9:27 AM CT)"
+[[ "$(timeout_for bound-debug)" == 60m ]] || bad "bound-debug default timeout is $(timeout_for bound-debug), expected 60m (bound crate alone in debug; 20m too thin under gate load)"
+[[ "$(timeout_for bound-release)" == 20m ]] || bad "bound-release default timeout is $(timeout_for bound-release), expected 20m"
 [[ "$(timeout_for build-release)" == 20m ]] || bad "build-release default timeout is $(timeout_for build-release), expected 20m"
 [[ "$(timeout_for oracle-fast)" == 20m ]] || bad "oracle-fast default timeout is $(timeout_for oracle-fast), expected 20m"
 [[ "$(timeout_for mpfr)" == 40m ]] || bad "mpfr default timeout is $(timeout_for mpfr), expected 40m"
@@ -78,6 +80,7 @@ bash "$root/tools/test_no_debug_skips.sh" > /dev/null 2>&1 || bad "tools/test_no
 STEP_TIMEOUT=60s
 [[ "$(timeout_for build-debug)" == 60s ]] || bad "explicit STEP_TIMEOUT=60s not honored for build-debug: $(timeout_for build-debug)"
 [[ "$(timeout_for features-random-serde)" == 60s ]] || bad "explicit STEP_TIMEOUT=60s not honored for features-random-serde: $(timeout_for features-random-serde)"
+[[ "$(timeout_for bound-debug)" == 60s ]] || bad "explicit STEP_TIMEOUT=60s not honored for bound-debug: $(timeout_for bound-debug)"
 [[ "$(timeout_for build-release)" == 60s ]] || bad "explicit STEP_TIMEOUT=60s not honored for build-release: $(timeout_for build-release)"
 [[ "$(timeout_for prepublish)" == 60s ]] || bad "explicit STEP_TIMEOUT=60s not honored for prepublish: $(timeout_for prepublish)"
 unset STEP_TIMEOUT || true

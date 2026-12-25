@@ -2,7 +2,7 @@
 # Canonical full gate. usage: tools/full_gate.sh TAG
 # 64-bit host only (P6; Jeff 2026-11-10 19:15 CT): no 32-bit target is built, linted or tested here
 # (tools/test_full_gate_64bit_only.sh, run in the unsafe-scan step, keeps it that way).
-# Every step runs under `timeout` (STEP_TIMEOUT, default 20m; build-debug, features-random-serde and prepublish default to 90m (Jeff 2026-11-24 9:27 AM CT); the mpfr step uses MPFR_STEP_TIMEOUT, default 40m; the rule-checks step uses RULE_CHECKS_STEP_TIMEOUT, default 30m); the rc of each step is written to $T/TAG.rc and its
+# Every step runs under `timeout` (STEP_TIMEOUT, default 20m; build-debug, features-random-serde and prepublish default to 90m (Jeff 2026-11-24 9:27 AM CT); bound-debug defaults to 60m; the mpfr step uses MPFR_STEP_TIMEOUT, default 40m; the rule-checks step uses RULE_CHECKS_STEP_TIMEOUT, default 30m; bound-mutants uses tools/mutate_slice.sh --step-timeout, computed from the mutant budgets, and fails closed if that cannot be computed); the rc of each step is written to $T/TAG.rc and its
 # output to $T/TAG-<step>.log (T, else ZF_GATE_LOG_DIR, else $HOME/rusty-work/logs/zf-gate/<sha>-<time>; never /tmp). REPO selects the checkout (default: this one).
 # The library rules run first (Jeff 2026-11-23 07:43 CT): rules-scan, no-clone-progress, fmt, then target-dir, then clippy.
 # CARGO_TARGET_DIR is REQUIRED and belongs to one worktree (Paul, 2026-10-23: /tmp/target-<agent>-<worktree>). The
@@ -56,7 +56,7 @@ fi
 # Jeff's logging rule (2026-10-23): every step is logged via poplog (~/pop-logs/bin/poplog.sh, else the vendored
 # scripts/poplog.sh): header (cmd, repo, SHA, rustc, CARGO_TARGET_DIR), per-step start/end/duration/rc/test counts,
 # 5-min heartbeats, RUNNING.tsv row, PASS/FAIL footer. A test step reporting zero tests FAILs. Exit is nonzero on FAIL.
-TEST_STEPS=" build-debug build-release features-random-serde oracle-fast oracle-deep mpfr "
+TEST_STEPS=" build-debug build-release bound-debug bound-release features-random-serde oracle-fast oracle-deep mpfr "
 run() {
   name=$1; shift; echo "start $name $(date +%T)" >> "$T/$tag.rc"
   rm -f "$(_pl_out)"  # the last step left it a symlink to its log; log_step_start truncates it
@@ -72,6 +72,22 @@ run() {
   # Jeff 2026-11-24 12:58 AM CT: "Go: features-random-serde and prepublish get the same 60 min limit as build-debug".
   # Jeff 2026-11-24 9:27 AM CT: "just move it to 90" (all three; build-release stays 20m).
   [[ $name =~ ^(build-debug|features-random-serde|prepublish)$ && -z "${STEP_TIMEOUT:-}" ]] && to=90m
+  # bound-debug is the bound crate alone in debug (a subset of build-debug, binaries warm): the harness alone
+  # finished in 100.57s at 32 threads on 2026-12-25 and the workspace debug suite keeps only ~18m of margin
+  # under its 90m cap, so 20m is too thin under gate load; 60m, explicit STEP_TIMEOUT still wins.
+  [[ $name == bound-debug && -z "${STEP_TIMEOUT:-}" ]] && to=60m
+  if [[ $name == bound-mutants && -z "${STEP_TIMEOUT:-}" ]]; then
+    # the bound mutants step's timeout comes from the slice budgets (zenith-float-bound/tools/mutate_slice.sh);
+    # no silent fallback to STEP_TIMEOUT, and the selftest-only budget env never reaches the computation
+    local mout mrc=0
+    mout=$(cd zenith-float-bound && env -u MUTATE_FLOOR_ZERO_OK -u MUTANT_TIMEOUT_S -u MUTANT_BUDGET_S -u MUTATE_SETUP_S -u MUTATE_SH -u MUTATE_REPO -u MUTATE_MANIFEST -u MUTATE_EQUIVALENT -u MUTATE_FLOOR -u MUTATE_TIMEOUT -u MUTATE_BUILD_TIMEOUT -u MUTATE_TMP -u MUTATE_PERSIST tools/mutate_slice.sh --step-timeout 2>&1) || mrc=$?
+    to=${mout##*$'\n'}
+    if [[ $mrc != 0 || ! $to =~ ^[0-9]+$ ]]; then
+      echo "bound-mutants: FAIL cannot compute the step timeout (mutate_slice.sh --step-timeout exited $mrc):" > "$T/$tag-$name.log"
+      printf '%s\n' "$mout" >> "$T/$tag-$name.log"
+      echo "$name=2" >> "$T/$tag.rc"; log_step_start "$name"; log_step_end "$name" 2 "$T/$tag-$name.log" || true; return 0
+    fi
+  fi
   timeout "$to" bash -o pipefail -c "$*" > "$T/$tag-$name.log" 2>&1 &
   POPLOG_CHILD_PID=$!; echo "$POPLOG_CHILD_PID" > "$POPLOG_STATE_DIR/child"
   wait "$POPLOG_CHILD_PID"; rc=$?; POPLOG_CHILD_PID=""
@@ -94,6 +110,11 @@ run no-clone-progress "tools/no_clone_selftest.sh && tools/no_clone.sh --progres
 run fmt "cargo fmt --all -- --check"
 run target-dir "tools/fresh_test_run_selftest.sh && tools/fresh_test_run.sh --claim"
 run clippy-x86_64 "cargo clippy --workspace --all-targets --all-features -- -D warnings"
+# H10 bound-layer enforcement that needs no build: grepq, public-API coverage, LA4 red markers (H07 GLS stays
+# held pending Jeff's statistics ruling; this checks its markers, it does not require GLS), mutant patches apply.
+# bound-layer-scan is NOT wired yet: its counts (clone 1, hidden-copy 8 against 0 baselines) and 44 flagged
+# added lines since the import need code changes or a Jeff baseline ruling (HOLD.md H10).
+run bound-scans "cd zenith-float-bound && bash tools/grepq_scan_selftest.sh && bash tools/grepq_scan.sh && bash tools/pubfn_coverage_selftest.sh && bash tools/pubfn_coverage.sh && bash tools/la4_red_markers_selftest.sh && bash tools/la4_red_markers.sh && bash tools/mutants_apply_check_selftest.sh && bash tools/mutants_apply_check.sh ."
 # goldens pinned by SHA256SUMS next to them (fails closed: missing/empty sums, unlisted golden, drift)
 run golden-sums "bash tools/test_gate_tool_checks.sh && tools/golden_sums_selftest.sh && python3 tools/test_round_mpf_directed_residue.py && python3 tools/test_specials_exact_and_hidden_residue.py && tools/golden_sums_check.sh zenith-float-num/tests/oracle/goldens borrow_ops.jsonl"
 # arm-tests.yml must run the workspace tests with --release, like build-release below (fails closed: missing workflow, step or flag)
@@ -112,7 +133,14 @@ run mpfr-tests-build "tools/fresh_test_run.sh cargo test -p zenith-float-num --r
 # so this does not force an extra debug rebuild; do not move it after
 # build-release for the same reason.
 run zero-test "bash scripts/check_zero_test_targets.sh"
+# H10: bound-only debug log for the bound test floor (bound-floor below); the workspace build-debug log
+# cannot feed tools/test_floor.sh, which sums every summary in the log it is given.
+run bound-debug "tools/fresh_test_run.sh cargo test -p zenith-float-bound $TT"
 run build-release "tools/fresh_test_run.sh cargo test --workspace --release $TT"
+run bound-release "tools/fresh_test_run.sh cargo test -p zenith-float-bound --release $TT"
+# H10: the bound test floors (central plus per-slice shares; the held H07 GLS share is 0 until Jeff rules
+# statistics into zenith-float, so this stage does not require GLS).
+run bound-floor "cd zenith-float-bound && bash tools/test_floor_selftest.sh && bash tools/test_floor.sh build-debug "$T/$tag-bound-debug.log" && bash tools/test_floor.sh build-release "$T/$tag-bound-release.log""
 # ACCEPTANCE-pr39 E6 (P12): every #[ignore]d test must pass when run; this step runs them all (heavy tiers SKIP visibly without their env).
 run ignored "tools/fresh_test_run.sh cargo test --workspace --release $TT --ignored"
 # ACCEPTANCE-pr39 I10 (T3): the exhaustive small-p enumeration prints its point counts into this step log (--nocapture).
@@ -137,6 +165,12 @@ run rule-checks "tools/drift_check_selftest.sh && tools/pr_done_check_selftest.s
 run audit "cargo audit --deny warnings"
 run no-intrinsics "bash scripts/ci_no_intrinsics.sh"
 run unsafe-scan "bash tools/test_full_gate_64bit_only.sh && bash tools/test_commit_msg_agent_trailer.sh && bash tools/test_prepublish_serde_dedupe.sh && bash tools/test_use_rust_1_99_offline.sh && bash tools/test_fail_closed.sh && bash tools/test_rounding_mode_matrices.sh && bash tools/test_full_gate_threads.sh && bash tools/test_full_gate_stable_libtest_flags.sh && bash tools/test_full_gate_debug_suite_timeouts.sh && bash tools/test_rules_enforcement.sh && bash tools/no_suppress_selftest.sh && bash tools/no_suppress_scan.sh && bash tools/pre_push_selftest.sh && bash tools/test_max_precision_single_def.sh && bash tools/gate_unsafe_scan.sh"
+# H10: the whole bound mutant manifest, one slice at a time, with the per-slice killed / killed+equivalent
+# floors enforced by mutate_slice.sh itself (455 mutants, floor 393 killed / 425 killed+equivalent at wiring;
+# slices with no mutants yet -- cholesky, eigen, elementary, gls, hypergeom, quadrature, zf_special -- carry a
+# 0 share and are stated in HOLD.md H10, not silently counted). Persistent MUTATE_TARGET inside the gate's
+# target dir, claimed like the bound gate does; selftest-only env is unset so it cannot reach the runner.
+run bound-mutants "cd zenith-float-bound && mt=\${MUTATE_TARGET:-\${CARGO_TARGET_DIR:?}/mutate} && CARGO_TARGET_DIR=\$mt tools/fresh_test_run.sh --claim && tools/mutate_selftest.sh && MUTATE_TARGET=\$mt env -u MUTATE_FLOOR_ZERO_OK -u MUTANT_TIMEOUT_S -u MUTANT_BUDGET_S -u MUTATE_SETUP_S -u MUTATE_SH -u MUTATE_REPO -u MUTATE_MANIFEST -u MUTATE_EQUIVALENT -u MUTATE_FLOOR -u MUTATE_TIMEOUT -u MUTATE_BUILD_TIMEOUT -u MUTATE_TMP -u MUTATE_PERSIST tools/mutate_slice.sh --all"
 run prepublish "ZF_GATE_SERDE_EVIDENCE='$T/$tag-features-random-serde.evidence' bash scripts/zenith_prepublish.sh"
 echo "done" >> "$T/$tag.rc"
 poplog_finish

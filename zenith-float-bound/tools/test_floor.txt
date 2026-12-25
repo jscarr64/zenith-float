@@ -2,5 +2,7 @@
 # Format: STEP<TAB>MIN_TESTS (sum of `passed` over every `test result:` summary in the step log).
 # UPDATE: after a gate passes with more tests, RAISE the floor to the new run= count in the same commit as the tests.
 # LOWERING a floor (tests deleted or merged) needs a CHANGELOG.md note saying which tests went and why.
-build-debug	478
-build-release	478
+build-debug	560
+build-release	560
+# Raised 478 -> 560 at the H10 gate wiring (2026-12-25): bound-only debug and release runs each passed 797
+# tests; with the per-slice shares (237, H07 GLS share 0 while held) the floor total is the measured 797.

@@ -29,11 +29,17 @@ export LC_ALL=C
 M=${MUTATE_SH:-${BASH_SOURCE[0]%/*}/mutate.sh}
 # Measured 2026-10-24 (poprun log harper/2026-10-24/1644-zb-mslice-measure, f854a9d, tiny 4-mutant slice from a fresh MUTATE_TARGET,
 # one per suite mag/array/ball/harness): per-mutant max 14s (178-U-underflow-zero), whole run 21s (so setup ~1s). Also 1520-zb-mutq-merge-full-gate:
-# 184 mutants in a 4m19s step (~1.4s mean). BUDGET_S = max 14s x ~4 margin = 60s; SETUP_S = 300s (fetch + first suite build under load).
-BUDGET_S=60; SETUP_S=300
-# Per-mutant limit: the same measurement (max 14s, 178-U-underflow-zero, 1644-zb-mslice-measure) x ~4 = 60s. A mutant past it is
-# `TIMEOUT <id>` and fails the slice (mutate.sh's own 20m test timeout would count a hang as KILLED). env MUTANT_TIMEOUT_S (selftests only).
-MUTANT_TIMEOUT_DEFAULT_S=60
+# 184 mutants in a 4m19s step (~1.4s mean). That was before the ball layer landed: re-measured 2026-12-25 (H10 wiring,
+# mutant 600-PRECNOCHECK, suite harness, persistent MUTATE_TARGET): the harness suite alone finished in 100.57s at
+# 32 test threads and the whole mutant took 108s, so the old 60s budget/limit fails every harness mutant on time
+# alone. At the root gate's 8 test threads the harness is slower still. BUDGET_S = 240s per mutant (slice timeout
+# and the gate step timeout are caps computed from it, not expected durations); SETUP_S = 300s (fetch + first suite
+# build under load). The kill criteria and floors are unchanged; a longer limit only means a hang is not a kill.
+BUDGET_S=240; SETUP_S=300
+# Per-mutant limit: 480s, twice the budget, so one slow harness mutant under gate load is judged on its suite
+# result, not on the clock. A mutant past it is `TIMEOUT <id>` and fails the slice (mutate.sh's own 20m test
+# timeout would count a hang as KILLED). env MUTANT_TIMEOUT_S (selftests only).
+MUTANT_TIMEOUT_DEFAULT_S=480
 mto=${MUTANT_TIMEOUT_S:-$MUTANT_TIMEOUT_DEFAULT_S}
 [[ $mto =~ ^[0-9]{1,6}$ ]] && [ "$mto" -gt 0 ] || { echo "mutate_slice: FAIL MUTANT_TIMEOUT_S '$mto' is not a positive integer"; exit 2; }
 budget=${MUTANT_BUDGET_S:-$BUDGET_S}; setup=${MUTATE_SETUP_S:-$SETUP_S}
