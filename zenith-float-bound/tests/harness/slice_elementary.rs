@@ -3,7 +3,7 @@
 //! Oracle: tests/goldens/slices/elementary/elementary_rows.txt
 //! (scripts/gen_elementary_goldens.py: python-flint arb image enclosures, mpmath sampled inside),
 //! plus hand rows for domain edges, the precision ceiling and radius shrinkage.
-//! COVERS: Ball::ln
+//! COVERS: Ball::ln, Ball::log2, Ball::log10, Ball::log1p, Ball::exp, Ball::expm1
 
 use std::fs;
 
@@ -17,7 +17,7 @@ use zenith_float_bound::tri::Tri;
 use zenith_float_bound::MAX_PRECISION;
 use zenith_float_num::{Consts, ExactNum, RoundingMode};
 
-const GOLD_ROWS: usize = 180;
+const GOLD_ROWS: usize = 566;
 
 fn num(v: i64) -> ExactNum {
     ExactNum::from(v)
@@ -123,6 +123,11 @@ fn call(
 ) -> Result<Ball, BoundError> {
     match (fn_name, y) {
         ("ln", None) => x.ln(prec, policy),
+        ("log2", None) => x.log2(prec, policy),
+        ("log10", None) => x.log10(prec, policy),
+        ("log1p", None) => x.log1p(prec, policy),
+        ("exp", None) => x.exp(prec),
+        ("expm1", None) => x.expm1(prec),
         _ => Err(BoundError::InvalidArgument {
             op: "slice_elementary harness",
             detail: "unknown gold row function",
@@ -368,4 +373,59 @@ fn elementary_ln_radius_shrinks() -> Result<(), String> {
         prev = Some(r);
     }
     Ok(())
+}
+
+/// 16.S3.3 exp/log family edges: exact values at 0 and 1, `log1p(-1)` is `Domain` under both
+/// policies, exp overflow is all reals (10.4), exp underflow contains 0, and `log2(8)` contains 3.
+#[test]
+fn elementary_exp_log_edges() -> Result<(), String> {
+    let zero = exact(num(0), 53)?;
+    match zero.exp(53) {
+        Ok(b) if b.is_exact() && b.contains(&num(1)) == Tri::True => {}
+        got => return Err(format!("exp(0): {:?}", got)),
+    }
+    match zero.expm1(53) {
+        Ok(b) if b.is_exact() && b.contains(&num(0)) == Tri::True => {}
+        got => return Err(format!("expm1(0): {:?}", got)),
+    }
+    let neg_one = exact(num(-1), 53)?;
+    for pol in [DomainPolicy::Strict, DomainPolicy::Clip] {
+        match neg_one.log1p(53, &pol) {
+            Err(BoundError::Domain { .. }) => {}
+            got => return Err(format!("log1p(-1) {:?}: {:?}", pol, got)),
+        }
+    }
+    // 2^65: exp of it is far past the exponent range; exp of -2^65 underflows to a ball around 0.
+    let big = num(1).ldexp(65, 64, RoundingMode::ToEven);
+    let big_ball = exact(big, 53)?;
+    match big_ball.exp(53) {
+        Ok(b) if !b.is_informative() => {}
+        got => return Err(format!("exp(2^65): {:?}", got)),
+    }
+    let neg_big = num(0).sub_full_prec(&num(1).ldexp(65, 64, RoundingMode::ToEven));
+    let under = exact(neg_big, 53)?
+        .exp(53)
+        .map_err(|e| format!("{:?}", e))?;
+    want_contains("exp(-2^65) contains 0", &under, &num(0))?;
+    let eight = exact(num(8), 53)?;
+    let l = eight
+        .log2(53, &DomainPolicy::Strict)
+        .map_err(|e| format!("{:?}", e))?;
+    want_contains("log2(8) contains 3", &l, &num(3))
+}
+
+/// 16.S3.2 ceiling for the unrestricted family: `exp(1)` at `MAX_PRECISION` is `Resource`,
+/// `exp(0)` is exact there.
+#[test]
+fn elementary_exp_ceiling() -> Result<(), String> {
+    let one = exact(num(1), 53)?;
+    match one.exp(MAX_PRECISION) {
+        Err(BoundError::Resource { .. }) => {}
+        got => return Err(format!("exp(1) at MAX_PRECISION: {:?}", got)),
+    }
+    let zero = exact(num(0), 53)?;
+    match zero.exp(MAX_PRECISION) {
+        Ok(b) if b.is_exact() && b.prec() == MAX_PRECISION => Ok(()),
+        got => Err(format!("exp(0) at MAX_PRECISION: {:?}", got)),
+    }
 }

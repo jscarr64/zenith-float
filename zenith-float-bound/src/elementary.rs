@@ -35,6 +35,41 @@ const EXACT_GAP: i64 = 1 << 16;
 /// `0.1b` as a `Mag`/`from_mag_parts` mantissa.
 const TOP: u64 = 0x8000_0000_0000_0000;
 
+/// The monotone kernels of this slice, evaluated with directed rounding at the working precision.
+#[derive(Debug, PartialEq, Eq)]
+enum Kernel {
+    Exp,
+    Expm1,
+    Ln,
+    Log1p,
+    Log2,
+    Log10,
+}
+
+impl Kernel {
+    fn eval(&self, x: &ExactNum, wp: Precision, rm: RoundingMode, cc: &mut Consts) -> ExactNum {
+        match self {
+            Kernel::Exp => x.exp(wp, rm, cc),
+            Kernel::Expm1 => x.expm1(wp, rm, cc),
+            Kernel::Ln => x.ln(wp, rm, cc),
+            Kernel::Log1p => x.log1p(wp, rm, cc),
+            Kernel::Log2 => x.log2(wp, rm, cc),
+            Kernel::Log10 => x.log10(wp, rm, cc),
+        }
+    }
+}
+
+/// The domain of a monotone function in this slice (CONTRACT 10.2b).
+#[derive(Debug, PartialEq, Eq)]
+enum DomainKind {
+    /// No restriction (`exp`, `expm1`): no `DomainPolicy` parameter (16.S3.1).
+    All,
+    /// `(0, inf)` (`ln`, `log2`, `log10`).
+    PosOpen,
+    /// `(-1, inf)` (`log1p`).
+    GtMinusOne,
+}
+
 impl Ball {
     /// Natural logarithm of the ball, domain `(0, inf)` (CONTRACT 10.2b, 16.S3.3). `Strict` returns
     /// `Domain` when any point of the ball is `<= 0`; `Clip` returns `Domain` when the ball misses
@@ -46,31 +81,155 @@ impl Ball {
     /// `Domain` per `policy`; `Resource` when the working precision `prec + 64` exceeds
     /// `MAX_PRECISION` and no exact value applies (16.S3.2).
     pub fn ln(&self, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
-        const OP: &str = "Ball::ln";
-        check_prec(OP, prec)?;
-        if self.rad().is_zero() && cmp(self.mid(), &num(1)) == Some(Ordering::Equal) {
-            return Ball::exact(num(0), prec);
+        monotone(
+            "Ball::ln",
+            &Kernel::Ln,
+            self,
+            prec,
+            Some(policy),
+            &DomainKind::PosOpen,
+            Some((1, 0)),
+        )
+    }
+
+    /// Base-2 logarithm of the ball, domain `(0, inf)`; domain rules and errors as [`Ball::ln`].
+    /// `log2(1 +- 0)` is exactly `0 +- 0`.
+    pub fn log2(&self, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
+        monotone(
+            "Ball::log2",
+            &Kernel::Log2,
+            self,
+            prec,
+            Some(policy),
+            &DomainKind::PosOpen,
+            Some((1, 0)),
+        )
+    }
+
+    /// Base-10 logarithm of the ball, domain `(0, inf)`; domain rules and errors as [`Ball::ln`].
+    /// `log10(1 +- 0)` is exactly `0 +- 0`.
+    pub fn log10(&self, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
+        monotone(
+            "Ball::log10",
+            &Kernel::Log10,
+            self,
+            prec,
+            Some(policy),
+            &DomainKind::PosOpen,
+            Some((1, 0)),
+        )
+    }
+
+    /// `ln(1 + x)` on the ball, domain `(-1, inf)` (CONTRACT 10.2b, 16.S3.3). `Strict` returns
+    /// `Domain` when any point of the ball is `<= -1`; `Clip` returns `Domain` when the ball misses
+    /// `(-1, inf)` and the all-reals ball when it reaches `-1` (unbounded below, 10.2a).
+    /// `log1p(0 +- 0)` is exactly `0 +- 0`.
+    ///
+    /// # Errors
+    /// As [`Ball::ln`].
+    pub fn log1p(&self, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
+        monotone(
+            "Ball::log1p",
+            &Kernel::Log1p,
+            self,
+            prec,
+            Some(policy),
+            &DomainKind::GtMinusOne,
+            Some((0, 0)),
+        )
+    }
+
+    /// Exponential of the ball (CONTRACT 16.S3.3); no domain restriction, so no `DomainPolicy`
+    /// (16.S3.1). An all-reals input, an unbounded radius, or an image past zenith-float's exponent
+    /// range is the all-reals ball (10.4). `exp(0 +- 0)` is exactly `1 +- 0`.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec`; `Resource` at the ceiling (16.S3.2).
+    pub fn exp(&self, prec: Precision) -> BoundResult<Ball> {
+        monotone(
+            "Ball::exp",
+            &Kernel::Exp,
+            self,
+            prec,
+            None,
+            &DomainKind::All,
+            Some((0, 1)),
+        )
+    }
+
+    /// `exp(x) - 1` on the ball; no domain restriction, so no `DomainPolicy` (16.S3.1). Overflow
+    /// and unbounded inputs are the all-reals ball (10.4). `expm1(0 +- 0)` is exactly `0 +- 0`.
+    ///
+    /// # Errors
+    /// As [`Ball::exp`].
+    pub fn expm1(&self, prec: Precision) -> BoundResult<Ball> {
+        monotone(
+            "Ball::expm1",
+            &Kernel::Expm1,
+            self,
+            prec,
+            None,
+            &DomainKind::All,
+            Some((0, 0)),
+        )
+    }
+}
+
+/// A monotone increasing function on its domain: exact domain decision (10.2c), then the certified
+/// endpoint enclosure of 16.S3.2. `special` is an exact point value `(a, b)` with `f(a) = b`,
+/// returned exactly at every valid `prec` including the ceiling. `policy` is `None` exactly for
+/// the unrestricted domain, matching the public signatures (16.S3.1).
+fn monotone(
+    op: &'static str,
+    kernel: &Kernel,
+    x: &Ball,
+    prec: Precision,
+    policy: Option<&DomainPolicy>,
+    kind: &DomainKind,
+    special: Option<(i64, i64)>,
+) -> BoundResult<Ball> {
+    check_prec(op, prec)?;
+    if let Some((a, b)) = special {
+        if x.rad().is_zero() && cmp(x.mid(), &num(a)) == Some(Ordering::Equal) {
+            return Ball::exact(num(b), prec);
         }
-        let (lo_sign, hi_sign) = endpoint_signs(self, 0);
+    }
+    let strict = policy.is_some_and(is_strict);
+    let threshold = match kind {
+        DomainKind::All => None,
+        DomainKind::PosOpen => Some(0),
+        DomainKind::GtMinusOne => Some(-1),
+    };
+    if let Some(c) = threshold {
+        let (lo_sign, hi_sign) = endpoint_signs(x, c);
         if hi_sign != Ordering::Greater {
-            return Err(domain(OP, "the ball misses (0, inf)"));
+            return Err(domain(op, "the ball misses the domain"));
         }
         if lo_sign != Ordering::Greater {
-            return unbounded(OP, prec, is_strict(policy));
+            return unbounded(op, prec, strict);
         }
-        let wp = working_prec(OP, prec)?;
-        let (lo, hi) = endpoints(OP, self, prec)?.ok_or_else(|| resource(OP, "unbounded input"))?;
-        if !is_positive(&lo) || !is_positive(&hi) {
+    }
+    let wp = working_prec(op, prec)?;
+    let Some((lo, hi)) = endpoints(op, x, prec)? else {
+        // An infinite or out-of-range radius: the image is unbounded above for this family.
+        return Ball::all_reals(prec);
+    };
+    if let Some(c) = threshold {
+        // A rounded endpoint across the open boundary cannot be evaluated; that needs the exact
+        // endpoint within one endpoint-ulp of the boundary at a huge exponent gap. Honest refusal.
+        if cmp(&lo, &num(c)) != Some(Ordering::Greater)
+            || cmp(&hi, &num(c)) != Some(Ordering::Greater)
+        {
             return Err(resource(
-                OP,
-                "endpoint cannot be represented inside (0, inf)",
+                op,
+                "endpoint cannot be represented inside the domain",
             ));
         }
-        let mut cc = consts(OP)?;
-        let l = lo.ln(wp, RoundingMode::Down, &mut cc);
-        let h = hi.ln(wp, RoundingMode::Up, &mut cc);
-        result_interval(OP, &l, &h, prec)
     }
+    let mut cc = consts(op)?;
+    let l = kernel.eval(&lo, wp, RoundingMode::Down, &mut cc);
+    let h = kernel.eval(&hi, wp, RoundingMode::Up, &mut cc);
+    result_interval(op, &l, &h, prec)
 }
 
 fn check_prec(op: &'static str, prec: Precision) -> BoundResult<()> {
@@ -131,10 +290,6 @@ fn num(v: i64) -> ExactNum {
 
 fn finite(x: &ExactNum) -> bool {
     !x.is_nan() && !x.is_inf()
-}
-
-fn is_positive(x: &ExactNum) -> bool {
-    finite(x) && !x.is_zero() && !x.is_negative()
 }
 
 /// `a` compared with `b`; `None` when either is NaN.

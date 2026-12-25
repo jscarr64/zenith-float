@@ -188,6 +188,35 @@ def dy_of_mp(v):
     return dy(-int(man) if sign else int(man), int(exp))
 
 
+def exact_value(fn, x):
+    """Exact dyadic f(x) when x is a point where the value is a known exact identity, else None.
+    Arb brackets of e.g. log(2)/log(2) straddle 1 by an epsilon; the Rust ball is exactly 1 +- 0
+    there and must not be asked to contain the arb epsilon."""
+    if fn in ("ln", "log2", "log10") and x == ONE:
+        return ZERO
+    if fn == "log2" and x[0] == 1:
+        return dy(x[1])
+    if fn == "log10" and x[0] > 0:
+        # x = 10^k exactly: odd part of the mantissa is 5^k and the 2-adic exponent matches k
+        m, t = x
+        k = 0
+        while m % 5 == 0 and m > 1:
+            m //= 5
+            k += 1
+        if m == 1 and t == k:
+            return dy(k)
+        # x = 10^-k: mantissa 5^-k is not dyadic, so no negative k here
+    if fn in ("log1p", "expm1", "sin", "tan", "asin", "atan", "sinh", "tanh", "asinh", "atanh") and x == ZERO:
+        return ZERO
+    if fn in ("exp", "cos", "cosh") and x == ZERO:
+        return ONE
+    if fn == "acos" and x == ONE:
+        return ZERO
+    if fn == "acosh" and x == ONE:
+        return ZERO
+    return None
+
+
 def arb_point(fn, x, y=None):
     """Arb bracket of f(x) (f(x, y) binary) at the current ctx.prec; x, y exact dyadics."""
     from flint import arb
@@ -259,6 +288,11 @@ def image(fn, lo, hi, prec, ylo=None, yhi=None):
         points = [(lo, None), (hi, None)]
     lowers, uppers = [], []
     for a, b in points:
+        exact = exact_value(fn, a) if b is None else None
+        if exact is not None:
+            lowers.append(exact)
+            uppers.append(exact)
+            continue
         img = arb_point(fn, a, b)
         if not img.is_finite():
             raise SystemExit("gen_elementary_goldens: arb value not finite for %s at %r" % (fn, a))
@@ -300,6 +334,11 @@ def image(fn, lo, hi, prec, ylo=None, yhi=None):
 # for an all-reals input under Clip / no policy, or None when that image is unbounded (allreals).
 DOMAINS = {
     "ln": ("pos_open", None),
+    "log2": ("pos_open", None),
+    "log10": ("pos_open", None),
+    "log1p": ("gt_m1_open", None),
+    "exp": ("all", None),
+    "expm1": ("all", None),
 }
 
 
@@ -382,6 +421,24 @@ def rows():
     for xm, xr in ln_wide:
         out.append(("ln", ("strict", "clip"), PRECS, xm, xr, None, None))
     out.append(("ln", ("strict", "clip"), (1, 53), z, None, None, None))
+    for fn in ("log2", "log10"):
+        for x in [ONE, dy(2), dy(10), dy(1, -1), dy(100), dy(1, 100), ZERO, MINUS_ONE]:
+            out.append((fn, ("strict", "clip"), PRECS, x, z, None, None))
+        for xm, xr in [(dy(2), ONE), (ONE, ONE), (dy(3), dy(2))]:
+            out.append((fn, ("strict", "clip"), PRECS, xm, xr, None, None))
+    for x in [z, ONE, dy(-1, -1), dy(1, -40), dy(-1, -40), dy(10), MINUS_ONE, dy(-2), dy(100)]:
+        out.append(("log1p", ("strict", "clip"), PRECS, x, z, None, None))
+    for xm, xr in [(z, ONE), (dy(-1, -1), dy(1, -2)), (dy(2), ONE), (z, dy(1, -10))]:
+        out.append(("log1p", ("strict", "clip"), PRECS, xm, xr, None, None))
+    for x in [z, ONE, MINUS_ONE, dy(10), dy(-10), dy(100), dy(-100), dy(1, -1), dy(-1, -1), dy(1000), dy(-1000)]:
+        out.append(("exp", ("none",), PRECS, x, z, None, None))
+    for xm, xr in [(z, ONE), (ONE, dy(1, -1)), (dy(-5), dy(2)), (dy(10), dy(5))]:
+        out.append(("exp", ("none",), PRECS, xm, xr, None, None))
+    out.append(("exp", ("none",), (1, 53), z, None, None, None))
+    for x in [z, ONE, MINUS_ONE, dy(1, -40), dy(-1, -40), dy(10), dy(-10), dy(100)]:
+        out.append(("expm1", ("none",), PRECS, x, z, None, None))
+    for xm, xr in [(z, dy(1, -10)), (z, ONE), (MINUS_ONE, dy(1, -1))]:
+        out.append(("expm1", ("none",), PRECS, xm, xr, None, None))
     return out
 
 
