@@ -132,18 +132,52 @@ fn check_neighbour(p: usize, up: bool, cc: &mut Consts, fails: &mut Vec<String>)
     }
 }
 
-#[test]
-fn riemann_zeta_neighbours_of_one_are_finite() -> Result<(), String> {
+/// One quarter of the precisions (index mod 4). Sequential in one test this was the
+/// straggler of this binary in debug (116 s measured 2026-12-24, threads=4; unfinished
+/// in the logs4 90 min debug step); split, RUST_TEST_THREADS=4 runs parts in parallel.
+fn riemann_zeta_neighbours_of_one_are_finite(part: usize) -> Result<(), String> {
     let mut cc = Consts::new().map_err(|e| format!("{e:?}"))?;
     let mut fails = Vec::new();
-    for &p in PRECS {
+    let mut n_precs = 0usize;
+    for &p in PRECS
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| i % 4 == part)
+        .map(|(_, p)| p)
+    {
+        n_precs += 1;
         check_neighbour(p, true, &mut cc, &mut fails);
         check_neighbour(p, false, &mut cc, &mut fails);
     }
+    assert_eq!(
+        n_precs,
+        [8, 8, 7, 7][part],
+        "part {part} ran {n_precs} precisions of 30"
+    );
     report(
         "zeta of the p-bit neighbours of 1 must be finite, positive above 1 and negative below 1",
         fails,
     )
+}
+
+#[test]
+fn riemann_zeta_neighbours_of_one_are_finite_0() -> Result<(), String> {
+    riemann_zeta_neighbours_of_one_are_finite(0)
+}
+
+#[test]
+fn riemann_zeta_neighbours_of_one_are_finite_1() -> Result<(), String> {
+    riemann_zeta_neighbours_of_one_are_finite(1)
+}
+
+#[test]
+fn riemann_zeta_neighbours_of_one_are_finite_2() -> Result<(), String> {
+    riemann_zeta_neighbours_of_one_are_finite(2)
+}
+
+#[test]
+fn riemann_zeta_neighbours_of_one_are_finite_3() -> Result<(), String> {
+    riemann_zeta_neighbours_of_one_are_finite(3)
 }
 
 /// Exhaustive small-p sweep: every p in 1..=16, every mode; the pole, both neighbours, and the

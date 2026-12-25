@@ -205,8 +205,10 @@ fn r4_row3_elliptic_k_at_infinity_and_one() -> Res {
 /// Rows 4a (keep), 4b, 4c (change): Pi(+inf +-0i | m) = (sigma 0, +-0 from Im n), sigma = -sign Re(K(m) - E(m)) (+ when
 /// K = E, i.e. m = 0). Row 4d (changed by Cassie): Pi(-inf +-0i | m) = (+0, +-0 from Im n) for real m < 1, and
 /// (+0, sign Im(K(m) - E(m)) 0) whatever n's zero is for non-real m and for real m > 1 +-0i.
-#[test]
-fn r4_row4_pi_complete_at_infinite_n() -> Res {
+/// One quarter of the `m` rows (index mod 4). This and `r4_m7_f_e_at_infinite_x` were the
+/// stragglers of this binary in the debug gate (logs4, ee9c19d0: audit_cruling_r4 174 s, the
+/// other 18 tests done in the first minute); split, RUST_TEST_THREADS=4 runs parts in parallel.
+fn r4_row4_pi_complete_at_infinite_n(part: usize) -> Res {
     let mut cc = cc()?;
     // (m, sigma negative?, Im(K-E) negative for the 4d rule: None = follow n's zero)
     let ms = [
@@ -219,7 +221,12 @@ fn r4_row4_pi_complete_at_infinite_n() -> Res {
         (c(num(2, 0, false), zero(false)), true, Some(false)),
         (c(num(2, 0, false), zero(true)), true, Some(true)),
     ];
-    for (m, sigma_neg, d_im) in &ms {
+    let mut n_ms = 0usize;
+    for (i, (m, sigma_neg, d_im)) in ms.iter().enumerate() {
+        if i % 4 != part {
+            continue;
+        }
+        n_ms += 1;
         for im_neg in [false, true] {
             for p in PRECS {
                 for rm in MODES {
@@ -247,7 +254,28 @@ fn r4_row4_pi_complete_at_infinite_n() -> Res {
             }
         }
     }
+    assert_eq!(n_ms, 2, "part {part} ran {n_ms} m rows of 8");
     Ok(())
+}
+
+#[test]
+fn r4_row4_pi_complete_at_infinite_n_0() -> Res {
+    r4_row4_pi_complete_at_infinite_n(0)
+}
+
+#[test]
+fn r4_row4_pi_complete_at_infinite_n_1() -> Res {
+    r4_row4_pi_complete_at_infinite_n(1)
+}
+
+#[test]
+fn r4_row4_pi_complete_at_infinite_n_2() -> Res {
+    r4_row4_pi_complete_at_infinite_n(2)
+}
+
+#[test]
+fn r4_row4_pi_complete_at_infinite_n_3() -> Res {
+    r4_row4_pi_complete_at_infinite_n(3)
 }
 
 /// Rows 5a (the zero follows Im m), 5b/5c shapes (values in the MPFR module), 5d, 5e (keep) and, with Cassie's change,
@@ -773,13 +801,17 @@ fn m7_part_ok(v: &ExactNum, tok: &str, p: usize, cc: &mut Consts) -> bool {
 /// F = u R_F(A, B, +0) at 60 digits, each row checked against the definition x R_F - (m/3) x^3 R_D at
 /// |x| = 1e30, dps 300: 374/374 PASS). Includes Cassie's U2/V1 samples (m = 0.5, -3, 1 + i, 2 +- 0i).
 /// NaN rows: the diagonal with Re m = +-0 where no cut side or finite part follows (open items).
-#[test]
-fn r4_m7_f_e_at_infinite_x() -> Res {
+/// One quarter of the golden rows (row index mod 4); split for the straggler reason at
+/// `r4_row4_pi_complete_at_infinite_n`. Every row, precision and mode still runs.
+fn r4_m7_f_e_at_infinite_x(part: usize) -> Res {
     let mut cc = cc()?;
     let mut rows = 0usize;
     for line in M7_GOLDEN
         .lines()
         .filter(|l| !l.starts_with('#') && !l.is_empty())
+        .enumerate()
+        .filter(|(i, _)| i % 4 == part)
+        .map(|(_, line)| line)
     {
         let t: Vec<&str> = line.split('\t').collect();
         if t.len() != 8 {
@@ -802,10 +834,33 @@ fn r4_m7_f_e_at_infinite_x() -> Res {
         }
         rows += 1;
     }
-    if rows != 374 {
-        return Err(format!("M7 golden has {rows} rows, want 374"));
+    let want_rows = [94usize, 94, 93, 93][part];
+    if rows != want_rows {
+        return Err(format!(
+            "M7 golden part {part} has {rows} rows, want {want_rows} of 374"
+        ));
     }
     Ok(())
+}
+
+#[test]
+fn r4_m7_f_e_at_infinite_x_0() -> Res {
+    r4_m7_f_e_at_infinite_x(0)
+}
+
+#[test]
+fn r4_m7_f_e_at_infinite_x_1() -> Res {
+    r4_m7_f_e_at_infinite_x(1)
+}
+
+#[test]
+fn r4_m7_f_e_at_infinite_x_2() -> Res {
+    r4_m7_f_e_at_infinite_x(2)
+}
+
+#[test]
+fn r4_m7_f_e_at_infinite_x_3() -> Res {
+    r4_m7_f_e_at_infinite_x(3)
 }
 
 /// M7 finite parts are correctly rounded: at p = 64, 128 the Down and Up results bracket the 50-digit reference and

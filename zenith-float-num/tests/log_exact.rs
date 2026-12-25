@@ -329,10 +329,22 @@ fn check(got: &ExactNum, r: (i64, Exponent), p: usize, rm: RoundingMode, info: &
     );
 }
 
-#[test]
-fn log_exact_results_are_exact_and_unflagged_in_every_mode() -> Res {
+/// One quarter of the cases (index mod 4; the p = 2^20 rows spread across parts).
+/// Sequential in one test this was the straggler of this binary in debug (194 s measured
+/// 2026-12-24, threads=4; unfinished in the logs4 90 min debug step); split,
+/// RUST_TEST_THREADS=4 runs the parts in parallel. Every case, precision and mode runs.
+fn log_exact_results_are_exact_and_unflagged_in_every_mode(part: usize) -> Res {
     let mut cc = Consts::new()?;
-    for c in cases() {
+    let all = cases();
+    let want = (all.len() + 3 - part) / 4;
+    let mut n_cases = 0usize;
+    for c in all
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| i % 4 == part)
+        .map(|(_, c)| c)
+    {
+        n_cases += 1;
         for p in PRECISIONS {
             if p >= POW2_ONLY_FROM && !c.pow2 {
                 continue;
@@ -343,7 +355,28 @@ fn log_exact_results_are_exact_and_unflagged_in_every_mode() -> Res {
             }
         }
     }
+    assert_eq!(n_cases, want, "part {part} ran {n_cases} cases");
     Ok(())
+}
+
+#[test]
+fn log_exact_results_are_exact_and_unflagged_in_every_mode_0() -> Res {
+    log_exact_results_are_exact_and_unflagged_in_every_mode(0)
+}
+
+#[test]
+fn log_exact_results_are_exact_and_unflagged_in_every_mode_1() -> Res {
+    log_exact_results_are_exact_and_unflagged_in_every_mode(1)
+}
+
+#[test]
+fn log_exact_results_are_exact_and_unflagged_in_every_mode_2() -> Res {
+    log_exact_results_are_exact_and_unflagged_in_every_mode(2)
+}
+
+#[test]
+fn log_exact_results_are_exact_and_unflagged_in_every_mode_3() -> Res {
+    log_exact_results_are_exact_and_unflagged_in_every_mode(3)
 }
 
 /// Not exact: 8^(1/3) = 2 but 1/3 is not dyadic; log_3 2, log_10 2, log_2 3, and 6^r = 2 have no dyadic r. Each

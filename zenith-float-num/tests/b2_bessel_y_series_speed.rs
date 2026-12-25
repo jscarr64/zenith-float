@@ -36,12 +36,19 @@ fn from_hex(h: &str, e: i64) -> ExactNum {
     acc.ldexp(e, w, R::ToEven)
 }
 
-#[test]
-fn integer_bessel_y_on_both_sides_of_the_hankel_switch_matches_mpmath() {
+/// One quarter of the gold rows (row index mod 4). The two tests of this binary sequential
+/// were 91 s of the debug gate (logs4, ee9c19d0); split, RUST_TEST_THREADS=4 runs the parts
+/// in parallel. Every row still runs.
+fn integer_bessel_y_on_both_sides_of_the_hankel_switch_matches_mpmath(part: usize) {
     let mut cc = Consts::new().unwrap_or_else(|_| std::process::abort());
     let mut bad = Vec::new();
     let mut n_rows = 0usize;
-    for line in GOLD.lines() {
+    for line in GOLD
+        .lines()
+        .enumerate()
+        .filter(|(i, _)| i % 4 == part)
+        .map(|(_, line)| line)
+    {
         let f: Vec<&str> = line.split_whitespace().collect();
         assert_eq!(f.len(), 7, "bad gold line {line}");
         let p: usize = f[0].parse().unwrap_or(0);
@@ -63,7 +70,11 @@ fn integer_bessel_y_on_both_sides_of_the_hankel_switch_matches_mpmath() {
         }
         n_rows += 1;
     }
-    assert!(n_rows >= 51, "only {n_rows} gold rows");
+    assert_eq!(
+        n_rows,
+        [13, 13, 13, 12][part],
+        "part {part} ran {n_rows} gold rows of 51"
+    );
     assert!(
         bad.is_empty(),
         "{} wrong: {:?}",
@@ -72,17 +83,25 @@ fn integer_bessel_y_on_both_sides_of_the_hankel_switch_matches_mpmath() {
     );
 }
 
-#[test]
-fn integer_bessel_y_just_below_the_switch_is_fast() {
+/// One timing row; split per row for the reason at the gold test above (the p = 65536 row
+/// dominates). The release limit is unchanged and still enforced in release only.
+fn integer_bessel_y_just_below_the_switch_is_fast(part: usize) {
     let mut cc = Consts::new().unwrap_or_else(|_| std::process::abort());
     let mut slow = Vec::new();
+    let mut n_rows = 0usize;
     for (p, z, n, limit_ms) in [
         (4096usize, 1471u64, 0u64, 250u64),
         (4096, 1471, 1, 250),
         (4096, 1471, 2, 250),
         (16384, 5772, 1, 3_000),
         (65536, 22975, 1, 30_000),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    .filter(|(i, _)| *i == part)
+    .map(|(_, row)| row)
+    {
+        n_rows += 1;
         let t0 = Instant::now();
         let y =
             ExactNum::from_u64(z, 64).bessel_y(&ExactNum::from_u64(n, 64), p, R::ToEven, &mut cc);
@@ -95,5 +114,51 @@ fn integer_bessel_y_just_below_the_switch_is_fast() {
             ));
         }
     }
+    assert_eq!(n_rows, 1, "part {part} ran {n_rows} timing rows of 5");
     assert!(slow.is_empty(), "{slow:?}");
+}
+
+#[test]
+fn integer_bessel_y_on_both_sides_of_the_hankel_switch_matches_mpmath_0() {
+    integer_bessel_y_on_both_sides_of_the_hankel_switch_matches_mpmath(0);
+}
+
+#[test]
+fn integer_bessel_y_on_both_sides_of_the_hankel_switch_matches_mpmath_1() {
+    integer_bessel_y_on_both_sides_of_the_hankel_switch_matches_mpmath(1);
+}
+
+#[test]
+fn integer_bessel_y_on_both_sides_of_the_hankel_switch_matches_mpmath_2() {
+    integer_bessel_y_on_both_sides_of_the_hankel_switch_matches_mpmath(2);
+}
+
+#[test]
+fn integer_bessel_y_on_both_sides_of_the_hankel_switch_matches_mpmath_3() {
+    integer_bessel_y_on_both_sides_of_the_hankel_switch_matches_mpmath(3);
+}
+
+#[test]
+fn integer_bessel_y_just_below_the_switch_is_fast_0() {
+    integer_bessel_y_just_below_the_switch_is_fast(0);
+}
+
+#[test]
+fn integer_bessel_y_just_below_the_switch_is_fast_1() {
+    integer_bessel_y_just_below_the_switch_is_fast(1);
+}
+
+#[test]
+fn integer_bessel_y_just_below_the_switch_is_fast_2() {
+    integer_bessel_y_just_below_the_switch_is_fast(2);
+}
+
+#[test]
+fn integer_bessel_y_just_below_the_switch_is_fast_3() {
+    integer_bessel_y_just_below_the_switch_is_fast(3);
+}
+
+#[test]
+fn integer_bessel_y_just_below_the_switch_is_fast_4() {
+    integer_bessel_y_just_below_the_switch_is_fast(4);
 }

@@ -4298,11 +4298,21 @@ fn zf_37_bessel_y_k_tiny_and_extreme_x() -> Result<(), String> {
 /// \(\mathbf{H}_{-5/2}(0)\), which are 0 by the closed form in RC-4 (mpmath
 /// reports ±Inf). The table includes the 16 s56 hangs at \(x=2^{20}\), the
 /// five InvalidArgument refusals, and the high-p extras.
-#[test]
-fn zf_56_anger_weber_struve_correctly_rounded() -> Result<(), String> {
+/// One quarter of the table rows (row index mod 4; the p = 8192 rows spread 9/9/6/6).
+/// Sequential in one test this was the tail of tier1 in the debug gate (logs4, ee9c19d0:
+/// 460 s, this test still running after the rest); split, RUST_TEST_THREADS=4 runs the
+/// parts in parallel. Every row still runs.
+fn zf_56_anger_weber_struve_correctly_rounded(part: usize) -> Result<(), String> {
     let mut cc = Consts::new().must("Consts")?;
     let mut bad = Vec::new();
-    for l in include_str!("tier1/zf56.tsv").lines() {
+    let mut n_rows = 0usize;
+    for l in include_str!("tier1/zf56.tsv")
+        .lines()
+        .enumerate()
+        .filter(|(i, _)| i % 4 == part)
+        .map(|(_, l)| l)
+    {
+        n_rows += 1;
         let t: Vec<&str> = l.split('\t').collect();
         let p = t[3].parse::<usize>().must("p")?;
         let z = parse_real(t[1]).must("z")?;
@@ -4325,8 +4335,33 @@ fn zf_56_anger_weber_struve_correctly_rounded() -> Result<(), String> {
             ));
         }
     }
+    assert_eq!(
+        n_rows,
+        [116, 116, 115, 115][part],
+        "part {part} ran {n_rows} rows of 462"
+    );
     assert!(bad.is_empty(), "{} wrong:\n{}", bad.len(), bad.join("\n"));
     Ok(())
+}
+
+#[test]
+fn zf_56_anger_weber_struve_correctly_rounded_0() -> Result<(), String> {
+    zf_56_anger_weber_struve_correctly_rounded(0)
+}
+
+#[test]
+fn zf_56_anger_weber_struve_correctly_rounded_1() -> Result<(), String> {
+    zf_56_anger_weber_struve_correctly_rounded(1)
+}
+
+#[test]
+fn zf_56_anger_weber_struve_correctly_rounded_2() -> Result<(), String> {
+    zf_56_anger_weber_struve_correctly_rounded(2)
+}
+
+#[test]
+fn zf_56_anger_weber_struve_correctly_rounded_3() -> Result<(), String> {
+    zf_56_anger_weber_struve_correctly_rounded(3)
 }
 
 /// ZF-66: complex complete Π(n,m) = R_F(0,1-m,1)+(n/3)R_J(0,1-m,1,1-n).

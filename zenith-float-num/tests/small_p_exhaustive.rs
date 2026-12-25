@@ -283,13 +283,28 @@ fn check(
     }
 }
 
-fn sweep(shift: (i64, i64), ops: &[Op], label: &str, want_overflow: bool) -> Result<(), String> {
+/// One quarter of the left operands (index mod 4 at each p). The three sweeps sequential
+/// in three tests were 149 s in debug (measured 2026-12-24, threads=4; unfinished in the
+/// logs4 90 min debug step); split, RUST_TEST_THREADS=4 runs the parts in parallel.
+/// Every operand pair, op and mode still runs.
+fn sweep(
+    shift: (i64, i64),
+    ops: &[Op],
+    label: &str,
+    want_overflow: bool,
+    part: usize,
+) -> Result<(), String> {
     let mut points: u64 = 0;
     let mut overflows: u64 = 0;
     for p in 1..=P_MAX {
         let v = operands(p);
         for op in ops {
-            for a in &v {
+            for a in v
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| i % 4 == part)
+                .map(|(_, a)| a)
+            {
                 for b in &v {
                     for rm in MODES {
                         if let Some(o) = check(op, a, b, p, rm, shift)? {
@@ -304,7 +319,7 @@ fn sweep(shift: (i64, i64), ops: &[Op], label: &str, want_overflow: bool) -> Res
         }
     }
     println!(
-        "small_p_exhaustive {label}: p 1..={} x exponents {E_LO}..={E_HI} x 7 modes: {points} points checked, {overflows} overflowed",
+        "small_p_exhaustive {label} part {part}: p 1..={} x exponents {E_LO}..={E_HI} x 7 modes: {points} points checked, {overflows} overflowed",
         P_MAX
     );
     if points == 0 {
@@ -316,30 +331,95 @@ fn sweep(shift: (i64, i64), ops: &[Op], label: &str, want_overflow: bool) -> Res
     Ok(())
 }
 
-#[test]
-fn add_sub_mul_div_every_small_p_operand_pair_in_7_modes() -> Result<(), String> {
+fn add_sub_mul_div_every_small_p_operand_pair_in_7_modes(part: usize) -> Result<(), String> {
     sweep(
         (0, 0),
         &[Op::Add, Op::Sub, Op::Mul, Op::Div],
         "core window",
         false,
+        part,
     )
 }
 
-#[test]
-fn add_sub_at_the_top_of_the_range_overflow_in_7_modes() -> Result<(), String> {
+fn add_sub_at_the_top_of_the_range_overflow_in_7_modes(part: usize) -> Result<(), String> {
     // Operand exponents reach E_HI + s = EXPONENT_MAX; sums one binade up overflow.
     let s = EXPONENT_MAX - E_HI;
-    sweep((s, s), &[Op::Add, Op::Sub], "add/sub at EXPONENT_MAX", true)
+    sweep(
+        (s, s),
+        &[Op::Add, Op::Sub],
+        "add/sub at EXPONENT_MAX",
+        true,
+        part,
+    )
 }
 
-#[test]
-fn mul_div_at_the_top_of_the_range_overflow_in_7_modes() -> Result<(), String> {
+fn mul_div_at_the_top_of_the_range_overflow_in_7_modes(part: usize) -> Result<(), String> {
     // a at the top (exponent up to EXPONENT_MAX), b in the window: products and quotients above 1 overflow.
     sweep(
         (EXPONENT_MAX - E_HI, 0),
         &[Op::Mul, Op::Div],
         "mul/div at EXPONENT_MAX",
         true,
+        part,
     )
+}
+
+#[test]
+fn add_sub_mul_div_every_small_p_operand_pair_in_7_modes_0() -> Result<(), String> {
+    add_sub_mul_div_every_small_p_operand_pair_in_7_modes(0)
+}
+
+#[test]
+fn add_sub_mul_div_every_small_p_operand_pair_in_7_modes_1() -> Result<(), String> {
+    add_sub_mul_div_every_small_p_operand_pair_in_7_modes(1)
+}
+
+#[test]
+fn add_sub_mul_div_every_small_p_operand_pair_in_7_modes_2() -> Result<(), String> {
+    add_sub_mul_div_every_small_p_operand_pair_in_7_modes(2)
+}
+
+#[test]
+fn add_sub_mul_div_every_small_p_operand_pair_in_7_modes_3() -> Result<(), String> {
+    add_sub_mul_div_every_small_p_operand_pair_in_7_modes(3)
+}
+
+#[test]
+fn add_sub_at_the_top_of_the_range_overflow_in_7_modes_0() -> Result<(), String> {
+    add_sub_at_the_top_of_the_range_overflow_in_7_modes(0)
+}
+
+#[test]
+fn add_sub_at_the_top_of_the_range_overflow_in_7_modes_1() -> Result<(), String> {
+    add_sub_at_the_top_of_the_range_overflow_in_7_modes(1)
+}
+
+#[test]
+fn add_sub_at_the_top_of_the_range_overflow_in_7_modes_2() -> Result<(), String> {
+    add_sub_at_the_top_of_the_range_overflow_in_7_modes(2)
+}
+
+#[test]
+fn add_sub_at_the_top_of_the_range_overflow_in_7_modes_3() -> Result<(), String> {
+    add_sub_at_the_top_of_the_range_overflow_in_7_modes(3)
+}
+
+#[test]
+fn mul_div_at_the_top_of_the_range_overflow_in_7_modes_0() -> Result<(), String> {
+    mul_div_at_the_top_of_the_range_overflow_in_7_modes(0)
+}
+
+#[test]
+fn mul_div_at_the_top_of_the_range_overflow_in_7_modes_1() -> Result<(), String> {
+    mul_div_at_the_top_of_the_range_overflow_in_7_modes(1)
+}
+
+#[test]
+fn mul_div_at_the_top_of_the_range_overflow_in_7_modes_2() -> Result<(), String> {
+    mul_div_at_the_top_of_the_range_overflow_in_7_modes(2)
+}
+
+#[test]
+fn mul_div_at_the_top_of_the_range_overflow_in_7_modes_3() -> Result<(), String> {
+    mul_div_at_the_top_of_the_range_overflow_in_7_modes(3)
 }

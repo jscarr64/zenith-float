@@ -116,6 +116,25 @@ fn top_precisions() -> Result<Vec<usize>, String> {
     Ok(v)
 }
 
+/// One quarter of the top precisions (index mod 4), for splitting the heavy tests below:
+/// sequential, this binary was 343 s in debug (measured 2026-12-24, threads=4; it did not
+/// finish in the logs4 90 min debug step), with binary_ops / sqr_div / every_public_entry
+/// as stragglers on single threads. Split, RUST_TEST_THREADS=4 runs the parts in parallel;
+/// every precision, op and mode still runs.
+fn top_precisions_part(part: usize) -> Result<Vec<usize>, String> {
+    let all = top_precisions()?;
+    let v: Vec<usize> = all
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| i % 4 == part)
+        .map(|(_, p)| p)
+        .collect();
+    if v.is_empty() {
+        return Err(format!("part {part} has no top precisions"));
+    }
+    Ok(v)
+}
+
 /// Precisions above the ceiling (and 0): always `InvalidArgument`.
 fn bad_precisions() -> Result<Vec<usize>, String> {
     let w = WORD_BIT_SIZE;
@@ -155,9 +174,10 @@ fn invalid(what: &str, r: &ExactNum) -> Result<(), String> {
 
 const SIGNED: [(i64, i64); 4] = [(12, 4), (-12, 4), (12, -4), (-12, -4)];
 
-#[test]
-fn binary_ops_at_the_top_of_the_precision_range_are_never_invalid() -> Result<(), String> {
-    for p in top_precisions()? {
+fn binary_ops_at_the_top_of_the_precision_range_are_never_invalid(
+    part: usize,
+) -> Result<(), String> {
+    for p in top_precisions_part(part)? {
         let d = MAX_PRECISION.checked_sub(p).ok_or("d")?;
         for op in &BINS {
             for (a, b) in SIGNED.into_iter().chain([(0, 4), (12, 0), (0, 0)]) {
@@ -182,9 +202,8 @@ fn binary_ops_at_the_top_of_the_precision_range_are_never_invalid() -> Result<()
     Ok(())
 }
 
-#[test]
-fn sqr_div_exact_and_siblings_at_the_top_are_never_invalid() -> Result<(), String> {
-    for p in top_precisions()? {
+fn sqr_div_exact_and_siblings_at_the_top_are_never_invalid(part: usize) -> Result<(), String> {
+    for p in top_precisions_part(part)? {
         let d = MAX_PRECISION.checked_sub(p).ok_or("d")?;
         for rm in MODES {
             let at = format!("p=MAX-{d} {rm:?}");
@@ -443,10 +462,9 @@ fn parse_with_usize_max_takes_the_precision_of_the_numeral() -> Result<(), Strin
     Ok(())
 }
 
-#[test]
-fn every_public_entry_accepts_a_top_precision() -> Result<(), String> {
+fn every_public_entry_accepts_a_top_precision(part: usize) -> Result<(), String> {
     let mut cc = Consts::new().map_err(|e| format!("{e:?}"))?;
-    for p in top_precisions()? {
+    for p in top_precisions_part(part)? {
         let d = MAX_PRECISION.checked_sub(p).ok_or("d")?;
         for rm in [
             RoundingMode::ToEven,
@@ -492,4 +510,64 @@ fn every_public_entry_rejects_a_precision_outside_the_range() -> Result<(), Stri
         }
     }
     Ok(())
+}
+
+#[test]
+fn binary_ops_at_the_top_of_the_precision_range_are_never_invalid_0() -> Result<(), String> {
+    binary_ops_at_the_top_of_the_precision_range_are_never_invalid(0)
+}
+
+#[test]
+fn binary_ops_at_the_top_of_the_precision_range_are_never_invalid_1() -> Result<(), String> {
+    binary_ops_at_the_top_of_the_precision_range_are_never_invalid(1)
+}
+
+#[test]
+fn binary_ops_at_the_top_of_the_precision_range_are_never_invalid_2() -> Result<(), String> {
+    binary_ops_at_the_top_of_the_precision_range_are_never_invalid(2)
+}
+
+#[test]
+fn binary_ops_at_the_top_of_the_precision_range_are_never_invalid_3() -> Result<(), String> {
+    binary_ops_at_the_top_of_the_precision_range_are_never_invalid(3)
+}
+
+#[test]
+fn sqr_div_exact_and_siblings_at_the_top_are_never_invalid_0() -> Result<(), String> {
+    sqr_div_exact_and_siblings_at_the_top_are_never_invalid(0)
+}
+
+#[test]
+fn sqr_div_exact_and_siblings_at_the_top_are_never_invalid_1() -> Result<(), String> {
+    sqr_div_exact_and_siblings_at_the_top_are_never_invalid(1)
+}
+
+#[test]
+fn sqr_div_exact_and_siblings_at_the_top_are_never_invalid_2() -> Result<(), String> {
+    sqr_div_exact_and_siblings_at_the_top_are_never_invalid(2)
+}
+
+#[test]
+fn sqr_div_exact_and_siblings_at_the_top_are_never_invalid_3() -> Result<(), String> {
+    sqr_div_exact_and_siblings_at_the_top_are_never_invalid(3)
+}
+
+#[test]
+fn every_public_entry_accepts_a_top_precision_0() -> Result<(), String> {
+    every_public_entry_accepts_a_top_precision(0)
+}
+
+#[test]
+fn every_public_entry_accepts_a_top_precision_1() -> Result<(), String> {
+    every_public_entry_accepts_a_top_precision(1)
+}
+
+#[test]
+fn every_public_entry_accepts_a_top_precision_2() -> Result<(), String> {
+    every_public_entry_accepts_a_top_precision(2)
+}
+
+#[test]
+fn every_public_entry_accepts_a_top_precision_3() -> Result<(), String> {
+    every_public_entry_accepts_a_top_precision(3)
 }
