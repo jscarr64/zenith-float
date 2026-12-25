@@ -971,7 +971,6 @@ fn la2_logdet_ceiling_rows() -> Result<(), String> {
     Ok(())
 }
 
-// Held child module (HOLD.md at the repo root): not compiled; the mod line stays here, commented.
-// HOLD H09: mod harper_la_fact;
+mod harper_la_fact;
 
 mod held_logdet_reds;
