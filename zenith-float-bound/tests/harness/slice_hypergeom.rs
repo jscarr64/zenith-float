@@ -4,7 +4,7 @@
 //! (scripts/gen_hypergeom_goldens.py: python-flint arb corner brackets over the clipped input
 //! rectangle, mpmath sampled inside), plus hand rows for domain edges, the precision ceiling
 //! and radius shrinkage.
-//! COVERS: Ball::ei Ball::e1 Ball::expint_en Ball::airy_ai Ball::airy_bi Ball::airy_ai_prime Ball::airy_bi_prime
+//! COVERS: Ball::ei Ball::e1 Ball::expint_en Ball::airy_ai Ball::airy_bi Ball::airy_ai_prime Ball::airy_bi_prime Ball::hyp2f1
 
 use std::fs;
 
@@ -18,7 +18,7 @@ use zenith_float_bound::tri::Tri;
 use zenith_float_bound::MAX_PRECISION;
 use zenith_float_num::ExactNum;
 
-const GOLD_ROWS: usize = 285;
+const GOLD_ROWS: usize = 347;
 
 fn num(v: i64) -> ExactNum {
     ExactNum::from(v)
@@ -141,6 +141,12 @@ fn call(
         "airy_bi" => a.airy_bi(prec),
         "airy_ai_prime" => a.airy_ai_prime(prec),
         "airy_bi_prime" => a.airy_bi_prime(prec),
+        "hyp2f1" => {
+            let b = args.get(1).ok_or_else(bad_call)?;
+            let c = args.get(2).ok_or_else(bad_call)?;
+            let z = args.get(3).ok_or_else(bad_call)?;
+            a.hyp2f1(b, c, z, prec, policy)
+        }
         _ => Err(bad_call()),
     }
 }
@@ -455,5 +461,135 @@ fn hypergeom_airy_edges() -> Result<(), String> {
     if b.contains(at_lo.mid()) != Tri::True {
         return Err("airy_ai wide ball misses Ai(-5/2) midpoint".to_string());
     }
+    Ok(())
+}
+
+/// 16.S4a.2/16.S4a.5: `InvalidArgument` for bad `prec` before domain checks, exact specials at
+/// the ceiling, in-domain ceiling `Resource`, domain/clip/resource edges, and radius shrinkage
+/// in the exact-point, series, Pfaff and connection regions (shrink balls have radius 2^-300
+/// so the input radius does not dominate the prec rounding).
+#[test]
+fn hypergeom_hyp2f1_edges() -> Result<(), String> {
+    let strict = DomainPolicy::Strict;
+    let clip = DomainPolicy::Clip;
+    let zero = exact(num(0), 53)?;
+    let one = exact(num(1), 53)?;
+    let two = exact(num(2), 53)?;
+    let three = exact(num(3), 53)?;
+    let half_ball = exact(half(), 53)?;
+    for prec in [0, MAX_PRECISION + 1] {
+        if !matches!(
+            zero.hyp2f1(&one, &zero, &two, prec, &strict),
+            Err(BoundError::InvalidArgument { .. })
+        ) {
+            return Err(format!(
+                "hyp2f1 special prec {} not InvalidArgument first",
+                prec
+            ));
+        }
+    }
+    match zero.hyp2f1(&one, &zero, &two, MAX_PRECISION, &strict) {
+        Ok(b) if b.is_exact() && b.prec() == MAX_PRECISION && b.contains(&num(1)) == Tri::True => {}
+        got => return Err(format!("hyp2f1(0,1;0;2) at MAX_PRECISION: {:?}", got)),
+    }
+    if !matches!(
+        one.hyp2f1(&one, &two, &half_ball, MAX_PRECISION, &strict),
+        Err(BoundError::Resource { .. })
+    ) {
+        return Err("hyp2f1(1,1;2;1/2) at MAX_PRECISION not Resource".to_string());
+    }
+    for pol in [DomainPolicy::Strict, DomainPolicy::Clip] {
+        if !matches!(
+            one.hyp2f1(&one, &zero, &half_ball, 53, &pol),
+            Err(BoundError::Domain { .. })
+        ) {
+            return Err("hyp2f1 c pole domain".to_string());
+        }
+        if !matches!(
+            one.hyp2f1(&one, &two, &two, 53, &pol),
+            Err(BoundError::Domain { .. })
+        ) {
+            return Err("hyp2f1 z > 1 domain".to_string());
+        }
+        if !matches!(
+            one.hyp2f1(&one, &two, &one, 53, &pol),
+            Err(BoundError::Domain { .. })
+        ) {
+            return Err("hyp2f1 z = 1 divergent domain".to_string());
+        }
+    }
+    let a_neg = ball(
+        num(-1).ldexp(-1, 64, zenith_float_num::RoundingMode::ToEven),
+        rad_pow2(-10)?,
+        53,
+    )?;
+    let z_near_one = ball(
+        num(15).ldexp(-4, 64, zenith_float_num::RoundingMode::ToEven),
+        rad_pow2(-8)?,
+        53,
+    )?;
+    if !matches!(
+        a_neg.hyp2f1(&one, &two, &z_near_one, 53, &strict),
+        Err(BoundError::Resource { .. })
+    ) {
+        return Err("hyp2f1 near 1 not Resource".to_string());
+    }
+    let z_straddle = ball(num(-15), rad_pow2(-1)?, 53)?;
+    if !matches!(
+        one.hyp2f1(&two, &three, &z_straddle, 53, &strict),
+        Err(BoundError::Resource { .. })
+    ) {
+        return Err("hyp2f1 straddling -15 not Resource".to_string());
+    }
+    let z_clip = ball(num(1), rad_pow2(-8)?, 53)?;
+    if !matches!(
+        a_neg.hyp2f1(&one, &two, &z_clip, 53, &clip),
+        Err(BoundError::Resource { .. })
+    ) {
+        return Err("hyp2f1 clip above 1 not Resource".to_string());
+    }
+    if !matches!(
+        a_neg.hyp2f1(&one, &two, &z_clip, 53, &strict),
+        Err(BoundError::Domain { .. })
+    ) {
+        return Err("hyp2f1 strict above 1 not Domain".to_string());
+    }
+    let neg_one = exact(num(-1), 53)?;
+    shrink_check("hyp2f1(1,1;2;-1)", |prec| {
+        one.hyp2f1(&one, &two, &neg_one, prec, &strict)
+    })?;
+    let a_ball = ball(half(), rad_pow2(-300)?, 53)?;
+    let b_ball = ball(
+        num(3).ldexp(-1, 64, zenith_float_num::RoundingMode::ToEven),
+        rad_pow2(-300)?,
+        53,
+    )?;
+    let c_ball = ball(
+        num(5).ldexp(-2, 64, zenith_float_num::RoundingMode::ToEven),
+        rad_pow2(-300)?,
+        53,
+    )?;
+    let z_half = ball(half(), rad_pow2(-300)?, 53)?;
+    shrink_check("hyp2f1 series ball", |prec| {
+        a_ball.hyp2f1(&b_ball, &c_ball, &z_half, prec, &strict)
+    })?;
+    let z_pfaff = ball(num(-2), rad_pow2(-300)?, 53)?;
+    shrink_check("hyp2f1 Pfaff ball", |prec| {
+        one.hyp2f1(&two, &three, &z_pfaff, prec, &strict)
+    })?;
+    let b_conn = ball(
+        num(5).ldexp(-2, 64, zenith_float_num::RoundingMode::ToEven),
+        rad_pow2(-300)?,
+        53,
+    )?;
+    let c_conn = ball(
+        num(5).ldexp(-1, 64, zenith_float_num::RoundingMode::ToEven),
+        rad_pow2(-300)?,
+        53,
+    )?;
+    let z_conn = ball(num(-20), rad_pow2(-300)?, 53)?;
+    shrink_check("hyp2f1 connection ball", |prec| {
+        a_ball.hyp2f1(&b_conn, &c_conn, &z_conn, prec, &strict)
+    })?;
     Ok(())
 }

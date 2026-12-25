@@ -535,6 +535,166 @@ def _selftest_airy():
     assert outcome("airy_ai", "none", [B(dy(0), None)], 53) == ("allreals",)
 
 SELFTESTS.append(_selftest_airy)
+# ---- Gaussian hypergeometric 2F1 (16.S4a.5) ----
+def _arb_hyp2f1(fn, xs):
+    a, b, c, z = (arb_of(x) for x in xs)
+    return z.hypgeom_2f1(a, b, c)
+
+def _mp_hyp2f1(fn, xs):
+    import mpmath
+    a, b, c, z = (mp_of(x) for x in xs)
+    return mpmath.hyp2f1(a, b, c, z)
+
+ARB_POINT["hyp2f1"] = _arb_hyp2f1
+MP_POINT["hyp2f1"] = _mp_hyp2f1
+
+def _exact_hyp2f1(fn, xs):
+    a, b, c, z = xs
+    if a == ZERO or b == ZERO or z == ZERO:
+        return ONE
+    return None
+
+EXACT_VALUE["hyp2f1"] = _exact_hyp2f1
+
+def _outcome_hyp2f1(fn, policy, balls, prec):
+    strict = policy == "strict"
+    a, b, c, z = balls
+    if (a[1] == ZERO and a[0] == ZERO) or (b[1] == ZERO and b[0] == ZERO) or (z[1] == ZERO and z[0] == ZERO):
+        return ("ok", ONE, ONE)
+    terms = [terminating_n(x) for x in (a, b)]
+    terms = [n for n in terms if n is not None]
+    if terms:
+        n = min(terms)
+        if exact_nonpos_int(c) and contains_terminating_pole(c, n):
+            return ("domain",)
+        if contains_terminating_pole(c, n):
+            return ("domain",) if strict else ("allreals",)
+        ivs = [interval(x) for x in balls]
+        if any(iv is None for iv in ivs):
+            return ("allreals",)
+        return ("ok",) + image(fn, ivs, prec)
+    all_exact = all(x[1] == ZERO for x in balls)
+    if (exact_nonpos_int(a) or exact_nonpos_int(b)) and not all_exact:
+        return ("resource",)
+    if exact_nonpos_int(c):
+        return ("domain",)
+    civ = interval(c)
+    if civ is None or contains_nonpos_int(civ):
+        return ("domain",) if strict else ("allreals",)
+    ziv = interval(z)
+    if ziv is not None and dy_cmp(ziv[0], ONE) > 0:
+        return ("domain",)
+    clip_above_one = ziv is None or dy_cmp(ziv[1], ONE) > 0
+    if clip_above_one and strict:
+        return ("domain",)
+    if z[1] == ZERO and z[0] == ONE and a[1] == ZERO and b[1] == ZERO and c[1] == ZERO:
+        diff = dy_sub(dy_sub(c[0], a[0]), b[0])
+        if dy_cmp(diff, ZERO) <= 0:
+            return ("domain",)
+    if all_exact:
+        return ("ok",) + image(fn, [interval(x) for x in balls], prec)
+    ivs = [interval(x) for x in balls]
+    if any(iv is None for iv in ivs):
+        return ("domain",) if strict else ("allreals",)
+    a_iv, b_iv, c_iv, z_iv = ivs
+    z_hi_clipped = z_iv[1] if dy_cmp(z_iv[1], ONE) < 0 else ONE
+    positive = (dy_cmp(a_iv[0], ZERO) >= 0 and dy_cmp(b_iv[0], ZERO) >= 0
+                and dy_cmp(c_iv[0], ZERO) > 0 and dy_cmp(z_iv[0], ZERO) >= 0)
+    if positive:
+        reaches_one = dy_cmp(z_hi_clipped, ONE) >= 0
+        gauss = dy_sub(dy_sub(c_iv[0], a_iv[1]), b_iv[1])
+        if not reaches_one or dy_cmp(gauss, ZERO) > 0:
+            return ("ok",) + image(fn, [a_iv, b_iv, c_iv, (z_iv[0], z_hi_clipped)], prec)
+        if clip_above_one:
+            return ("resource",)
+    if clip_above_one:
+        return ("resource",)
+    bound = dy(15, -4)
+    if dy_cmp(z_iv[1], bound) <= 0 and dy_cmp(z_iv[0], dy_neg(bound)) >= 0:
+        return ("ok",) + image(fn, ivs, prec)
+    if dy_cmp(z_iv[0], dy(-15)) >= 0 and dy_cmp(z_iv[1], dy(-1, -1)) <= 0:
+        return ("ok",) + image(fn, ivs, prec)
+    if dy_cmp(z_iv[1], dy(-15)) <= 0:
+        def iv_sub(x, y):
+            return (dy_sub(x[0], y[1]), dy_sub(x[1], y[0]))
+        gamma_ivs = [c_iv, iv_sub(b_iv, a_iv), b_iv, iv_sub(c_iv, a_iv),
+                     iv_sub(a_iv, b_iv), a_iv, iv_sub(c_iv, b_iv)]
+        if any(contains_nonpos_int(iv) for iv in gamma_ivs):
+            return ("resource",)
+        if contains_int(iv_sub(a_iv, b_iv)):
+            return ("resource",)
+        return ("ok",) + image(fn, ivs, prec)
+    return ("resource",)
+
+OUTCOME["hyp2f1"] = _outcome_hyp2f1
+
+def _rows_hyp2f1():
+    out = []
+    h = dy(1, -1)
+    pts = [
+        (dy(1), dy(1), dy(2), dy(-1)),
+        (h, h, dy(1), h),
+        (dy(1), dy(2), dy(3), h),
+        (dy(3, -1), dy(5, -2), dy(7, -2), dy(15, -4)),
+        (dy(1), dy(1), dy(2), dy(-20)),
+        (h, dy(5, -2), dy(5, -1), dy(-100)),
+        (h, h, dy(2), dy(1)),
+        (dy(1), dy(1), dy(3), dy(1)),
+        (dy(-2), dy(1), dy(3), dy(2)),
+        (dy(-3), dy(5, -2), dy(7, -2), dy(-4)),
+        (dy(0), dy(5), dy(0), dy(2)),
+        (dy(5), dy(0), dy(2), dy(-7)),
+        (dy(5), dy(7), dy(0), dy(0)),
+        (dy(2), dy(3), dy(7, -2), dy(-1, -1)),
+        (dy(-1, -1), dy(3, -1), dy(5, -2), dy(3, -2)),
+    ]
+    for prec in (53, 113):
+        for a, b, c, z in pts:
+            out.append(make_row("hyp2f1", "strict", prec, [B(a), B(b), B(c), B(z)]))
+    out.append(make_row("hyp2f1", "strict", 256, [B(dy(1)), B(dy(1)), B(dy(2)), B(dy(-1))]))
+    out.append(make_row("hyp2f1", "strict", 256, [B(h), B(dy(5, -2)), B(dy(5, -1)), B(dy(-100))]))
+    for prec in (1, 2):
+        out.append(make_row("hyp2f1", "strict", prec, [B(dy(1)), B(dy(1)), B(dy(2)), B(h)]))
+    r8, r10 = dy(1, -8), dy(1, -10)
+    out.append(make_row("hyp2f1", "strict", 53, [B(h, r10), B(dy(3, -1), r10), B(dy(5, -2), r10), B(h, r8)]))
+    out.append(make_row("hyp2f1", "strict", 113, [B(h, r10), B(dy(3, -1), r10), B(dy(5, -2), r10), B(h, r8)]))
+    out.append(make_row("hyp2f1", "strict", 53, [B(dy(3, -1), r10), B(dy(5, -2), r10), B(dy(7, -2), r10), B(dy(-1, -2), r8)]))
+    out.append(make_row("hyp2f1", "strict", 53, [B(dy(-1, -1), r10), B(dy(3, -1), r10), B(dy(5, -2), r10), B(dy(3, -2), r8)]))
+    out.append(make_row("hyp2f1", "strict", 53, [B(h, r10), B(h, r10), B(dy(2), r10), B(dy(15, -4), r8)]))
+    out.append(make_row("hyp2f1", "strict", 113, [B(h, r10), B(h, r10), B(dy(2), r10), B(dy(15, -4), r8)]))
+    out.append(make_row("hyp2f1", "clip", 53, [B(h, r10), B(h, r10), B(dy(2), r10), B(dy(1), r8)]))
+    out.append(make_row("hyp2f1", "strict", 53, [B(dy(1), r10), B(dy(2), r10), B(dy(3), r10), B(dy(-2), r8)]))
+    out.append(make_row("hyp2f1", "strict", 113, [B(dy(1), r10), B(dy(2), r10), B(dy(3), r10), B(dy(-10), r8)]))
+    out.append(make_row("hyp2f1", "strict", 53, [B(h, r10), B(dy(3, -1), r10), B(dy(5, -2), r10), B(dy(-29, -1), r8)]))
+    out.append(make_row("hyp2f1", "strict", 53, [B(h, r10), B(dy(5, -2), r10), B(dy(5, -1), r10), B(dy(-20), r8)]))
+    out.append(make_row("hyp2f1", "strict", 113, [B(h, r10), B(dy(5, -2), r10), B(dy(5, -1), r10), B(dy(-20), r8)]))
+    out.append(make_row("hyp2f1", "strict", 53, [B(dy(3, -1), r10), B(dy(3, -2), r10), B(dy(2), r10), B(dy(-100), dy(1, -6))]))
+    out.append(make_row("hyp2f1", "strict", 53, [B(dy(-2)), B(dy(1), r10), B(dy(3), r10), B(dy(3, -1), r8)]))
+    out.append(make_row("hyp2f1", "strict", 53, [B(dy(1)), B(dy(1)), B(dy(0)), B(h)]))
+    out.append(make_row("hyp2f1", "clip", 53, [B(dy(1)), B(dy(1)), B(dy(-2)), B(h)]))
+    out.append(make_row("hyp2f1", "strict", 53, [B(dy(1)), B(dy(1)), B(dy(1, -2), dy(1, -2)), B(h)]))
+    out.append(make_row("hyp2f1", "clip", 53, [B(dy(1)), B(dy(1)), B(dy(1, -2), dy(1, -2)), B(h)]))
+    out.append(make_row("hyp2f1", "strict", 53, [B(dy(1)), B(dy(1)), B(dy(2)), B(dy(2))]))
+    out.append(make_row("hyp2f1", "clip", 53, [B(dy(1)), B(dy(1)), B(dy(2)), B(dy(2))]))
+    out.append(make_row("hyp2f1", "strict", 53, [B(dy(1)), B(dy(1)), B(dy(2)), B(dy(1))]))
+    out.append(make_row("hyp2f1", "clip", 53, [B(dy(1)), B(dy(1)), B(dy(2)), B(dy(1))]))
+    out.append(make_row("hyp2f1", "strict", 53, [B(dy(-1, -1), r10), B(dy(1), r10), B(dy(2), r10), B(dy(15, -4), r8)]))
+    out.append(make_row("hyp2f1", "strict", 53, [B(dy(1), r10), B(dy(2), r10), B(dy(3), r10), B(dy(-15), dy(1, -2))]))
+    out.append(make_row("hyp2f1", "strict", 53, [B(dy(1), r10), B(dy(2), r10), B(dy(3), r10), B(dy(-20), r8)]))
+    out.append(make_row("hyp2f1", "clip", 53, [B(dy(-1, -1), r10), B(dy(1), r10), B(dy(2), r10), B(dy(1), r8)]))
+    out.append(make_row("hyp2f1", "strict", 53, [B(dy(1), None), B(dy(1)), B(dy(2)), B(h)]))
+    out.append(make_row("hyp2f1", "clip", 53, [B(dy(1), None), B(dy(1)), B(dy(2)), B(h)]))
+    return out
+
+ROW_BUILDERS.append(_rows_hyp2f1)
+
+def _selftest_hyp2f1():
+    h = dy(1, -1)
+    assert outcome("hyp2f1", "strict", [B(dy(1)), B(dy(1)), B(dy(0)), B(h)], 53) == ("domain",)
+    assert outcome("hyp2f1", "strict", [B(dy(0)), B(dy(5)), B(dy(0)), B(dy(2))], 53) == ("ok", ONE, ONE)
+    assert outcome("hyp2f1", "strict", [B(dy(1)), B(dy(2)), B(dy(3)), B(dy(-20), dy(1, -8))], 53) == ("resource",)
+
+SELFTESTS.append(_selftest_hyp2f1)
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv))

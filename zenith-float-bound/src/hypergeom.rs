@@ -188,12 +188,60 @@ fn round_w(x: &ExactNum, p: Precision, rm: RoundingMode) -> ExactNum {
     num(1).mul_w(x, p, rm)
 }
 
+/// A copy of the ball `x` at precision `prec` (`Ball` and `Mag` are not `Clone`; the midpoint is
+/// copied exactly and the radius rebuilt from its canonical parts, so the set is unchanged).
+fn clone_ball(x: &Ball, prec: Precision) -> BoundResult<Ball> {
+    let rad = if x.rad().is_infinity() {
+        Mag::infinity()
+    } else if x.rad().is_zero() {
+        Mag::zero()
+    } else {
+        match (x.rad().mant(), x.rad().exp()) {
+            (Some(mant), Some(exp)) => Mag::finite(mant, exp)?,
+            _ => Mag::infinity(),
+        }
+    };
+    Ball::from_mid_rad_w(copy_num(x.mid()), rad, prec)
+}
+
 /// A ball at working precision `wp` re-expressed at public `prec` through its outward endpoints.
 fn ball_to_prec(op: &'static str, x: &Ball, prec: Precision) -> BoundResult<Ball> {
     match endpoints(op, x, prec)? {
         Some((lo, hi)) => result_interval(op, &lo, &hi, prec),
         None => Ball::all_reals(prec),
     }
+}
+
+/// `exp` of a ball at working precision `wp`, by directed kernel evaluation at the outward
+/// endpoints (monotone), for composition inside this slice without a second guard width.
+fn exp_ball(x: &Ball, wp: Precision) -> BoundResult<Ball> {
+    const OP: &str = "Ball::exp";
+    let Some((lo, hi)) = endpoints(OP, x, wp)? else {
+        return Ball::all_reals(wp);
+    };
+    let mut cc = consts(OP)?;
+    let l = Kernel::Exp.eval(&lo, wp, RoundingMode::Down, &mut cc);
+    let h = Kernel::Exp.eval(&hi, wp, RoundingMode::Up, &mut cc);
+    result_interval(OP, &l, &h, wp)
+}
+
+/// `ln` of a ball known to lie in `(0, inf)`, at working precision `wp`, by directed kernel
+/// evaluation at the outward endpoints, for composition without a second guard width.
+fn ln_ball(x: &Ball, wp: Precision) -> BoundResult<Ball> {
+    const OP: &str = "Ball::ln";
+    let Some((lo, hi)) = endpoints(OP, x, wp)? else {
+        return Ball::all_reals(wp);
+    };
+    if cmp(&lo, &num(0)) != Some(Ordering::Greater) {
+        return Err(resource(
+            OP,
+            "endpoint cannot be represented inside (0, inf)",
+        ));
+    }
+    let mut cc = consts(OP)?;
+    let l = Kernel::Ln.eval(&lo, wp, RoundingMode::Down, &mut cc);
+    let h = Kernel::Ln.eval(&hi, wp, RoundingMode::Up, &mut cc);
+    result_interval(OP, &l, &h, wp)
 }
 
 /// `2^EXPONENT_MIN`, the widening for a radius below zenith-float's range (as in slice S4b): such
@@ -312,6 +360,34 @@ fn result_interval(
     }
     let rad = Mag::from_exact_num(&above).max(Mag::from_exact_num(&below));
     Ball::from_mid_rad_w(mid, rad, prec)
+}
+
+/// The radius of `x` as an `ExactNum` upper bound at `wp` (a tiny radius below zenith-float's
+/// range is widened to `2^EXPONENT_MIN`, as in `endpoints`).
+fn radius_up(op: &'static str, x: &Ball, wp: Precision) -> BoundResult<ExactNum> {
+    if x.rad().is_zero() {
+        return Ok(num(0));
+    }
+    match x.rad().to_exact_num() {
+        Ok(v) => Ok(round_w(&v, wp, RoundingMode::Up)),
+        Err(_) => match x.rad().exp() {
+            Some(e) if e > 0 => Ok(num(1).ldexp_w(1 << 20, wp, RoundingMode::Up)),
+            Some(_) | None => tiny_radius().ok_or_else(|| resource(op, "tiny radius")),
+        },
+    }
+}
+
+/// The ball `x` widened by `delta >= 0` (a proven tail or remainder bound), at precision `prec`.
+fn widen_ball(op: &'static str, x: &Ball, delta: &ExactNum, prec: Precision) -> BoundResult<Ball> {
+    let b = clone_ball(x, prec)?;
+    let (mid, rad, _) = b.into_parts();
+    if !finite(delta) || delta.is_negative() {
+        return Err(resource(
+            op,
+            "widening bound is not a finite nonnegative value",
+        ));
+    }
+    Ball::from_mid_rad_w(mid, rad.add_up(&Mag::from_exact_num(delta)), prec)
 }
 
 /// Certified enclosure of a function over `[lo, hi]` by subdivision (16.S4a.2): split into `2^k`
@@ -880,11 +956,586 @@ fn airy_second_bound(
     }
 }
 
+/// Stated terminating-series cap: an exact numerator parameter `-n` with `n` above this is
+/// certified only when every argument is an exact point (16.S4a.5, 16.S4a.6).
+const MAX_TERMINATING: usize = 4096;
+
+/// Whether the ball contains a non-positive integer, decided on outward endpoints at 64 bits
+/// (an unbounded ball contains one). Outward endpoints only widen, so a `false` answer is
+/// exact; a `true` answer near a pole is the stated conservative outcome.
+fn contains_nonpos_int(op: &'static str, x: &Ball) -> bool {
+    match endpoints(op, x, 64) {
+        Ok(Some((lo, hi))) => {
+            if cmp(&lo, &num(0)) == Some(Ordering::Greater) {
+                return false;
+            }
+            let k = ceil_num(&lo);
+            cmp(&k, &num(0)) != Some(Ordering::Greater) && cmp(&k, &hi) != Some(Ordering::Greater)
+        }
+        _ => true,
+    }
+}
+
+/// Least integer `>= x`.
+fn ceil_num(x: &ExactNum) -> ExactNum {
+    neg_num(&neg_num(x).floor_ref())
+}
+
+/// Whether `[lo, hi]` contains an integer.
+fn interval_contains_int(lo: &ExactNum, hi: &ExactNum) -> bool {
+    cmp(&ceil_num(lo), hi) != Some(Ordering::Greater)
+}
+
+/// The exact point `-n` with `n <= MAX_TERMINATING`, as `Some(n)`.
+fn terminating_n(x: &Ball) -> Option<usize> {
+    if !x.rad().is_zero() || !x.mid().is_int() || cmp(x.mid(), &num(0)) == Some(Ordering::Greater) {
+        return None;
+    }
+    let n = neg_num(x.mid()).to_u64(RoundingMode::None).ok()?;
+    usize::try_from(n).ok().filter(|n| *n <= MAX_TERMINATING)
+}
+
+/// The exact point of a non-positive integer (any size).
+fn exact_nonpos_int(x: &Ball) -> bool {
+    x.rad().is_zero() && x.mid().is_int() && cmp(x.mid(), &num(0)) != Some(Ordering::Greater)
+}
+
+/// Whether the ball contains an integer in `{0, -1, ..., -(n - 1)}`, the poles a terminating
+/// series of length `n + 1` actually divides by. Outward endpoints, as
+/// [`contains_nonpos_int`].
+fn contains_terminating_pole(op: &'static str, x: &Ball, n: usize) -> bool {
+    if n == 0 {
+        return false;
+    }
+    match endpoints(op, x, 64) {
+        Ok(Some((lo, hi))) => {
+            let bottom = neg_num(&num(i64::try_from(n.saturating_sub(1)).unwrap_or(i64::MAX)));
+            let start = max_num(lo, bottom);
+            let top = min_num(hi, num(0));
+            cmp(&start, &top) != Some(Ordering::Greater) && interval_contains_int(&start, &top)
+        }
+        _ => true,
+    }
+}
+
+/// Which convergence regime a `pFq` series enclosure is proved in (16.S4a.5).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SeriesMode {
+    /// `p <= q`: entire, ratio majorant with target `1/2`.
+    Entire,
+    /// `p = q + 1` with `sup |z| < 1` certified by the caller: ratio majorant with target
+    /// `(1 + sup |z|) / 2`.
+    UnitDisk,
+}
+
+/// `sup |x|` over the ball, directed up at 160 bits; `Resource` when unbounded.
+fn sup_abs(op: &'static str, x: &Ball, wp: Precision) -> BoundResult<ExactNum> {
+    match endpoints(op, x, wp)? {
+        Some((lo, hi)) => Ok(round_w(
+            &max_num(abs_num(&lo), abs_num(&hi)),
+            160,
+            RoundingMode::Up,
+        )),
+        None => Err(resource(op, "unbounded series parameter or argument")),
+    }
+}
+
+/// `|x|` upper bound over the ball at `wp`, directed up.
+fn abs_ball_up(op: &'static str, x: &Ball, wp: Precision) -> BoundResult<ExactNum> {
+    let rad = radius_up(op, x, wp)?;
+    Ok(round_w(&abs_num(x.mid()), wp, RoundingMode::Up).add_w(&rad, wp, RoundingMode::Up))
+}
+
+/// The ratio majorant `M(k)` of the series tail proof, directed up at 160 bits, or `None`
+/// when `k <= B` (the majorant is not yet valid). For every `j >= k > B`, with
+/// `A = max sup |a_i|`, `B = max sup |b_j|`, `Z = sup |z|` over the input balls,
+/// `|t_{j+1} / t_j| <= Z (j + A)^p / ((j - B)^q (j + 1))` termwise. In the entire regime
+/// `p <= q` that is at most `Z ((j + A) / (j - B))^q / (j + 1)` (since `j + A >= 1`), and in
+/// the unit-disk regime `p = q + 1` it is `Z ((j + A) / (j - B))^q (j + A) / (j + 1)`, at most
+/// the same with `(j + A) / (j + 1)` replaced by `max(1, (k + A) / (k + 1))`. Each factor is
+/// decreasing in `j`, so `M(k)` bounds every later ratio and the tail from `t_k` is at most
+/// `|t_k| M(k) / (1 - M(k))` when `M(k) < 1`.
+fn ratio_majorant(
+    mode: SeriesMode,
+    q: usize,
+    sups: (&ExactNum, &ExactNum, &ExactNum),
+    k: usize,
+) -> Option<ExactNum> {
+    let (a_sup, b_sup, z_sup) = sups;
+    let k_num = num(i64::try_from(k).unwrap_or(i64::MAX));
+    let k_minus_b = copy_num(&k_num).sub_w(b_sup, 160, RoundingMode::Down);
+    if cmp(&k_minus_b, &num(0)) != Some(Ordering::Greater) {
+        return None;
+    }
+    let k_plus_a = k_num.add_w(a_sup, 160, RoundingMode::Up);
+    let base = copy_num(&k_plus_a).div_w(&k_minus_b, 160, RoundingMode::Up);
+    let pow = base.powi(q, 160, RoundingMode::Up);
+    let head = copy_num(z_sup).mul_w(&pow, 160, RoundingMode::Up);
+    let k1 = num(i64::try_from(k).unwrap_or(i64::MAX).saturating_add(1));
+    match mode {
+        SeriesMode::Entire => Some(head.div_w(&k1, 160, RoundingMode::Up)),
+        SeriesMode::UnitDisk => {
+            let ratio = k_plus_a.div_w(&k1, 160, RoundingMode::Up);
+            Some(head.mul_w(&max_num(num(1), ratio), 160, RoundingMode::Up))
+        }
+    }
+}
+
+/// Certified `pFq` series enclosure at working precision `wp` (16.S4a.5): terms
+/// `t_{k+1} = t_k prod(a_i + k) / prod(b_j + k) * z / (k + 1)` in ball arithmetic at `wp`,
+/// summed with the accumulated term scale `sum |t_k|`. With `finite_n = Some(n)` exactly the
+/// first `n + 1` terms are summed (a terminating polynomial, any `z`, tail zero). Otherwise
+/// summation stops when the proven tail bound `|t_k| M(k) / (1 - M(k))` (see
+/// [`ratio_majorant`]) is at most `scale * 2^-(wp + 8)`, and the sum is widened by that bound
+/// explicitly. The term cap `64 * wp + 65536` is a stated `Resource` refusal.
+fn pfq_series(
+    op: &'static str,
+    a: &[Ball],
+    b: &[Ball],
+    z: &Ball,
+    wp: Precision,
+    mode: SeriesMode,
+    finite_n: Option<usize>,
+) -> BoundResult<Ball> {
+    let (a_sup, b_sup, z_sup, rho) = if finite_n.is_some() {
+        (num(0), num(0), num(0), num(0))
+    } else {
+        let mut a_sup = num(0);
+        for x in a {
+            a_sup = max_num(a_sup, sup_abs(op, x, wp)?);
+        }
+        let mut b_sup = num(0);
+        for x in b {
+            b_sup = max_num(b_sup, sup_abs(op, x, wp)?);
+        }
+        let z_sup = sup_abs(op, z, wp)?;
+        let rho = match mode {
+            SeriesMode::Entire => num(1).ldexp_w(-1, 160, RoundingMode::Up),
+            SeriesMode::UnitDisk => {
+                if cmp(&z_sup, &num(1)) != Some(Ordering::Less) {
+                    return Err(resource(
+                        op,
+                        "series argument not certified inside the unit disk",
+                    ));
+                }
+                num(1)
+                    .add_w(&z_sup, 160, RoundingMode::Up)
+                    .ldexp_w(-1, 160, RoundingMode::Up)
+            }
+        };
+        (a_sup, b_sup, z_sup, rho)
+    };
+    let cap = wp
+        .checked_mul(64)
+        .and_then(|v| v.checked_add(65536))
+        .ok_or_else(|| resource(op, "series term cap"))?;
+    let mut sum = Ball::exact(num(1), wp)?;
+    let mut term = Ball::exact(num(1), wp)?;
+    let mut scale = num(1);
+    let mut k = 0usize;
+    loop {
+        if finite_n == Some(k) {
+            return Ok(sum);
+        }
+        if finite_n.is_none() {
+            if let Some(m) = ratio_majorant(mode, b.len(), (&a_sup, &b_sup, &z_sup), k) {
+                if cmp(&m, &rho) != Some(Ordering::Greater) {
+                    let denom = num(1).sub_w(&m, 160, RoundingMode::Down);
+                    if cmp(&denom, &num(0)) == Some(Ordering::Greater) {
+                        let tail = abs_ball_up(op, &term, wp)?.mul_w(
+                            &m.div_w(&denom, 192, RoundingMode::Up),
+                            192,
+                            RoundingMode::Up,
+                        );
+                        let shift = i64::try_from(wp)
+                            .unwrap_or(i64::MAX)
+                            .checked_add(8)
+                            .and_then(|v| v.checked_neg())
+                            .unwrap_or(i64::MIN);
+                        let target = copy_num(&scale).ldexp_w(shift, 192, RoundingMode::Down);
+                        if cmp(&tail, &target) != Some(Ordering::Greater) {
+                            return widen_ball(op, &sum, &tail, wp);
+                        }
+                    }
+                }
+            }
+        }
+        if k >= cap {
+            return Err(resource(op, "series term cap (16.S4a.5)"));
+        }
+        let k_ball = Ball::exact(num(i64::try_from(k).unwrap_or(i64::MAX)), wp)?;
+        let k1_ball = Ball::exact(
+            num(i64::try_from(k).unwrap_or(i64::MAX).saturating_add(1)),
+            wp,
+        )?;
+        let mut ratio = clone_ball(z, wp)?;
+        for x in a {
+            ratio = ratio.mul_w(&clone_ball(x, wp)?.add_w(&k_ball, wp)?, wp)?;
+        }
+        for x in b {
+            ratio = ratio.div_w(&clone_ball(x, wp)?.add_w(&k_ball, wp)?, wp)?;
+        }
+        ratio = ratio.div_w(&k1_ball, wp)?;
+        term = term.mul_w(&ratio, wp)?;
+        if !term.is_informative() {
+            // A denominator factor ball containing 0 (or overflow) makes every later term and
+            // the sum all reals, which encloses the value where it is defined.
+            return Ball::all_reals(wp);
+        }
+        scale = scale.add_w(&abs_ball_up(op, &term, wp)?, wp, RoundingMode::Up);
+        sum = sum.add_w(&clone_ball(&term, wp)?, wp)?;
+        if !sum.is_informative() {
+            return Ball::all_reals(wp);
+        }
+        k = k.saturating_add(1);
+    }
+}
+
+impl Ball {
+    /// Gauss hypergeometric function `2F1(self, b; c; z)` (CONTRACT 16.S4a.5), real stated
+    /// domain `z <= 1` (`z = 1` needs `c - a - b > 0`), `c` not a non-positive integer unless a
+    /// numerator parameter terminates the series first. Exact specials `a = 0`, `b = 0` or
+    /// `z = 0` return exactly `1` at every valid `prec`, stated convention even where another
+    /// argument sits on a pole or past the cut. A terminating exact `a = -n` or `b = -n`
+    /// (`n <= 4096`) is the finite polynomial series at any `z`, with `c` pole rules for the
+    /// poles actually divided by. Four exact points enclose by directed evaluation through the
+    /// correctly rounded `hypergeom_2f1` kernel, which carries the analytic continuation
+    /// `z < 1` and the Gauss value at `z = 1`. Non-exact balls enclose in the certified regions
+    /// of 16.S4a.5: the positive corner region (all sixteen directed corners), the series region
+    /// `|z| <= 15/16` (own series, proven tail), the Pfaff region `-15 <= z <= -1/2`, and the
+    /// `1/z` connection region `z <= -15` under its stated parameter conditions. Outside them
+    /// (non-exact near `1` outside the positive corner, straddling `z = -15`, connection
+    /// conditions failing) the call is a stated `Resource` refusal, never a heuristic radius.
+    ///
+    /// # Errors
+    /// `InvalidArgument` when `prec` is outside `MIN_PRECISION..=MAX_PRECISION` (checked first);
+    /// `Domain` per `policy` (exact pole or past-cut point under both, containing one under
+    /// `Strict`, all reals under `Clip` where the clipped image is unbounded); `Resource` at
+    /// the ceiling and in the stated uncertified regions.
+    pub fn hyp2f1(
+        &self,
+        b: &Ball,
+        c: &Ball,
+        z: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::hyp2f1";
+        let a = self;
+        check_prec(OP, prec)?;
+        let strict = is_strict(policy);
+        if exact_point(a, 0) || exact_point(b, 0) || exact_point(z, 0) {
+            return Ball::exact(num(1), prec);
+        }
+        let ta = terminating_n(a);
+        let tb = terminating_n(b);
+        if ta.is_some() || tb.is_some() {
+            let n = match (ta, tb) {
+                (Some(x), Some(y)) => x.min(y),
+                (Some(x), None) => x,
+                (None, Some(y)) => y,
+                (None, None) => 0,
+            };
+            if exact_nonpos_int(c) && contains_terminating_pole(OP, c, n) {
+                return Err(domain(OP, "c pole divided by the terminating series"));
+            }
+            if contains_terminating_pole(OP, c, n) {
+                return unbounded(OP, prec, strict);
+            }
+            let wp = working_prec(OP, prec)?;
+            let sum = pfq_series(
+                OP,
+                &[clone_ball(a, wp)?, clone_ball(b, wp)?],
+                &[clone_ball(c, wp)?],
+                z,
+                wp,
+                SeriesMode::Entire,
+                Some(n),
+            )?;
+            return ball_to_prec(OP, &sum, prec);
+        }
+        if (exact_nonpos_int(a) || exact_nonpos_int(b))
+            && !(a.rad().is_zero() && b.rad().is_zero() && c.rad().is_zero() && z.rad().is_zero())
+        {
+            return Err(resource(
+                OP,
+                "terminating parameter beyond the stated cap with a non-exact argument",
+            ));
+        }
+        if exact_nonpos_int(c) {
+            return Err(domain(OP, "c is a non-positive integer"));
+        }
+        if contains_nonpos_int(OP, c) {
+            return unbounded(OP, prec, strict);
+        }
+        let (z_lo_sign, z_hi_sign) = endpoint_signs(z, 1);
+        if z_lo_sign == Ordering::Greater {
+            return Err(domain(OP, "z past the branch cut (z > 1)"));
+        }
+        let clip_above = z_hi_sign == Ordering::Greater;
+        if clip_above && strict {
+            return Err(domain(OP, "z reaches past the branch cut (z > 1)"));
+        }
+        if exact_point(z, 1) && a.rad().is_zero() && b.rad().is_zero() && c.rad().is_zero() {
+            let diff = c.mid().sub_full_prec(a.mid()).sub_full_prec(b.mid());
+            if cmp(&diff, &num(0)) != Some(Ordering::Greater) {
+                return Err(domain(OP, "z = 1 with c - a - b <= 0 diverges"));
+            }
+        }
+        let wp = working_prec(OP, prec)?;
+        if a.rad().is_zero() && b.rad().is_zero() && c.rad().is_zero() && z.rad().is_zero() {
+            let mut cc = consts(OP)?;
+            let l =
+                a.mid()
+                    .hypergeom_2f1(b.mid(), c.mid(), z.mid(), wp, RoundingMode::Down, &mut cc);
+            let h = a
+                .mid()
+                .hypergeom_2f1(b.mid(), c.mid(), z.mid(), wp, RoundingMode::Up, &mut cc);
+            return result_interval(OP, &l, &h, prec);
+        }
+        let (Some(ai), Some(bi), Some(ci), Some(zi)) = (
+            endpoints(OP, a, prec)?,
+            endpoints(OP, b, prec)?,
+            endpoints(OP, c, prec)?,
+            endpoints(OP, z, prec)?,
+        ) else {
+            return unbounded(OP, prec, strict);
+        };
+        // Positive corner region: series terms are nonnegative and monotone in each argument
+        // (increasing in a, b, z; decreasing in c); all sixteen corners are evaluated so the
+        // hull does not rely on the sign of any one monotonicity.
+        let gauss = ci.0.sub_full_prec(&ai.1).sub_full_prec(&bi.1);
+        let gauss_ok = cmp(&gauss, &num(0)) == Some(Ordering::Greater);
+        if cmp(&ai.0, &num(0)) != Some(Ordering::Less)
+            && cmp(&bi.0, &num(0)) != Some(Ordering::Less)
+            && cmp(&ci.0, &num(0)) == Some(Ordering::Greater)
+            && cmp(&zi.0, &num(0)) != Some(Ordering::Less)
+            && (cmp(&zi.1, &num(1)) == Some(Ordering::Less) || gauss_ok)
+        {
+            if clip_above && !gauss_ok {
+                return Err(resource(
+                    OP,
+                    "clipped above z = 1 without the Gauss condition (16.S4a.5)",
+                ));
+            }
+            return corner_hull_hyp2f1(OP, &ai, &bi, &ci, &zi, wp, prec);
+        }
+        if clip_above {
+            return Err(resource(
+                OP,
+                "clipped above z = 1 outside the positive corner region (16.S4a.5)",
+            ));
+        }
+        let fifteen_sixteenths = num(15).ldexp_w(-4, 64, RoundingMode::Down);
+        if cmp(&zi.0, &neg_num(&fifteen_sixteenths)) != Some(Ordering::Less)
+            && cmp(&zi.1, &fifteen_sixteenths) != Some(Ordering::Greater)
+        {
+            let sum = pfq_series(
+                OP,
+                &[clone_ball(a, wp)?, clone_ball(b, wp)?],
+                &[clone_ball(c, wp)?],
+                z,
+                wp,
+                SeriesMode::UnitDisk,
+                None,
+            )?;
+            return ball_to_prec(OP, &sum, prec);
+        }
+        if cmp(&zi.0, &num(-15)) != Some(Ordering::Less)
+            && cmp(&zi.1, &num(-1).ldexp_w(-1, 64, RoundingMode::Down)) != Some(Ordering::Greater)
+        {
+            let v = hyp2f1_pfaff(OP, a, b, c, z, wp)?;
+            return ball_to_prec(OP, &v, prec);
+        }
+        if cmp(&zi.1, &num(-15)) != Some(Ordering::Greater) {
+            let v = hyp2f1_connection(OP, a, b, c, z, wp)?;
+            return ball_to_prec(OP, &v, prec);
+        }
+        Err(resource(
+            OP,
+            "non-exact ball outside the certified regions (16.S4a.5)",
+        ))
+    }
+}
+
+/// Hull of the sixteen directed corner values in the positive corner region, `z` clipped at 1.
+fn corner_hull_hyp2f1(
+    op: &'static str,
+    ai: &Interval,
+    bi: &Interval,
+    ci: &Interval,
+    zi: &Interval,
+    wp: Precision,
+    prec: Precision,
+) -> BoundResult<Ball> {
+    let z_hi = min_num(copy_num(&zi.1), num(1));
+    let mut cc = consts(op)?;
+    let mut l: Option<ExactNum> = None;
+    let mut h: Option<ExactNum> = None;
+    for av in [&ai.0, &ai.1] {
+        for bv in [&bi.0, &bi.1] {
+            for cv in [&ci.0, &ci.1] {
+                for zv in [&zi.0, &z_hi] {
+                    let down = av.hypergeom_2f1(bv, cv, zv, wp, RoundingMode::Down, &mut cc);
+                    let up = av.hypergeom_2f1(bv, cv, zv, wp, RoundingMode::Up, &mut cc);
+                    if down.is_nan() || up.is_nan() {
+                        return Err(resource(op, "kernel returned NaN at a corner"));
+                    }
+                    l = Some(match l {
+                        None => down,
+                        Some(v) => min_num(v, down),
+                    });
+                    h = Some(match h {
+                        None => up,
+                        Some(v) => max_num(v, up),
+                    });
+                }
+            }
+        }
+    }
+    match (l, h) {
+        (Some(l), Some(h)) => result_interval(op, &l, &h, prec),
+        _ => Err(resource(op, "corner hull")),
+    }
+}
+
+/// Pfaff transformation `2F1(a,b;c;z) = (1-z)^-a 2F1(a,c-b;c;z/(z-1))` composed from certified
+/// balls at `wp`, for `-15 <= z <= -1/2` so `w = z/(z-1)` lies in `[1/3, 15/16]`.
+fn hyp2f1_pfaff(
+    op: &'static str,
+    a: &Ball,
+    b: &Ball,
+    c: &Ball,
+    z: &Ball,
+    wp: Precision,
+) -> BoundResult<Ball> {
+    let one = Ball::exact(num(1), wp)?;
+    let w = clone_ball(z, wp)?.div_w(&clone_ball(z, wp)?.sub_w(&one, wp)?, wp)?;
+    let one_minus_z = Ball::exact(num(1), wp)?.sub_w(&clone_ball(z, wp)?, wp)?;
+    let exponent = clone_ball(a, wp)?
+        .negated()
+        .mul_w(&ln_ball(&one_minus_z, wp).map_err(|e| e.with_op(op))?, wp)?;
+    let prefactor = exp_ball(&exponent, wp).map_err(|e| e.with_op(op))?;
+    let c_minus_b = clone_ball(c, wp)?.sub_w(&clone_ball(b, wp)?, wp)?;
+    let inner = pfq_series(
+        op,
+        &[clone_ball(a, wp)?, c_minus_b],
+        &[clone_ball(c, wp)?],
+        &w,
+        wp,
+        SeriesMode::UnitDisk,
+        None,
+    )?;
+    prefactor.mul_w(&inner, wp).map_err(|e| e.with_op(op))
+}
+
+/// A certified `Gamma(x)` ball at `wp` for the connection formula; a gamma `Domain` (argument
+/// reaching a pole the caller already excluded on outward endpoints) becomes `Resource`, since
+/// the hypergeometric value itself may be defined.
+fn gamma_ball(op: &'static str, x: &Ball, wp: Precision) -> BoundResult<Ball> {
+    clone_ball(x, wp)?
+        .gamma(wp, &DomainPolicy::Strict)
+        .map_err(|e| {
+            if matches!(e, BoundError::Domain { .. }) {
+                resource(op, "connection gamma argument reaches a pole (16.S4a.5)")
+            } else {
+                e.with_op(op)
+            }
+        })
+}
+
+/// `1/z` connection formula (DLMF 15.8.2) for `z <= -15`, composed from certified gamma balls
+/// (slice S4c), `exp(-a ln(-z))` / `exp(-b ln(-z))`, and own series at `1/z` in `[-1/15, 0)`.
+/// Stated conditions, checked here: every gamma argument (`c`, `b-a`, `b`, `c-a`, `a-b`, `a`,
+/// `c-b`) excludes non-positive integers and `a - b` contains no integer; failure is
+/// `Resource`. Gamma composition runs at `wp`, so within 64 bits of the ceiling this region is
+/// `Resource` (16.S4a.5).
+fn hyp2f1_connection(
+    op: &'static str,
+    a: &Ball,
+    b: &Ball,
+    c: &Ball,
+    z: &Ball,
+    wp: Precision,
+) -> BoundResult<Ball> {
+    let b_minus_a = clone_ball(b, wp)?.sub_w(&clone_ball(a, wp)?, wp)?;
+    let a_minus_b = clone_ball(a, wp)?.sub_w(&clone_ball(b, wp)?, wp)?;
+    let c_minus_a = clone_ball(c, wp)?.sub_w(&clone_ball(a, wp)?, wp)?;
+    let c_minus_b = clone_ball(c, wp)?.sub_w(&clone_ball(b, wp)?, wp)?;
+    for x in [c, &b_minus_a, b, &c_minus_a, &a_minus_b, a, &c_minus_b] {
+        if contains_nonpos_int(op, x) {
+            return Err(resource(
+                op,
+                "connection gamma argument contains a non-positive integer (16.S4a.5)",
+            ));
+        }
+    }
+    match endpoints(op, &a_minus_b, 64)? {
+        Some((lo, hi)) if !interval_contains_int(&lo, &hi) => {}
+        _ => {
+            return Err(resource(
+                op,
+                "connection requires a - b to contain no integer (16.S4a.5)",
+            ))
+        }
+    }
+    let g_c = gamma_ball(op, c, wp)?;
+    let pref1 = clone_ball(&g_c, wp)?
+        .mul_w(&gamma_ball(op, &b_minus_a, wp)?, wp)?
+        .div_w(&gamma_ball(op, b, wp)?, wp)?
+        .div_w(&gamma_ball(op, &c_minus_a, wp)?, wp)?;
+    let pref2 = g_c
+        .mul_w(&gamma_ball(op, &a_minus_b, wp)?, wp)?
+        .div_w(&gamma_ball(op, a, wp)?, wp)?
+        .div_w(&gamma_ball(op, &c_minus_b, wp)?, wp)?;
+    let inv_z = Ball::exact(num(1), wp)?.div_w(&clone_ball(z, wp)?, wp)?;
+    let neg_z = clone_ball(z, wp)?.negated();
+    let ln_neg_z = ln_ball(&neg_z, wp).map_err(|e| e.with_op(op))?;
+    let pow_a = exp_ball(&clone_ball(a, wp)?.negated().mul_w(&ln_neg_z, wp)?, wp)
+        .map_err(|e| e.with_op(op))?;
+    let pow_b = exp_ball(
+        &clone_ball(b, wp)?
+            .negated()
+            .mul_w(&clone_ball(&ln_neg_z, wp)?, wp)?,
+        wp,
+    )
+    .map_err(|e| e.with_op(op))?;
+    let a_minus_c1 = clone_ball(a, wp)?
+        .sub_w(&clone_ball(c, wp)?, wp)?
+        .add_w(&Ball::exact(num(1), wp)?, wp)?;
+    let a_minus_b1 = clone_ball(&a_minus_b, wp)?.add_w(&Ball::exact(num(1), wp)?, wp)?;
+    let b_minus_c1 = clone_ball(b, wp)?
+        .sub_w(&clone_ball(c, wp)?, wp)?
+        .add_w(&Ball::exact(num(1), wp)?, wp)?;
+    let b_minus_a1 = clone_ball(&b_minus_a, wp)?.add_w(&Ball::exact(num(1), wp)?, wp)?;
+    let series1 = pfq_series(
+        op,
+        &[clone_ball(a, wp)?, a_minus_c1],
+        &[a_minus_b1],
+        &inv_z,
+        wp,
+        SeriesMode::UnitDisk,
+        None,
+    )?;
+    let series2 = pfq_series(
+        op,
+        &[clone_ball(b, wp)?, b_minus_c1],
+        &[b_minus_a1],
+        &inv_z,
+        wp,
+        SeriesMode::UnitDisk,
+        None,
+    )?;
+    let term1 = pref1.mul_w(&pow_a, wp)?.mul_w(&series1, wp)?;
+    let term2 = pref2.mul_w(&pow_b, wp)?.mul_w(&series2, wp)?;
+    term1.add_w(&term2, wp).map_err(|e| e.with_op(op))
+}
+
 /// In-module checks of private helpers (mutate.sh runs only integration suites, so these back
 /// the harness, they do not replace it).
 #[cfg(test)]
 mod slice_hypergeom_unit {
-    use super::{num, result_interval};
+    use super::{contains_nonpos_int, interval_contains_int, num, result_interval, Ball, Mag};
     use crate::enclosure::Enclosure;
     use crate::tri::Tri;
 
@@ -913,5 +1564,42 @@ mod slice_hypergeom_unit {
         } else {
             Err(format!("{} lose an endpoint", bad.len()))
         }
+    }
+
+    #[test]
+    fn contains_nonpos_int_exact_touches() -> Result<(), String> {
+        use zenith_float_num::RoundingMode;
+        let mag =
+            |e: i64| Mag::finite(0x8000_0000_0000_0000, e).map_err(|err| format!("{:?}", err));
+        let mk = |m: i64, e: i64| -> Result<Ball, String> {
+            Ball::from_mid_rad(num(m), mag(e)?, 53).map_err(|err| format!("{:?}", err))
+        };
+        // [0, 2] contains 0; [1, 3] does not; exact -1 does; [-7/4, -5/4] does not.
+        if !contains_nonpos_int("test", &mk(1, 1)?) {
+            return Err("[0, 2] should contain 0".to_string());
+        }
+        if contains_nonpos_int("test", &mk(2, 1)?) {
+            return Err("[1, 3] should not contain a non-positive integer".to_string());
+        }
+        let exact_neg_one =
+            Ball::from_mid_rad(num(-1), Mag::zero(), 53).map_err(|err| format!("{:?}", err))?;
+        if !contains_nonpos_int("test", &exact_neg_one) {
+            return Err("exact -1 should contain itself".to_string());
+        }
+        let mid = num(-3).ldexp(-1, 64, RoundingMode::ToEven);
+        let b = Ball::from_mid_rad(mid, mag(-1)?, 53).map_err(|err| format!("{:?}", err))?;
+        if contains_nonpos_int("test", &b) {
+            return Err("[-7/4, -5/4] should not contain an integer".to_string());
+        }
+        if !interval_contains_int(&num(-3).ldexp(-1, 64, RoundingMode::ToEven), &num(-1)) {
+            return Err("[-3/2, -1] should contain -1".to_string());
+        }
+        if interval_contains_int(
+            &num(-7).ldexp(-2, 64, RoundingMode::ToEven),
+            &num(-5).ldexp(-2, 64, RoundingMode::ToEven),
+        ) {
+            return Err("[-7/4, -5/4] should not contain an integer".to_string());
+        }
+        Ok(())
     }
 }
