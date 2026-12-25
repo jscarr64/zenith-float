@@ -133,10 +133,18 @@ fn constant_balls_at_the_ceiling_match_main() -> Result<(), String> {
     check(&got, &PINS_CONST)
 }
 
-#[test]
-fn real_ball_guard_widths_at_the_ceiling_match_main() -> Result<(), String> {
+/// One precision of the real-ball rows. The three precisions sequential in one test were a
+/// straggler of the debug gate (logs4, ee9c19d0: ball 932 s, this and the matrix test still
+/// running after the other 22 tests finished); split by precision, RUST_TEST_THREADS=4 runs
+/// them in parallel. Every row and pin still runs.
+fn real_ball_guard_widths_at_the_ceiling_match_main(part: usize) -> Result<(), String> {
     let mut got = Vec::new();
-    for p in PRECS {
+    for p in PRECS
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| *i == part)
+        .map(|(_, p)| p)
+    {
         got.push((format!("powi7@{p}"), digest(&fat(p)?.powi(7, p))));
         got.push((
             format!("hypot@{p}"),
@@ -148,13 +156,19 @@ fn real_ball_guard_widths_at_the_ceiling_match_main() -> Result<(), String> {
             format!("{:?}", fat(p)?.contains(&x)),
         ));
     }
-    check(&got, &PINS_REAL)
+    check(&got, PINS_REAL.get(part * 3..part * 3 + 3).unwrap_or(&[]))
 }
 
-#[test]
-fn matrix_guard_widths_at_the_ceiling_match_main() -> Result<(), String> {
+/// One precision of the matrix rows; split by precision for the same straggler reason as
+/// `real_ball_guard_widths_at_the_ceiling_match_main` above. Every row and pin still runs.
+fn matrix_guard_widths_at_the_ceiling_match_main(part: usize) -> Result<(), String> {
     let mut got = Vec::new();
-    for p in PRECS {
+    for p in PRECS
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| *i == part)
+        .map(|(_, p)| p)
+    {
         let m = || -> Result<BallMat, String> {
             BallMat::from_balls(
                 2,
@@ -185,7 +199,37 @@ fn matrix_guard_widths_at_the_ceiling_match_main() -> Result<(), String> {
         got.push((format!("qr.r00@{p}"), entry(qr.r().get(0, 0), "r00")));
         got.push((format!("qr.r11@{p}"), entry(qr.r().get(1, 1), "r11")));
     }
-    check(&got, &PINS_MATRIX)
+    check(&got, PINS_MATRIX.get(part * 8..part * 8 + 8).unwrap_or(&[]))
+}
+
+#[test]
+fn real_ball_guard_widths_at_the_ceiling_match_main_0() -> Result<(), String> {
+    real_ball_guard_widths_at_the_ceiling_match_main(0)
+}
+
+#[test]
+fn real_ball_guard_widths_at_the_ceiling_match_main_1() -> Result<(), String> {
+    real_ball_guard_widths_at_the_ceiling_match_main(1)
+}
+
+#[test]
+fn real_ball_guard_widths_at_the_ceiling_match_main_2() -> Result<(), String> {
+    real_ball_guard_widths_at_the_ceiling_match_main(2)
+}
+
+#[test]
+fn matrix_guard_widths_at_the_ceiling_match_main_0() -> Result<(), String> {
+    matrix_guard_widths_at_the_ceiling_match_main(0)
+}
+
+#[test]
+fn matrix_guard_widths_at_the_ceiling_match_main_1() -> Result<(), String> {
+    matrix_guard_widths_at_the_ceiling_match_main(1)
+}
+
+#[test]
+fn matrix_guard_widths_at_the_ceiling_match_main_2() -> Result<(), String> {
+    matrix_guard_widths_at_the_ceiling_match_main(2)
 }
 
 /// `2^e`, exact.
