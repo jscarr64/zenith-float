@@ -4,7 +4,7 @@
 //! (scripts/gen_hypergeom_goldens.py: python-flint arb corner brackets over the clipped input
 //! rectangle, mpmath sampled inside), plus hand rows for domain edges, the precision ceiling
 //! and radius shrinkage.
-//! COVERS: Ball::ei Ball::e1 Ball::expint_en Ball::airy_ai Ball::airy_bi Ball::airy_ai_prime Ball::airy_bi_prime Ball::hyp2f1
+//! COVERS: Ball::ei Ball::e1 Ball::expint_en Ball::airy_ai Ball::airy_bi Ball::airy_ai_prime Ball::airy_bi_prime Ball::hyp2f1 Ball::hyp_pfq
 
 use std::fs;
 
@@ -18,7 +18,7 @@ use zenith_float_bound::tri::Tri;
 use zenith_float_bound::MAX_PRECISION;
 use zenith_float_num::ExactNum;
 
-const GOLD_ROWS: usize = 347;
+const GOLD_ROWS: usize = 404;
 
 fn num(v: i64) -> ExactNum {
     ExactNum::from(v)
@@ -113,6 +113,21 @@ fn want_contains(what: &str, b: &Ball, x: &ExactNum) -> Result<(), String> {
     }
 }
 
+/// A copy of a ball (`Ball` is not `Clone`), for building parameter slices in `call`.
+fn clone_for_call(x: &Ball) -> Result<Ball, BoundError> {
+    let rad = if x.rad().is_infinity() {
+        Mag::infinity()
+    } else if x.rad().is_zero() {
+        Mag::zero()
+    } else {
+        match (x.rad().mant(), x.rad().exp()) {
+            (Some(mant), Some(exp)) => Mag::finite(mant, exp)?,
+            _ => Mag::infinity(),
+        }
+    };
+    Ball::from_mid_rad(x.mid().add_full_prec(&num(0)), rad, x.prec())
+}
+
 fn bad_call() -> BoundError {
     BoundError::InvalidArgument {
         op: "slice_hypergeom harness",
@@ -146,6 +161,35 @@ fn call(
             let c = args.get(2).ok_or_else(bad_call)?;
             let z = args.get(3).ok_or_else(bad_call)?;
             a.hyp2f1(b, c, z, prec, policy)
+        }
+        _ if fn_name.starts_with("hyp_pfq_") => {
+            let mut parts = fn_name.split('_');
+            let shape = (
+                parts.next(),
+                parts.next(),
+                parts.next().and_then(|s| s.parse::<usize>().ok()),
+                parts.next().and_then(|s| s.parse::<usize>().ok()),
+            );
+            let (p, q) = match shape {
+                (Some("hyp"), Some("pfq"), Some(p), Some(q)) => (p, q),
+                _ => return Err(bad_call()),
+            };
+            let a_params: Vec<Ball> = args
+                .iter()
+                .skip(1)
+                .take(p)
+                .map(clone_for_call)
+                .collect::<Result<Vec<Ball>, BoundError>>()?;
+            let b_params: Vec<Ball> = args
+                .iter()
+                .skip(1 + p)
+                .take(q)
+                .map(clone_for_call)
+                .collect::<Result<Vec<Ball>, BoundError>>()?;
+            if a_params.len() != p || b_params.len() != q {
+                return Err(bad_call());
+            }
+            a.hyp_pfq(&a_params, &b_params, prec, policy)
         }
         _ => Err(bad_call()),
     }
@@ -590,6 +634,125 @@ fn hypergeom_hyp2f1_edges() -> Result<(), String> {
     let z_conn = ball(num(-20), rad_pow2(-300)?, 53)?;
     shrink_check("hyp2f1 connection ball", |prec| {
         a_ball.hyp2f1(&b_conn, &c_conn, &z_conn, prec, &strict)
+    })?;
+    Ok(())
+}
+
+/// 16.S4a.2/16.S4a.6: `InvalidArgument` for bad `prec` first, exact specials at the ceiling,
+/// parameter cap, divergent `p > q + 1`, continuation `Resource`, and radius shrinkage in the
+/// entire and unit-disk series regions.
+#[test]
+fn hypergeom_pfq_edges() -> Result<(), String> {
+    let strict = DomainPolicy::Strict;
+    let clip = DomainPolicy::Clip;
+    let zero = exact(num(0), 53)?;
+    let one = exact(num(1), 53)?;
+    let two = exact(num(2), 53)?;
+    let half_ball = exact(half(), 53)?;
+    for prec in [0, MAX_PRECISION + 1] {
+        if !matches!(
+            two.hyp_pfq(
+                std::slice::from_ref(&zero),
+                std::slice::from_ref(&zero),
+                prec,
+                &strict
+            ),
+            Err(BoundError::InvalidArgument { .. })
+        ) {
+            return Err(format!(
+                "hyp_pfq special prec {} not InvalidArgument first",
+                prec
+            ));
+        }
+    }
+    match two.hyp_pfq(
+        std::slice::from_ref(&zero),
+        std::slice::from_ref(&zero),
+        MAX_PRECISION,
+        &strict,
+    ) {
+        Ok(b) if b.is_exact() && b.prec() == MAX_PRECISION && b.contains(&num(1)) == Tri::True => {}
+        got => return Err(format!("hyp_pfq a_i = 0 at MAX_PRECISION: {:?}", got)),
+    }
+    if !matches!(
+        one.hyp_pfq(
+            std::slice::from_ref(&one),
+            std::slice::from_ref(&two),
+            MAX_PRECISION,
+            &strict
+        ),
+        Err(BoundError::Resource { .. })
+    ) {
+        return Err("hyp_pfq 1F1 at MAX_PRECISION not Resource".to_string());
+    }
+    let many: Vec<Ball> = (0..65)
+        .map(|_| exact(num(1), 53))
+        .collect::<Result<Vec<Ball>, String>>()?;
+    if !matches!(
+        half_ball.hyp_pfq(&many, &[], 53, &strict),
+        Err(BoundError::Resource { .. })
+    ) {
+        return Err("hyp_pfq parameter cap".to_string());
+    }
+    let div_params = [exact(num(1), 53)?, exact(num(2), 53)?];
+    if !matches!(
+        half_ball.hyp_pfq(&div_params, &[], 53, &clip),
+        Err(BoundError::Domain { .. })
+    ) {
+        return Err("hyp_pfq divergent domain".to_string());
+    }
+    let around_zero = ball(num(0), rad_pow2(-8)?, 53)?;
+    if !matches!(
+        around_zero.hyp_pfq(&div_params, &[], 53, &strict),
+        Err(BoundError::Domain { .. })
+    ) {
+        return Err("hyp_pfq divergent containing 0 strict".to_string());
+    }
+    match around_zero.hyp_pfq(&div_params, &[], 53, &clip) {
+        Ok(b) if b.is_exact() && b.contains(&num(1)) == Tri::True => {}
+        got => return Err(format!("hyp_pfq divergent containing 0 clip: {:?}", got)),
+    }
+    let neg_two = exact(num(-2), 53)?;
+    let cont_a = [exact(num(1), 53)?, exact(half(), 53)?, exact(num(3), 53)?];
+    let cont_b = [exact(num(2), 53)?, exact(num(5), 53)?];
+    if !matches!(
+        neg_two.hyp_pfq(&cont_a, &cont_b, 53, &strict),
+        Err(BoundError::Resource { .. })
+    ) {
+        return Err("hyp_pfq continuation not Resource".to_string());
+    }
+    let b_three_half = exact(
+        num(3).ldexp(-1, 64, zenith_float_num::RoundingMode::ToEven),
+        53,
+    )?;
+    shrink_check("hyp_pfq 0F1(2)", |prec| {
+        two.hyp_pfq(&[], std::slice::from_ref(&b_three_half), prec, &strict)
+    })?;
+    shrink_check("hyp_pfq 1F1(1)", |prec| {
+        one.hyp_pfq(
+            std::slice::from_ref(&one),
+            std::slice::from_ref(&two),
+            prec,
+            &strict,
+        )
+    })?;
+    let a_params = [
+        exact(num(1), 53)?,
+        exact(half(), 53)?,
+        exact(
+            num(3).ldexp(-1, 64, zenith_float_num::RoundingMode::ToEven),
+            53,
+        )?,
+    ];
+    let b_params = [
+        exact(num(2), 53)?,
+        exact(
+            num(5).ldexp(-2, 64, zenith_float_num::RoundingMode::ToEven),
+            53,
+        )?,
+    ];
+    shrink_check("hyp_pfq 3F2(1/2)", |prec| {
+        half_ball.hyp_pfq(&a_params, &b_params, prec, &strict)
     })?;
     Ok(())
 }

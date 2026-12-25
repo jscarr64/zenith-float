@@ -695,6 +695,176 @@ def _selftest_hyp2f1():
     assert outcome("hyp2f1", "strict", [B(dy(1)), B(dy(2)), B(dy(3)), B(dy(-20), dy(1, -8))], 53) == ("resource",)
 
 SELFTESTS.append(_selftest_hyp2f1)
+# ---- generalised hypergeometric pFq (16.S4a.6) ----
+def _arb_pfq(fn, xs):
+    p, q = pfq_shape(fn)
+    z = arb_of(xs[0])
+    a = [arb_of(x) for x in xs[1:1 + p]]
+    b = [arb_of(x) for x in xs[1 + p:1 + p + q]]
+    return z.hypgeom(a, b)
+
+def _mp_pfq(fn, xs):
+    import mpmath
+    p, q = pfq_shape(fn)
+    z = mp_of(xs[0])
+    a = [mp_of(x) for x in xs[1:1 + p]]
+    b = [mp_of(x) for x in xs[1 + p:1 + p + q]]
+    return mpmath.hyper(a, b, z)
+
+ARB_POINT["hyp_pfq"] = _arb_pfq
+MP_POINT["hyp_pfq"] = _mp_pfq
+
+def _exact_pfq(fn, xs):
+    p, q = pfq_shape(fn)
+    if xs[0] == ZERO or any(x == ZERO for x in xs[1:1 + p]):
+        return ONE
+    return None
+
+EXACT_VALUE["hyp_pfq"] = _exact_pfq
+
+def _outcome_pfq(fn, policy, balls, prec):
+    strict = policy == "strict"
+    p, q = pfq_shape(fn)
+    z = balls[0]
+    a = balls[1:1 + p]
+    b = balls[1 + p:1 + p + q]
+    if p > 64 or q > 64:
+        return ("resource",)
+    if (z[1] == ZERO and z[0] == ZERO) or any(x[1] == ZERO and x[0] == ZERO for x in a):
+        return ("ok", ONE, ONE)
+    terms = [terminating_n(x) for x in a]
+    terms = [n for n in terms if n is not None]
+    if terms:
+        n = min(terms)
+        for x in b:
+            if exact_nonpos_int(x) and contains_terminating_pole(x, n):
+                return ("domain",)
+            if contains_terminating_pole(x, n):
+                return ("domain",) if strict else ("allreals",)
+        ivs = [interval(x) for x in balls]
+        if any(iv is None for iv in ivs):
+            return ("allreals",)
+        return ("ok",) + image(fn, ivs, prec)
+    if any(exact_nonpos_int(x) for x in a):
+        return ("resource",)
+    for x in b:
+        if exact_nonpos_int(x):
+            return ("domain",)
+        iv = interval(x)
+        if iv is None or contains_nonpos_int(iv):
+            return ("domain",) if strict else ("allreals",)
+    if p > q + 1:
+        iv = interval(z)
+        if iv is None or (dy_cmp(iv[0], ZERO) <= 0 <= dy_cmp(iv[1], ZERO)):
+            if strict:
+                return ("domain",)
+            return ("ok", ONE, ONE)
+        return ("domain",)
+    if p == 0 and q == 0:
+        if interval(z) is None:
+            return ("allreals",)
+        return ("ok",) + image(fn, [interval(z)], prec)
+    if p == 1 and q == 0:
+        return _outcome_1f0(fn, policy, balls, prec)
+    if p <= q:
+        if any(interval(x) is None for x in balls):
+            return ("domain",) if strict else ("allreals",)
+        return ("ok",) + image(fn, [interval(x) for x in balls], prec)
+    ziv = interval(z)
+    if ziv is not None and dy_cmp(ziv[0], ONE) > 0:
+        return ("domain",)
+    if ziv is None or dy_cmp(ziv[1], ONE) > 0:
+        if strict:
+            return ("domain",)
+        return ("resource",)
+    bound = dy(15, -4)
+    if dy_cmp(ziv[1], bound) > 0 or dy_cmp(ziv[0], dy_neg(bound)) < 0:
+        return ("resource",)
+    if any(interval(x) is None for x in balls[1:]):
+        return ("domain",) if strict else ("allreals",)
+    return ("ok",) + image(fn, [interval(x) for x in balls], prec)
+
+def _outcome_1f0(fn, policy, balls, prec):
+    strict = policy == "strict"
+    z, a = balls[0], balls[1]
+    if z[1] == ZERO and z[0] == ONE:
+        return ("domain",)
+    ziv = interval(z)
+    contains_one = ziv is None or (dy_cmp(ziv[0], ONE) <= 0 <= dy_cmp(ziv[1], ONE))
+    if a[1] == ZERO and is_int_dy(a[0]) and dy_cmp(a[0], ZERO) > 0:
+        if contains_one:
+            return ("domain",) if strict else ("allreals",)
+        return ("ok",) + image(fn, [interval(x) for x in balls], prec)
+    if ziv is not None and dy_cmp(ziv[0], ONE) >= 0:
+        return ("domain",)
+    if contains_one:
+        return ("domain",) if strict else ("allreals",)
+    if interval(a) is None or ziv is None:
+        return ("domain",) if strict else ("allreals",)
+    return ("ok",) + image(fn, [interval(x) for x in balls], prec)
+
+OUTCOME["hyp_pfq"] = _outcome_pfq
+
+def _rows_pfq():
+    out = []
+    h = dy(1, -1)
+    r8, r10 = dy(1, -8), dy(1, -10)
+    for prec in (53, 113):
+        out.append(make_row("hyp_pfq_0_0", "strict", prec, [B(dy(1))]))
+        out.append(make_row("hyp_pfq_0_0", "strict", prec, [B(dy(-2))]))
+        out.append(make_row("hyp_pfq_1_0", "strict", prec, [B(h), B(h)]))
+        out.append(make_row("hyp_pfq_1_0", "strict", prec, [B(dy(2)), B(dy(2))]))
+        out.append(make_row("hyp_pfq_1_0", "strict", prec, [B(dy(-3)), B(dy(3, -1))]))
+        out.append(make_row("hyp_pfq_0_1", "strict", prec, [B(dy(2)), B(dy(3, -1))]))
+        out.append(make_row("hyp_pfq_0_1", "strict", prec, [B(dy(-2)), B(dy(3, -1))]))
+        out.append(make_row("hyp_pfq_1_1", "strict", prec, [B(dy(1)), B(dy(1)), B(dy(2))]))
+        out.append(make_row("hyp_pfq_1_1", "strict", prec, [B(dy(-3)), B(h), B(dy(3, -1))]))
+        out.append(make_row("hyp_pfq_2_2", "strict", prec, [B(dy(3)), B(dy(1)), B(h), B(dy(2)), B(dy(3, -1))]))
+        out.append(make_row("hyp_pfq_2_1", "strict", prec, [B(h), B(dy(1)), B(dy(2)), B(dy(3))]))
+        out.append(make_row("hyp_pfq_3_2", "strict", prec, [B(h), B(dy(1)), B(h), B(dy(3, -1)), B(dy(2)), B(dy(5, -2))]))
+        out.append(make_row("hyp_pfq_3_2", "strict", prec, [B(dy(-1, -1)), B(dy(1)), B(h), B(dy(3, -1)), B(dy(2)), B(dy(5, -2))]))
+    out.append(make_row("hyp_pfq_1_1", "strict", 256, [B(dy(1)), B(dy(1)), B(dy(2))]))
+    out.append(make_row("hyp_pfq_3_2", "strict", 256, [B(h), B(dy(1)), B(h), B(dy(3, -1)), B(dy(2)), B(dy(5, -2))]))
+    out.append(make_row("hyp_pfq_0_1", "strict", 53, [B(dy(2), r8), B(dy(3, -1), r10)]))
+    out.append(make_row("hyp_pfq_1_1", "strict", 53, [B(dy(1), r8), B(dy(1), r10), B(dy(2), r10)]))
+    out.append(make_row("hyp_pfq_1_1", "strict", 113, [B(dy(-2), r8), B(h, r10), B(dy(3, -1), r10)]))
+    out.append(make_row("hyp_pfq_3_2", "strict", 53, [B(h, r8), B(dy(1), r10), B(h, r10), B(dy(3, -1), r10), B(dy(2), r10), B(dy(5, -2), r10)]))
+    out.append(make_row("hyp_pfq_1_0", "strict", 53, [B(h, r8), B(h, r10)]))
+    out.append(make_row("hyp_pfq_1_0", "strict", 53, [B(dy(3, -1), r8), B(dy(2))]))
+    out.append(make_row("hyp_pfq_0_0", "strict", 53, [B(dy(1), r8)]))
+    out.append(make_row("hyp_pfq_3_1", "strict", 53, [B(dy(2)), B(dy(-2)), B(dy(1)), B(h), B(dy(3))]))
+    out.append(make_row("hyp_pfq_2_0", "strict", 53, [B(dy(-4)), B(dy(-3)), B(dy(2))]))
+    out.append(make_row("hyp_pfq_3_1", "strict", 53, [B(dy(1), r8), B(dy(-2)), B(dy(1), r10), B(h, r10), B(dy(3), r10)]))
+    out.append(make_row("hyp_pfq_2_1", "strict", 53, [B(dy(2)), B(dy(0)), B(dy(5)), B(dy(0))]))
+    out.append(make_row("hyp_pfq_2_1", "strict", 53, [B(dy(0)), B(dy(5)), B(dy(7)), B(dy(0))]))
+    out.append(make_row("hyp_pfq_1_1", "strict", 53, [B(dy(1)), B(dy(1)), B(dy(0))]))
+    out.append(make_row("hyp_pfq_1_1", "clip", 53, [B(dy(1)), B(dy(1)), B(dy(1, -2), dy(1, -2))]))
+    out.append(make_row("hyp_pfq_1_1", "strict", 53, [B(dy(1)), B(dy(1)), B(dy(1, -2), dy(1, -2))]))
+    out.append(make_row("hyp_pfq_3_2", "strict", 53, [B(dy(-2)), B(dy(1)), B(h), B(dy(3, -1)), B(dy(2)), B(dy(5, -2))]))
+    out.append(make_row("hyp_pfq_3_2", "strict", 53, [B(dy(15, -4)), B(dy(1)), B(h), B(dy(3, -1)), B(dy(2)), B(dy(5, -2))]))
+    out.append(make_row("hyp_pfq_3_2", "strict", 53, [B(dy(2)), B(dy(1)), B(h), B(dy(3, -1)), B(dy(2)), B(dy(5, -2))]))
+    out.append(make_row("hyp_pfq_3_2", "clip", 53, [B(dy(1), r8), B(dy(1)), B(h), B(dy(3, -1)), B(dy(2)), B(dy(5, -2))]))
+    out.append(make_row("hyp_pfq_2_0", "strict", 53, [B(h), B(dy(1)), B(dy(2))]))
+    out.append(make_row("hyp_pfq_2_0", "clip", 53, [B(h), B(dy(1)), B(dy(2))]))
+    out.append(make_row("hyp_pfq_2_0", "strict", 53, [B(dy(0), r8), B(dy(1)), B(dy(2))]))
+    out.append(make_row("hyp_pfq_2_0", "clip", 53, [B(dy(0), r8), B(dy(1)), B(dy(2))]))
+    out.append(make_row("hyp_pfq_1_0", "strict", 53, [B(dy(2)), B(h)]))
+    out.append(make_row("hyp_pfq_1_0", "clip", 53, [B(dy(1), r8), B(h)]))
+    out.append(make_row("hyp_pfq_1_0", "strict", 53, [B(dy(1)), B(h)]))
+    out.append(make_row("hyp_pfq_0_0", "strict", 53, [B(dy(0), None)]))
+    out.append(make_row("hyp_pfq_0_1", "strict", 53, [B(dy(0), None), B(dy(3, -1))]))
+    out.append(make_row("hyp_pfq_0_1", "clip", 53, [B(dy(0), None), B(dy(3, -1))]))
+    return out
+
+ROW_BUILDERS.append(_rows_pfq)
+
+def _selftest_pfq():
+    h = dy(1, -1)
+    assert outcome("hyp_pfq_2_0", "strict", [B(h), B(dy(1)), B(dy(2))], 53) == ("domain",)
+    assert outcome("hyp_pfq_2_0", "clip", [B(dy(0), dy(1, -8)), B(dy(1)), B(dy(2))], 53) == ("ok", ONE, ONE)
+    assert outcome("hyp_pfq_3_2", "strict", [B(dy(-2)), B(dy(1)), B(h), B(dy(3, -1)), B(dy(2)), B(dy(5, -2))], 53) == ("resource",)
+
+SELFTESTS.append(_selftest_pfq)
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv))

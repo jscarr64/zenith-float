@@ -1,2 +1,2 @@
 # Slice S4a golden checksums (sha256sum format), checked by tools/goldens_regen.sh. Every *.txt in this directory must be listed.
-8b097d584385354b69fb748b6aaa451f30daacabb207e117fbefe5b3666e61aa  hypergeom_rows.txt
+d24758c8ce49e12982396bf34acc9785375188f806e7f829dfa1f18df93be353  hypergeom_rows.txt

@@ -1531,6 +1531,216 @@ fn hyp2f1_connection(
     term1.add_w(&term2, wp).map_err(|e| e.with_op(op))
 }
 
+/// Stated parameter-count cap for `hyp_pfq` (16.S4a.6).
+const MAX_PFQ_PARAMS: usize = 64;
+
+impl Ball {
+    /// Generalised hypergeometric function `pFq(a; b; self)` (CONTRACT 16.S4a.6), `self` is
+    /// `z`, parameter counts at most 64 each (stated cap, `Resource` above). The num
+    /// `hypergeom_pfq`/`hypergeom_0f1`/`hypergeom_1f1` kernels are documented
+    /// `Accuracy: unspecified`, so no directed kernel value is ever trusted here: every region
+    /// is the own series with the proven tail bound of 16.S4a.5, an exact identity, or a stated
+    /// refusal. Exact specials `z = 0` or any `a_i = 0` return exactly `1` at every valid
+    /// `prec`. A terminating exact `a_i = -n` (`n <= 4096`) is the finite polynomial series at
+    /// any `p`, `q`, `z`, with denominator pole rules for the poles actually divided by.
+    /// `0F0` is `exp(z)`; `1F0` is `(1-z)^-a` by exact identity (integer `a >= 1` at any `z`
+    /// ball not containing 1, otherwise the stated real domain `z < 1`). `p <= q` (including
+    /// `0F1`, `1F1`) is entire and encloses by series at any bounded ball. `p = q + 1`, `q >= 1`
+    /// encloses by series only for `|z| <= 15/16`; continuation outside the unit disk and the
+    /// near-1 region are deferred (`Resource`, use [`Ball::hyp2f1`] for `2F1`, whose kernel is
+    /// correctly rounded). `p > q + 1` non-terminating diverges except at `z = 0`: a ball
+    /// missing 0 is `Domain` under both policies, one containing 0 is `Domain` under `Strict`
+    /// and exactly `1` under `Clip` (the clipped intersection is `{0}`).
+    ///
+    /// # Errors
+    /// `InvalidArgument` when `prec` is outside `MIN_PRECISION..=MAX_PRECISION` (checked first);
+    /// `Domain` per `policy`; `Resource` at the ceiling, above the parameter cap, and in the
+    /// stated deferred regions.
+    pub fn hyp_pfq(
+        &self,
+        a: &[Ball],
+        b: &[Ball],
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::hyp_pfq";
+        let z = self;
+        check_prec(OP, prec)?;
+        let strict = is_strict(policy);
+        if a.len() > MAX_PFQ_PARAMS || b.len() > MAX_PFQ_PARAMS {
+            return Err(resource(OP, "parameter count above 64 (16.S4a.6)"));
+        }
+        if exact_point(z, 0) || a.iter().any(|x| exact_point(x, 0)) {
+            return Ball::exact(num(1), prec);
+        }
+        let terms: Vec<usize> = a.iter().filter_map(terminating_n).collect();
+        if let Some(n) = terms.iter().min() {
+            let n = *n;
+            for x in b {
+                if exact_nonpos_int(x) && contains_terminating_pole(OP, x, n) {
+                    return Err(domain(
+                        OP,
+                        "denominator pole divided by the terminating series",
+                    ));
+                }
+                if contains_terminating_pole(OP, x, n) {
+                    return unbounded(OP, prec, strict);
+                }
+            }
+            let wp = working_prec(OP, prec)?;
+            let a_wp: Vec<Ball> = a
+                .iter()
+                .map(|x| clone_ball(x, wp))
+                .collect::<BoundResult<Vec<Ball>>>()?;
+            let b_wp: Vec<Ball> = b
+                .iter()
+                .map(|x| clone_ball(x, wp))
+                .collect::<BoundResult<Vec<Ball>>>()?;
+            let sum = pfq_series(OP, &a_wp, &b_wp, z, wp, SeriesMode::Entire, Some(n))?;
+            return ball_to_prec(OP, &sum, prec);
+        }
+        if a.iter().any(exact_nonpos_int) {
+            return Err(resource(
+                OP,
+                "terminating parameter beyond the stated cap (16.S4a.6)",
+            ));
+        }
+        for x in b {
+            if exact_nonpos_int(x) {
+                return Err(domain(
+                    OP,
+                    "denominator parameter is a non-positive integer",
+                ));
+            }
+            if contains_nonpos_int(OP, x) {
+                return unbounded(OP, prec, strict);
+            }
+        }
+        let (p, q) = (a.len(), b.len());
+        if p > q.saturating_add(1) {
+            let (lo_sign, hi_sign) = endpoint_signs(z, 0);
+            if lo_sign != Ordering::Greater && hi_sign != Ordering::Less {
+                if strict {
+                    return Err(domain(OP, "divergent p > q + 1 containing z = 0"));
+                }
+                return Ball::exact(num(1), prec);
+            }
+            return Err(domain(OP, "divergent p > q + 1 away from z = 0"));
+        }
+        let wp = working_prec(OP, prec)?;
+        if p == 0 && q == 0 {
+            let v = exp_ball(z, wp).map_err(|e| e.with_op(OP))?;
+            return ball_to_prec(OP, &v, prec);
+        }
+        if p == 1 && q == 0 {
+            let a0 = a.first().ok_or_else(|| resource(OP, "1F0 parameter"))?;
+            let v = hyp_1f0(OP, z, a0, wp, strict, prec)?;
+            return ball_to_prec(OP, &v, prec);
+        }
+        if p <= q {
+            if z.rad().is_infinity() || a.iter().chain(b.iter()).any(|x| x.rad().is_infinity()) {
+                return unbounded(OP, prec, strict);
+            }
+            let a_wp: Vec<Ball> = a
+                .iter()
+                .map(|x| clone_ball(x, wp))
+                .collect::<BoundResult<Vec<Ball>>>()?;
+            let b_wp: Vec<Ball> = b
+                .iter()
+                .map(|x| clone_ball(x, wp))
+                .collect::<BoundResult<Vec<Ball>>>()?;
+            let sum = pfq_series(OP, &a_wp, &b_wp, z, wp, SeriesMode::Entire, None)?;
+            return ball_to_prec(OP, &sum, prec);
+        }
+        // p = q + 1, q >= 1: series region only; continuation deferred.
+        let (z_lo_sign, z_hi_sign) = endpoint_signs(z, 1);
+        if z_lo_sign == Ordering::Greater {
+            return Err(domain(OP, "z past the branch cut (z > 1)"));
+        }
+        if z_hi_sign == Ordering::Greater {
+            if strict {
+                return Err(domain(OP, "z reaches past the branch cut (z > 1)"));
+            }
+            return Err(resource(
+                OP,
+                "clipped above z = 1 is deferred for hyp_pfq (16.S4a.6)",
+            ));
+        }
+        let Some((z_lo, z_hi)) = endpoints(OP, z, prec)? else {
+            return unbounded(OP, prec, strict);
+        };
+        let bound = num(15).ldexp_w(-4, 64, RoundingMode::Down);
+        if cmp(&z_lo, &neg_num(&bound)) == Some(Ordering::Less)
+            || cmp(&z_hi, &bound) == Some(Ordering::Greater)
+        {
+            return Err(resource(
+                OP,
+                "continuation and near-1 regions are deferred for hyp_pfq (16.S4a.6)",
+            ));
+        }
+        if a.iter().chain(b.iter()).any(|x| x.rad().is_infinity()) {
+            return unbounded(OP, prec, strict);
+        }
+        let a_wp: Vec<Ball> = a
+            .iter()
+            .map(|x| clone_ball(x, wp))
+            .collect::<BoundResult<Vec<Ball>>>()?;
+        let b_wp: Vec<Ball> = b
+            .iter()
+            .map(|x| clone_ball(x, wp))
+            .collect::<BoundResult<Vec<Ball>>>()?;
+        let sum = pfq_series(OP, &a_wp, &b_wp, z, wp, SeriesMode::UnitDisk, None)?;
+        ball_to_prec(OP, &sum, prec)
+    }
+}
+
+/// `1F0(a; z) = (1-z)^-a` at working precision `wp` (16.S4a.6). Exact `z = 1` is `Domain`
+/// under both policies. An exact integer `a >= 1` is `1 / (1-z)^a` at any `z` ball not
+/// containing 1. Otherwise the stated real domain is `z < 1` by `exp(-a ln(1-z))`
+/// composition. Unbounded outcomes are returned at `wp` for the caller to re-express.
+fn hyp_1f0(
+    op: &'static str,
+    z: &Ball,
+    a: &Ball,
+    wp: Precision,
+    strict: bool,
+    prec: Precision,
+) -> BoundResult<Ball> {
+    if exact_point(z, 1) {
+        return Err(domain(op, "1F0 pole at z = 1"));
+    }
+    let (lo_sign, hi_sign) = endpoint_signs(z, 1);
+    let contains_one = lo_sign != Ordering::Greater && hi_sign != Ordering::Less;
+    if a.rad().is_zero() && a.mid().is_int() && cmp(a.mid(), &num(0)) == Some(Ordering::Greater) {
+        if contains_one {
+            return unbounded(op, prec, strict).and_then(|b| ball_to_prec(op, &b, wp));
+        }
+        let v = a
+            .mid()
+            .to_u64(RoundingMode::None)
+            .map_err(|_| resource(op, "1F0 integer parameter beyond u64"))?;
+        let one_minus_z = Ball::exact(num(1), wp)?.sub_w(&clone_ball(z, wp)?, wp)?;
+        let power = one_minus_z.powi(v, wp).map_err(|e| e.with_op(op))?;
+        return Ball::exact(num(1), wp)?
+            .div_w(&power, wp)
+            .map_err(|e| e.with_op(op));
+    }
+    if lo_sign != Ordering::Less {
+        return Err(domain(op, "1F0 stated real domain is z < 1"));
+    }
+    if contains_one {
+        return unbounded(op, prec, strict).and_then(|b| ball_to_prec(op, &b, wp));
+    }
+    if z.rad().is_infinity() || a.rad().is_infinity() {
+        return unbounded(op, prec, strict).and_then(|b| ball_to_prec(op, &b, wp));
+    }
+    let one_minus_z = Ball::exact(num(1), wp)?.sub_w(&clone_ball(z, wp)?, wp)?;
+    let exponent = clone_ball(a, wp)?
+        .negated()
+        .mul_w(&ln_ball(&one_minus_z, wp).map_err(|e| e.with_op(op))?, wp)?;
+    exp_ball(&exponent, wp).map_err(|e| e.with_op(op))
+}
+
 /// In-module checks of private helpers (mutate.sh runs only integration suites, so these back
 /// the harness, they do not replace it).
 #[cfg(test)]
