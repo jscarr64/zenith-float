@@ -631,3 +631,19 @@ fn elementary_binary_ceiling() -> Result<(), String> {
     }
     want_contains("pow(2,3) at MAX_PRECISION contains 8", &p, &num(8))
 }
+
+/// Direct-call rows for the three S3 functions the gold dispatch reaches only through `call`
+/// (pubfn coverage counts a name only inside a `#[test]` body): exact known values.
+#[test]
+fn elementary_direct_log10_atan_asinh() -> Result<(), String> {
+    let hundred = exact(num(100), 53)?;
+    let l = hundred
+        .log10(53, &DomainPolicy::Strict)
+        .map_err(|e| format!("{:?}", e))?;
+    want_contains("log10(100) contains 2", &l, &num(2))?;
+    let zero = exact(num(0), 53)?;
+    let a = zero.atan(53).map_err(|e| format!("{:?}", e))?;
+    want_contains("atan(0) contains 0", &a, &num(0))?;
+    let h = zero.asinh(53).map_err(|e| format!("{:?}", e))?;
+    want_contains("asinh(0) contains 0", &h, &num(0))
+}

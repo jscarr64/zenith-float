@@ -10,7 +10,6 @@
 //! N (a = 2^e - 2^(e-130), s = 2^(e-130)): |a + s| = 2^e exactly, so Equal; |a - s| = 2^e - 2^(e-129) < r, so Greater.
 //! The answers do not depend on e or on the operand precision; the seeded sweep draws e over
 //! [EXPONENT_MIN + 200, EXPONENT_MAX] (both ends included) so every operand stays a normal zf value.
-//! COVERS: Mag::cmp_exact_diff
 
 use core::cmp::Ordering;
 

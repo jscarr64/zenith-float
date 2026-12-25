@@ -1,3 +1,3 @@
 # Slice S4c share of the test floors (added to ../test_floor.txt by tools/test_floor.sh). Raise it with the slice tests.
-build-debug	10
-build-release	10
+build-debug	11
+build-release	11

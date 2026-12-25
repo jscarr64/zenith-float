@@ -4,7 +4,7 @@
 //! (scripts/gen_hypergeom_goldens.py: python-flint arb corner brackets over the clipped input
 //! rectangle, mpmath sampled inside), plus hand rows for domain edges, the precision ceiling
 //! and radius shrinkage.
-//! COVERS: Ball::ei Ball::e1 Ball::expint_en Ball::airy_ai Ball::airy_bi Ball::airy_ai_prime Ball::airy_bi_prime Ball::hyp2f1 Ball::hyp_pfq
+//! COVERS: Ball::ei, Ball::e1, Ball::expint_en, Ball::airy_ai, Ball::airy_bi, Ball::airy_ai_prime, Ball::airy_bi_prime, Ball::hyp2f1, Ball::hyp_pfq
 
 use std::fs;
 

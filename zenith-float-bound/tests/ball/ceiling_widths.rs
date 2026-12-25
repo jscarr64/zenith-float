@@ -2,7 +2,7 @@
 //! called at or just below it works a few guard bits wider, as on main 41578f75 (where the ceiling was `2^60 - 1`).
 //! Those widths are internal: they are never refused and never capped, so every result here is bit-identical to main's.
 //! Each pin is the FNV-1a hash of the result's raw parts as main 41578f75 computes them (`ww/pins-main-41578f75.txt`).
-//! COVERS: CBall::div, bridge::constant_ball, Ball::powi, Ball::hypot, BallMat::lu, BallLu::det, BallLu::solve,
+//! COVERS: CBall::div, bridge::constant_ball, Ball::hypot,
 //! BallMat::matvec, BallVec::dot, BallMat::qr, Ball::contains
 
 use zenith_float_bound::array::{BallMat, BallVec};

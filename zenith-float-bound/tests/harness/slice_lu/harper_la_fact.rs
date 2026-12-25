@@ -9,7 +9,9 @@
 //! COVERS: BallQr::q, BallQr::r, BallQr::into_parts, BallQr::lstsq, LogDet::sign, LogDet::det, LogDet::ln_abs_det
 //! COVERS: BallMat::cholesky, BallMat::is_spd, BallMat::ldl, BallMat::logdet, BallMat::lstsq, BallMat::lu, BallMat::qr
 //! COVERS: BallMat::solve, BallMat::solve_mat
-//! COVERS: common::la_rows::hadamard, common::la_rows::i64_of, common::la_rows::sum_i64
+//! COVERS: common::la_rows::hadamard, common::la_rows::i64_of, common::la_rows::sum_i64, common::la_rows::at, common::la_rows::cell, common::la_rows::diag, common::la_rows::dy, common::la_rows::fuzzy, common::la_rows::int, common::la_rows::ldlt
+//! COVERS: common::la_rows::mat, common::la_rows::mat_with, common::la_rows::mids, common::la_rows::mul_exact, common::la_rows::ok, common::la_rows::pow2, common::la_rows::pows, common::la_rows::transpose, common::la_rows::unit_lower, common::la_rows::vat, common::la_rows::vecb
+//! COVERS: common::la_rows::want_all_reals, common::la_rows::want_contains, common::la_rows::want_encloses, common::la_rows::want_err, common::la_rows::want_k_ln2, common::la_rows::want_mat, common::la_rows::want_vec
 
 use zenith_float_bound::array::{BallMat, BallVec};
 use zenith_float_bound::ball::Ball;

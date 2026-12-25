@@ -635,3 +635,44 @@ fn zf_special_polylog_edges() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Direct-call rows for the S4c functions the gold dispatch reaches only through `call`
+/// (pubfn coverage counts a name only inside a `#[test]` body): exact known values.
+#[test]
+fn zf_special_direct_ln_gamma_elliptic_carlson() -> Result<(), String> {
+    let strict = DomainPolicy::Strict;
+    let zero = exact(num(0), 53)?;
+    let one = exact(num(1), 53)?;
+    let lg = one.ln_gamma(53, &strict).map_err(|e| format!("{:?}", e))?;
+    want_contains("ln_gamma(1) contains 0", &lg, &num(0))?;
+    let e = zero
+        .elliptic_e(&zero, 53, &strict)
+        .map_err(|e| format!("{:?}", e))?;
+    want_contains("elliptic_e(0|0) contains 0", &e, &num(0))?;
+    let pi = zero
+        .elliptic_pi(&zero, &zero, 53, &strict)
+        .map_err(|e| format!("{:?}", e))?;
+    want_contains("elliptic_pi(0;0|0) contains 0", &pi, &num(0))?;
+    // Pi(0|0) = K(0) = pi/2, strictly between 1 and 2 at this precision.
+    let pic = zero
+        .elliptic_pi_complete(&zero, 53, &strict)
+        .map_err(|e| format!("{:?}", e))?;
+    if pic.contains(&num(1)) != Tri::False || pic.contains(&num(2)) != Tri::False {
+        return Err(format!(
+            "elliptic_pi_complete(0|0) not inside (1, 2): {:?}",
+            pic
+        ));
+    }
+    let rc = one
+        .carlson_rc(&one, 53, &strict)
+        .map_err(|e| format!("{:?}", e))?;
+    want_contains("carlson_rc(1,1) contains 1", &rc, &num(1))?;
+    let rd = one
+        .carlson_rd(&one, &one, 53, &strict)
+        .map_err(|e| format!("{:?}", e))?;
+    want_contains("carlson_rd(1,1,1) contains 1", &rd, &num(1))?;
+    let rj = one
+        .carlson_rj(&one, &one, &one, 53, &strict)
+        .map_err(|e| format!("{:?}", e))?;
+    want_contains("carlson_rj(1,1,1,1) contains 1", &rj, &num(1))
+}
