@@ -3,7 +3,7 @@
 //! Oracle: tests/goldens/slices/elementary/elementary_rows.txt
 //! (scripts/gen_elementary_goldens.py: python-flint arb image enclosures, mpmath sampled inside),
 //! plus hand rows for domain edges, the precision ceiling and radius shrinkage.
-//! COVERS: Ball::ln, Ball::log2, Ball::log10, Ball::log1p, Ball::exp, Ball::expm1, Ball::sin, Ball::cos, Ball::tan, Ball::asin, Ball::acos, Ball::atan, Ball::sinh, Ball::cosh, Ball::tanh, Ball::asinh, Ball::acosh, Ball::atanh
+//! COVERS: Ball::ln, Ball::log2, Ball::log10, Ball::log1p, Ball::exp, Ball::expm1, Ball::sin, Ball::cos, Ball::tan, Ball::asin, Ball::acos, Ball::atan, Ball::sinh, Ball::cosh, Ball::tanh, Ball::asinh, Ball::acosh, Ball::atanh, Ball::atan2, Ball::pow
 
 use std::fs;
 
@@ -17,7 +17,7 @@ use zenith_float_bound::tri::Tri;
 use zenith_float_bound::MAX_PRECISION;
 use zenith_float_num::{Consts, ExactNum, RoundingMode};
 
-const GOLD_ROWS: usize = 1306;
+const GOLD_ROWS: usize = 1590;
 
 fn num(v: i64) -> ExactNum {
     ExactNum::from(v)
@@ -140,6 +140,8 @@ fn call(
         ("asinh", None) => x.asinh(prec),
         ("acosh", None) => x.acosh(prec, policy),
         ("atanh", None) => x.atanh(prec, policy),
+        ("atan2", Some(y)) => x.atan2(y, prec, policy),
+        ("pow", Some(y)) => x.pow(y, prec, policy),
         _ => Err(BoundError::InvalidArgument {
             op: "slice_elementary harness",
             detail: "unknown gold row function",
@@ -551,4 +553,81 @@ fn elementary_hyperbolic_ceiling() -> Result<(), String> {
         Ok(b) if b.is_informative() && b.prec() == MAX_PRECISION => Ok(()),
         got => Err(format!("tanh(all reals) at MAX_PRECISION: {:?}", got)),
     }
+}
+
+/// 16.S3.6 binary edges: atan2 quadrants and origin, pow exact integer/zero-exponent paths and
+/// the real-exponent domain rules (10.2e).
+#[test]
+fn elementary_binary_edges() -> Result<(), String> {
+    let zero = exact(num(0), 53)?;
+    let one = exact(num(1), 53)?;
+    match zero.atan2(&zero, 53, &DomainPolicy::Strict) {
+        Err(BoundError::Domain { .. }) => {}
+        got => return Err(format!("atan2(0,0) strict: {:?}", got)),
+    }
+    // The exact origin rectangle minus the origin is empty: Domain under Clip too (10.2).
+    match zero.atan2(&zero, 53, &DomainPolicy::Clip) {
+        Err(BoundError::Domain { .. }) => {}
+        got => return Err(format!("atan2(0,0) clip: {:?}", got)),
+    }
+    let one_rad = Mag::finite(0x8000_0000_0000_0000, 1).map_err(|e| format!("{:?}", e))?;
+    let wide_y = ball(num(0), one_rad, 53)?;
+    let one_rad = Mag::finite(0x8000_0000_0000_0000, 1).map_err(|e| format!("{:?}", e))?;
+    let wide_x = ball(num(0), one_rad, 53)?;
+    let hull = wide_y
+        .atan2(&wide_x, 53, &DomainPolicy::Clip)
+        .map_err(|e| format!("{:?}", e))?;
+    want_contains("atan2 origin-interior clip contains 3", &hull, &num(3))?;
+    want_contains("atan2 origin-interior clip contains -3", &hull, &num(-3))?;
+    let q = one
+        .atan2(&zero, 53, &DomainPolicy::Strict)
+        .map_err(|e| format!("{:?}", e))?;
+    // pi/2 = 1.5707963..., bracketed by 157/100 and 158/100 (hand bounds).
+    if q.contains(&num(157).div(&num(100), 128, RoundingMode::Down)) == Tri::True
+        || q.contains(&num(158).div(&num(100), 128, RoundingMode::Up)) == Tri::True
+    {
+        return Err(format!("atan2(1,0) not tight around pi/2: {:?}", q));
+    }
+    let neg_two = exact(num(-2), 53)?;
+    let three = exact(num(3), 53)?;
+    let p = neg_two
+        .pow(&three, 53, &DomainPolicy::Strict)
+        .map_err(|e| format!("{:?}", e))?;
+    want_contains("pow(-2,3) contains -8", &p, &num(-8))?;
+    let zz = zero
+        .pow(&zero, 53, &DomainPolicy::Strict)
+        .map_err(|e| format!("{:?}", e))?;
+    if !zz.is_exact() || zz.contains(&num(1)) != Tri::True {
+        return Err(format!("pow(0,0) not exact 1: {:?}", zz));
+    }
+    let four = exact(num(4), 53)?;
+    let half = exact(num(1).div(&num(2), 64, RoundingMode::ToEven), 53)?;
+    let r = four
+        .pow(&half, 53, &DomainPolicy::Strict)
+        .map_err(|e| format!("{:?}", e))?;
+    want_contains("pow(4,1/2) contains 2", &r, &num(2))?;
+    match neg_two.pow(&half, 53, &DomainPolicy::Clip) {
+        Err(BoundError::Domain { .. }) => Ok(()),
+        got => Err(format!("pow(-2,1/2) clip: {:?}", got)),
+    }
+}
+
+/// 16.S3.6 ceiling: atan2(1,1) at MAX_PRECISION is Resource; the integer pow path still returns
+/// there through powi working widths.
+#[test]
+fn elementary_binary_ceiling() -> Result<(), String> {
+    let one = exact(num(1), 53)?;
+    match one.atan2(&one, MAX_PRECISION, &DomainPolicy::Strict) {
+        Err(BoundError::Resource { .. }) => {}
+        got => return Err(format!("atan2(1,1) at MAX_PRECISION: {:?}", got)),
+    }
+    let two = exact(num(2), 53)?;
+    let three = exact(num(3), 53)?;
+    let p = two
+        .pow(&three, MAX_PRECISION, &DomainPolicy::Strict)
+        .map_err(|e| format!("{:?}", e))?;
+    if p.prec() != MAX_PRECISION {
+        return Err(format!("pow(2,3) prec at MAX_PRECISION: {:?}", p));
+    }
+    want_contains("pow(2,3) at MAX_PRECISION contains 8", &p, &num(8))
 }

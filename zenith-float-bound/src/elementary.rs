@@ -504,6 +504,206 @@ impl Ball {
             Some(policy),
         )
     }
+    /// Two-argument arctangent `atan2(self, other)` (self is `y`, other is `x`), principal value in
+    /// `[-pi, pi]` (CONTRACT 16.S3.6). The domain excludes the origin: `Strict` returns `Domain`
+    /// when the rectangle contains it; `Clip` encloses over the rectangle minus the origin. The
+    /// enclosure is the hull of the corner values (the angular extrema of a rectangle not wrapping
+    /// the branch cut are attained at corners), except when the rectangle reaches the negative
+    /// `x`-axis from below, where the image wraps and the hull is exactly `[-pi, pi]`; an unbounded
+    /// radius gives the corresponding half-plane hull. `atan2(0 +- 0, x)` with `x > 0` exact is
+    /// exactly `0 +- 0`.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec`; `Domain` per `policy`; `Resource` at the ceiling when
+    /// corner evaluation is needed (16.S3.2); exact hulls return at `MAX_PRECISION`.
+    pub fn atan2(&self, other: &Ball, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
+        const OP: &str = "Ball::atan2";
+        check_prec(OP, prec)?;
+        if self.rad().is_zero()
+            && cmp(self.mid(), &num(0)) == Some(Ordering::Equal)
+            && other.rad().is_zero()
+            && cmp(other.mid(), &num(0)) == Some(Ordering::Greater)
+        {
+            return Ball::exact(num(0), prec);
+        }
+        let strict = is_strict(policy);
+        let (y_lo_sign, y_hi_sign) = endpoint_signs(self, 0);
+        let (x_lo_sign, x_hi_sign) = endpoint_signs(other, 0);
+        let origin_in = y_lo_sign != Ordering::Greater
+            && y_hi_sign != Ordering::Less
+            && x_lo_sign != Ordering::Greater
+            && x_hi_sign != Ordering::Less;
+        if strict && origin_in {
+            return Err(domain(OP, "the rectangle contains the origin"));
+        }
+        let y_ends = endpoints(OP, self, prec)?;
+        let x_ends = endpoints(OP, other, prec)?;
+        let (Some((y_lo, y_hi)), Some((x_lo, x_hi))) = (y_ends, x_ends) else {
+            // Unbounded rectangle: the half-plane hull its sign ranges prove.
+            let (l, h) = if x_lo_sign == Ordering::Greater {
+                (-1, 1) // [-pi/2, pi/2], in half-pi units below
+            } else if y_lo_sign == Ordering::Greater {
+                (0, 2) // [0, pi]
+            } else if y_hi_sign == Ordering::Less {
+                (-2, 0) // [-pi, 0]
+            } else {
+                (-2, 2) // [-pi, pi]
+            };
+            return pi_hull(OP, prec, l, h);
+        };
+        if y_lo_sign == Ordering::Less && y_hi_sign != Ordering::Less && x_lo_sign == Ordering::Less
+        {
+            // Reaches the negative x-axis from below: the image wraps around +-pi.
+            return pi_hull(OP, prec, -2, 2);
+        }
+        let wp = working_prec(OP, prec)?;
+        let mut cc = consts(OP)?;
+        let mut l: Option<ExactNum> = None;
+        let mut h: Option<ExactNum> = None;
+        for y in [&y_lo, &y_hi] {
+            for x in [&x_lo, &x_hi] {
+                if y.is_zero() && x.is_zero() {
+                    continue; // the excluded origin corner (Clip)
+                }
+                let down = y.atan2(x, wp, RoundingMode::Down, &mut cc);
+                let up = y.atan2(x, wp, RoundingMode::Up, &mut cc);
+                l = Some(match l {
+                    None => down,
+                    Some(v) => min_num(v, down),
+                });
+                h = Some(match h {
+                    None => up,
+                    Some(v) => max_num(v, up),
+                });
+            }
+        }
+        match (l, h) {
+            (Some(l), Some(h)) => result_interval(OP, &l, &h, prec),
+            _ => Err(domain(OP, "the rectangle is the origin")),
+        }
+    }
+
+    /// Real power `self ^ other` (CONTRACT 10.2b, 10.2e, 16.S3.6). An exact zero exponent gives
+    /// exactly `1` for every base (10.2e), an exact base `1` gives exactly `1`, and an exact integer
+    /// exponent goes through `powi` (so negative bases are defined there; a negative integer
+    /// exponent with a base containing `0` is `Domain` under `Strict`, all reals under `Clip`).
+    /// Otherwise the base must be positive: a base reaching `0` or below is `Domain` under
+    /// `Strict`; under `Clip` it is `Domain` when the base misses `[0, inf)`, all reals when the
+    /// exponent can be negative, and otherwise the hull `[0, max(1, hi^y ends)]` including the
+    /// whole limit range at `(0, 0)` (10.2e). A positive base encloses by directed corner
+    /// evaluation (the extrema of `exp(y ln x)` over the rectangle are at its corners); overflow
+    /// is the all-reals ball (10.4).
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec`; `Domain` per `policy`; `Resource` at the ceiling on the
+    /// real-exponent path (16.S3.2) and for an exact integer exponent beyond `i64` with a
+    /// non-positive base.
+    pub fn pow(&self, other: &Ball, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
+        const OP: &str = "Ball::pow";
+        check_prec(OP, prec)?;
+        let strict = is_strict(policy);
+        if other.rad().is_zero() && cmp(other.mid(), &num(0)) == Some(Ordering::Equal) {
+            return Ball::exact(num(1), prec);
+        }
+        if self.rad().is_zero() && cmp(self.mid(), &num(1)) == Some(Ordering::Equal) {
+            return Ball::exact(num(1), prec);
+        }
+        let (base_lo_sign, base_hi_sign) = endpoint_signs(self, 0);
+        if other.rad().is_zero() && other.mid().is_int() {
+            match other.mid().to_i64(RoundingMode::ToZero) {
+                Ok(n) if n >= 0 => {
+                    let e = u64::try_from(n).map_err(|_| resource(OP, "integer exponent"))?;
+                    return self.powi(e, prec);
+                }
+                Ok(n) => {
+                    if base_lo_sign != Ordering::Greater && base_hi_sign != Ordering::Less {
+                        return unbounded(OP, prec, strict);
+                    }
+                    let e = n
+                        .checked_neg()
+                        .and_then(|m| u64::try_from(m).ok())
+                        .ok_or_else(|| resource(OP, "integer exponent"))?;
+                    return self.powi(e, prec)?.inv(prec);
+                }
+                Err(_) if base_lo_sign != Ordering::Greater => {
+                    return Err(resource(
+                        OP,
+                        "integer exponent beyond i64 with a non-positive base",
+                    ));
+                }
+                Err(_) => {}
+            }
+        }
+        let (exp_lo_sign, _) = endpoint_signs(other, 0);
+        if base_hi_sign != Ordering::Greater {
+            // Base at or below 0.
+            if strict || base_hi_sign == Ordering::Less {
+                return Err(domain(OP, "the base misses (0, inf)"));
+            }
+            // Clip with hi == 0: the clipped base is {0}.
+            if exp_lo_sign == Ordering::Greater {
+                return Ball::exact(num(0), prec);
+            }
+            return Ball::all_reals(prec);
+        }
+        if base_lo_sign != Ordering::Greater {
+            if strict {
+                return Err(domain(OP, "the base reaches 0 or below"));
+            }
+            if exp_lo_sign == Ordering::Less {
+                return Ball::all_reals(prec);
+            }
+            // Clip hull [0, H] (10.2e): H from the hi corners, plus 1 when the exponent reaches 0.
+            let wp = working_prec(OP, prec)?;
+            let Some((_, base_hi)) = endpoints(OP, self, prec)? else {
+                return Ball::all_reals(prec);
+            };
+            let Some((exp_lo, exp_hi)) = endpoints(OP, other, prec)? else {
+                return Ball::all_reals(prec);
+            };
+            let mut cc = consts(OP)?;
+            let mut h = base_hi.pow(&exp_lo, wp, RoundingMode::Up, &mut cc);
+            h = max_num(h, base_hi.pow(&exp_hi, wp, RoundingMode::Up, &mut cc));
+            if exp_lo_sign == Ordering::Equal {
+                h = max_num(h, num(1));
+            }
+            return result_interval(OP, &num(0), &h, prec);
+        }
+        let wp = working_prec(OP, prec)?;
+        let Some((base_lo, base_hi)) = endpoints(OP, self, prec)? else {
+            return Ball::all_reals(prec);
+        };
+        let Some((exp_lo, exp_hi)) = endpoints(OP, other, prec)? else {
+            return Ball::all_reals(prec);
+        };
+        if cmp(&base_lo, &num(0)) != Some(Ordering::Greater) {
+            return Err(resource(
+                OP,
+                "endpoint cannot be represented inside (0, inf)",
+            ));
+        }
+        let mut cc = consts(OP)?;
+        let mut l: Option<ExactNum> = None;
+        let mut h: Option<ExactNum> = None;
+        for b in [&base_lo, &base_hi] {
+            for e in [&exp_lo, &exp_hi] {
+                let down = b.pow(e, wp, RoundingMode::Down, &mut cc);
+                let up = b.pow(e, wp, RoundingMode::Up, &mut cc);
+                l = Some(match l {
+                    None => down,
+                    Some(v) => min_num(v, down),
+                });
+                h = Some(match h {
+                    None => up,
+                    Some(v) => max_num(v, up),
+                });
+            }
+        }
+        match (l, h) {
+            (Some(l), Some(h)) => result_interval(OP, &l, &h, prec),
+            _ => Err(resource(OP, "pow corners")),
+        }
+    }
 }
 
 /// Certified image ends of a monotone kernel over `[lo, hi]`.
@@ -804,6 +1004,29 @@ fn trig_interval(
             (max_num(l, num(-1)), min_num(h, num(1)))
         }
     }
+}
+
+/// The ball enclosing `[l * pi/2, h * pi/2]` for small integers `l <= h`, with `pi` rounded up
+/// at `min(prec + 64, MAX_PRECISION)` bits, so exact hulls return at the ceiling too.
+fn pi_hull(op: &'static str, prec: Precision, l: i64, h: i64) -> BoundResult<Ball> {
+    let mut cc = consts(op)?;
+    let p = prec
+        .checked_add(GUARD_BITS)
+        .map_or(MAX_PRECISION, |w| w.min(MAX_PRECISION));
+    let pi_up = cc.pi(p, RoundingMode::Up);
+    let end = |k: i64| -> ExactNum {
+        if k == 0 {
+            return num(0);
+        }
+        let mag = num(if k == 2 || k == -2 { 2 } else { 1 }).mul(&pi_up, p, RoundingMode::Up);
+        let half = mag.ldexp_w(-1, p, RoundingMode::Up);
+        if k < 0 {
+            num(0).sub_full_prec(&half)
+        } else {
+            half
+        }
+    };
+    result_interval(op, &end(l), &end(h), prec)
 }
 
 fn check_prec(op: &'static str, prec: Precision) -> BoundResult<()> {
