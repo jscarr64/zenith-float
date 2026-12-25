@@ -4,7 +4,7 @@
 //! (scripts/gen_zf_special_goldens.py: python-flint arb/acb corner brackets over the clipped input
 //! rectangle, mpmath sampled inside), plus hand rows for domain edges, the precision ceiling and
 //! radius shrinkage.
-//! COVERS: Ball::gamma, Ball::ln_gamma, Ball::digamma, Ball::beta
+//! COVERS: Ball::gamma, Ball::ln_gamma, Ball::digamma, Ball::beta, Ball::erf, Ball::erfc, Ball::riemann_zeta
 
 use std::fs;
 
@@ -18,7 +18,7 @@ use zenith_float_bound::tri::Tri;
 use zenith_float_bound::MAX_PRECISION;
 use zenith_float_num::ExactNum;
 
-const GOLD_ROWS: usize = 223;
+const GOLD_ROWS: usize = 345;
 
 fn num(v: i64) -> ExactNum {
     ExactNum::from(v)
@@ -131,6 +131,9 @@ fn call(
         "ln_gamma" => a.ln_gamma(prec, policy),
         "digamma" => a.digamma(prec, policy),
         "beta" => a.beta(b.ok_or_else(bad)?, prec, policy),
+        "erf" => a.erf(prec),
+        "erfc" => a.erfc(prec),
+        "riemann_zeta" => a.riemann_zeta(prec, policy),
         _ => Err(bad()),
     }
 }
@@ -331,6 +334,58 @@ fn zf_special_radius_shrinks() -> Result<(), String> {
             let (_, r, _) = b.into_parts();
             prev = Some(r);
         }
+    }
+    Ok(())
+}
+
+/// 16.S4c.4: erf/erfc exact values and hulls at the ceiling; zeta pole, exact values, the
+/// containing-0 `Resource`, and radius shrinkage of `zeta(2)`.
+#[test]
+fn zf_special_erf_zeta_edges() -> Result<(), String> {
+    let zero = exact(num(0), 53)?;
+    match zero.erf(MAX_PRECISION) {
+        Ok(b) if b.is_exact() && b.contains(&num(0)) == Tri::True => {}
+        got => return Err(format!("erf(0) at MAX_PRECISION: {:?}", got)),
+    }
+    match zero.erfc(MAX_PRECISION) {
+        Ok(b) if b.is_exact() && b.contains(&num(1)) == Tri::True => {}
+        got => return Err(format!("erfc(0) at MAX_PRECISION: {:?}", got)),
+    }
+    let all = Ball::all_reals(53).map_err(|e| format!("{:?}", e))?;
+    match all.erf(MAX_PRECISION) {
+        Ok(b) if b.contains(&num(-1)) == Tri::True && b.contains(&num(1)) == Tri::True => {}
+        got => return Err(format!("erf(all reals): {:?}", got)),
+    }
+    let one = exact(num(1), 53)?;
+    for pol in [DomainPolicy::Strict, DomainPolicy::Clip] {
+        match one.riemann_zeta(53, &pol) {
+            Err(BoundError::Domain { .. }) => {}
+            got => return Err(format!("zeta(1) {:?}: {:?}", pol, got)),
+        }
+    }
+    match zero.riemann_zeta(MAX_PRECISION, &DomainPolicy::Strict) {
+        Ok(b) if b.is_exact() => {}
+        got => return Err(format!("zeta(0) at MAX_PRECISION: {:?}", got)),
+    }
+    let rad = Mag::finite(0x8000_0000_0000_0000, -1).map_err(|e| format!("{:?}", e))?;
+    let around_zero = ball(num(0), rad, 53)?;
+    match around_zero.riemann_zeta(53, &DomainPolicy::Clip) {
+        Err(BoundError::Resource { .. }) => {}
+        got => return Err(format!("zeta(0 +- 1/4): {:?}", got)),
+    }
+    let two = exact(num(2), 53)?;
+    let mut prev: Option<Mag> = None;
+    for prec in [8, 53, 113, 256] {
+        let b = two
+            .riemann_zeta(prec, &DomainPolicy::Strict)
+            .map_err(|e| format!("zeta(2) prec {}: {:?}", prec, e))?;
+        if let Some(p) = &prev {
+            if b.rad() >= p {
+                return Err(format!("zeta(2) prec {}: rad did not shrink", prec));
+            }
+        }
+        let (_, r, _) = b.into_parts();
+        prev = Some(r);
     }
     Ok(())
 }

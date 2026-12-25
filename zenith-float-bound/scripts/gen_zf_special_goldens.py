@@ -624,6 +624,32 @@ def rows():
     out.append(make_row("beta", "clip", 53, [B(dy(1, -2), dy(1, -2)), B(dy(1))]))
     out.append(make_row("beta", "strict", 53, [B(dy(-1)), B(dy(1))]))
     out.append(make_row("beta", "clip", 53, [B(dy(-1)), B(dy(1))]))
+    # erf/erfc + zeta (16.S4c.4).
+    erf_pts = [dy(0), dy(1), dy(-1), dy(1, -1), dy(-3, -1), dy(5, -1), dy(2), dy(-2), dy(1, -4)]
+    for prec in (53, 113, 256):
+        for x in erf_pts:
+            out.append(make_row("erf", "none", prec, [B(x)]))
+            out.append(make_row("erfc", "none", prec, [B(x)]))
+    for prec in (53, 113):
+        for b in [B(dy(1, -1), dy(1, -8)), B(dy(-1), dy(1, -6)), B(dy(0), dy(1, -4))]:
+            out.append(make_row("erf", "none", prec, [b]))
+            out.append(make_row("erfc", "none", prec, [b]))
+    out.append(make_row("erf", "none", 53, [B(dy(0), None)]))
+    out.append(make_row("erfc", "none", 53, [B(dy(0), None)]))
+    zeta_pts = [dy(2), dy(3), dy(1, -1), dy(3, -1), dy(5, -2), dy(1, -2), dy(10), dy(0), dy(-1), dy(-2), dy(-3, -1), dy(-5, -2), dy(-10)]
+    for prec in (53, 113, 256):
+        for x in zeta_pts:
+            out.append(make_row("riemann_zeta", "strict", prec, [B(x)]))
+    for prec in (53, 113):
+        for b in [B(dy(2), dy(1, -8)), B(dy(1, -1), dy(1, -8)), B(dy(-1), dy(1, -8)), B(dy(3, -1), dy(1, -6))]:
+            out.append(make_row("riemann_zeta", "strict", prec, [b]))
+    out.append(make_row("riemann_zeta", "strict", 53, [B(dy(1))]))
+    out.append(make_row("riemann_zeta", "clip", 53, [B(dy(1))]))
+    out.append(make_row("riemann_zeta", "strict", 53, [B(dy(1), dy(1, -2))]))
+    out.append(make_row("riemann_zeta", "clip", 53, [B(dy(1), dy(1, -2))]))
+    out.append(make_row("riemann_zeta", "strict", 53, [B(dy(0), dy(1, -2))]))  # resource: contains 0
+    out.append(make_row("riemann_zeta", "clip", 53, [B(dy(0), None)]))
+    out.append(make_row("riemann_zeta", "strict", 53, [B(dy(0), None)]))
     return out
 
 def selftest():

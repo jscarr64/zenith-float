@@ -52,7 +52,10 @@ enum Kernel {
     Gamma,
     LnGamma,
     Digamma,
+    Erf,
+    Erfc,
     Exp,
+    Ln,
 }
 
 impl Kernel {
@@ -61,7 +64,10 @@ impl Kernel {
             Kernel::Gamma => x.gamma(wp, rm, cc),
             Kernel::LnGamma => x.ln_gamma(wp, rm, cc),
             Kernel::Digamma => x.digamma(wp, rm, cc),
+            Kernel::Erf => x.erf(wp, rm, cc),
+            Kernel::Erfc => x.erfc(wp, rm, cc),
             Kernel::Exp => x.exp(wp, rm, cc),
+            Kernel::Ln => x.ln(wp, rm, cc),
         }
     }
 }
@@ -624,6 +630,406 @@ fn result_interval(
     }
     let rad = Mag::from_exact_num(&above).max(Mag::from_exact_num(&below));
     Ball::from_mid_rad_w(mid, rad, prec)
+}
+
+impl Ball {
+    /// Error function `erf(self)` (CONTRACT 16.S4c.4); no domain restriction, so no `DomainPolicy`
+    /// (16.S4c.1). Increasing, so the enclosure is directed endpoint evaluation; an unbounded
+    /// radius is the exact hull `[-1, 1]`. `erf(0 +- 0)` is exactly `0 +- 0`.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec`; `Resource` at the ceiling (16.S4c.2), except the exact
+    /// hull and `erf(0)`, which return at every valid `prec`.
+    pub fn erf(&self, prec: Precision) -> BoundResult<Ball> {
+        erf_like("Ball::erf", false, self, prec)
+    }
+
+    /// Complementary error function `erfc(self) = 1 - erf(self)` (CONTRACT 16.S4c.4); decreasing,
+    /// enclosure as [`Ball::erf`], unbounded radius the exact hull `[0, 2]`, `erfc(0 +- 0)`
+    /// exactly `1 +- 0`.
+    ///
+    /// # Errors
+    /// As [`Ball::erf`].
+    pub fn erfc(&self, prec: Precision) -> BoundResult<Ball> {
+        erf_like("Ball::erfc", true, self, prec)
+    }
+
+    /// Riemann zeta `zeta(self)` for real `self` (CONTRACT 16.S4c.4), pole at `1`: an exact `1`
+    /// is `Domain` under both policies, a ball containing `1` is `Domain` under `Strict` and all
+    /// reals under `Clip`. The num `riemann_zeta` kernel is documented `Accuracy: unspecified`,
+    /// so it is not trusted: for `s > 0`, `s != 1`, the enclosure is the Euler transform of the
+    /// alternating eta series, `zeta(s) = eta(s) / (1 - 2^(1-s))` with
+    /// `eta(s) = sum_n 2^-(n+1) (-1)^n Delta^n f(1)`, `f(k) = k^-s`, summed in ball arithmetic
+    /// with the proven tail bound `2^-N` after `N` terms (`|Delta^n f(1)| <= 1` for `s > 0` by
+    /// the integral representation of `k^-s`); for `s < 0` it is the functional equation
+    /// `zeta(s) = 2^s pi^(s-1) sin(pi s / 2) Gamma(1 - s) zeta(1 - s)` composed from certified
+    /// balls. `zeta(0) = -1/2` and `zeta(-2k) = 0` are exact at every valid `prec`. A non-exact
+    /// ball containing `0` is `Resource`: the functional-equation factors `sin(pi s / 2)` and
+    /// `zeta(1 - s)` are separately singular there and this slice does not certify their product
+    /// across `0` (a stated uncertified region, 16.S4c.2). Hurwitz zeta and polygamma of order
+    /// at least 1 are deferred for the same unspecified-kernel reason (16.S4c.7).
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `Domain` per `policy` at the pole;
+    /// `Resource` at the ceiling and for a non-exact ball containing `0`.
+    pub fn riemann_zeta(&self, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
+        const OP: &str = "Ball::riemann_zeta";
+        check_prec(OP, prec)?;
+        if exact_point(self, 1) {
+            return Err(domain(OP, "zeta pole at 1"));
+        }
+        if exact_point(self, 0) {
+            let half = num(-1).ldexp_w(-1, 64, MID_RM);
+            return Ball::exact(half, prec);
+        }
+        if self.rad().is_zero() && self.mid().is_int() && self.mid().is_negative() {
+            if let Ok(n) = self.mid().to_i64(RoundingMode::ToZero) {
+                if n % 2 == 0 {
+                    return Ball::exact(num(0), prec);
+                }
+            }
+        }
+        let (lo_vs_1, hi_vs_1) = endpoint_signs(self, 1);
+        if lo_vs_1 != Ordering::Greater && hi_vs_1 != Ordering::Less {
+            return unbounded(OP, prec, is_strict(policy));
+        }
+        let (lo_sign, hi_sign) = endpoint_signs(self, 0);
+        if lo_sign != Ordering::Greater && hi_sign != Ordering::Less {
+            return Err(resource(
+                OP,
+                "non-exact ball containing 0 is not certified (16.S4c.4)",
+            ));
+        }
+        let wp = working_prec(OP, prec)?;
+        let b = if lo_sign == Ordering::Greater {
+            zeta_positive(self, wp)?
+        } else {
+            zeta_negative(self, wp)?
+        };
+        ball_to_prec(OP, &b, prec)
+    }
+}
+
+/// `erf` (`comp` false) or `erfc` (`comp` true) at public `prec` (16.S4c.4).
+fn erf_like(op: &'static str, comp: bool, x: &Ball, prec: Precision) -> BoundResult<Ball> {
+    check_prec(op, prec)?;
+    if exact_point(x, 0) {
+        return Ball::exact(num(if comp { 1 } else { 0 }), prec);
+    }
+    let Some((lo, hi)) = endpoints(op, x, prec)? else {
+        let (l, h) = if comp { (0, 2) } else { (-1, 1) };
+        return result_interval(op, &num(l), &num(h), prec);
+    };
+    let wp = working_prec(op, prec)?;
+    let kernel = if comp { Kernel::Erfc } else { Kernel::Erf };
+    let mut cc = consts(op)?;
+    let (l, h) = if comp {
+        (
+            kernel.eval(&hi, wp, RoundingMode::Down, &mut cc),
+            kernel.eval(&lo, wp, RoundingMode::Up, &mut cc),
+        )
+    } else {
+        (
+            kernel.eval(&lo, wp, RoundingMode::Down, &mut cc),
+            kernel.eval(&hi, wp, RoundingMode::Up, &mut cc),
+        )
+    };
+    result_interval(op, &l, &h, prec)
+}
+
+/// `zeta(s)` for a ball `s` in `(0, inf)` not containing `1`, at working precision `wp`
+/// (16.S4c.4). An exact point goes through the eta series directly. A ball with radius uses the
+/// Taylor enclosure `zeta(mid) + zeta'(mid) (s - mid) +- sup|zeta''| r^2 / 2`: summing the eta
+/// series in ball arithmetic over a wide `s` ball would lose the correlation between terms and
+/// overstate the radius, while the Taylor form is tight to second order. `sup|zeta''|` is the
+/// proven quotient bound of `zeta_second_deriv_bound`.
+fn zeta_positive(s: &Ball, wp: Precision) -> BoundResult<Ball> {
+    const OP: &str = "Ball::riemann_zeta";
+    if s.rad().is_zero() {
+        return zeta_positive_point(s, wp);
+    }
+    let Some((lo, hi)) = endpoints(OP, s, wp)? else {
+        return Ball::all_reals(wp);
+    };
+    let mid = Ball::exact_w(copy_num(s.mid()), wp)?;
+    let z_mid = zeta_positive_point(&mid, wp)?;
+    let zp_mid = zeta_deriv_positive_point(&mid, wp)?;
+    let delta = clone_ball(s, wp)?.sub_w(&mid, wp)?;
+    let lin = z_mid.add_w(&zp_mid.mul_w(&delta, wp)?, wp)?;
+    let sup = zeta_second_deriv_bound(&lo, &hi, wp)?;
+    let r_up = radius_up(s, wp)?;
+    let err = sup
+        .mul_w(&r_up, wp, RoundingMode::Up)
+        .mul_w(&r_up, wp, RoundingMode::Up)
+        .ldexp_w(-1, wp, RoundingMode::Up);
+    widen_ball(OP, &lin, &err, wp)
+}
+
+/// `zeta(s)` at an exact point `s > 0`, `s != 1`, by the eta series and the quotient
+/// `eta(s) / (1 - 2^(1-s))` (16.S4c.4).
+fn zeta_positive_point(s: &Ball, wp: Precision) -> BoundResult<Ball> {
+    let eta = eta_series(s, false, wp)?;
+    let denom = zeta_denom(s, wp)?;
+    eta.div_w(&denom, wp)
+}
+
+/// `zeta'(s)` at an exact point `s > 0`, `s != 1`, by the eta derivative series and the quotient
+/// rule (16.S4c.4).
+fn zeta_deriv_positive_point(s: &Ball, wp: Precision) -> BoundResult<Ball> {
+    let eta = eta_series(s, false, wp)?;
+    let eta_p = eta_series(s, true, wp)?;
+    let d = zeta_denom(s, wp)?;
+    // d' = ln(2) * 2^(1-s)
+    let ln2 = ln_int_ball(2, wp)?;
+    let one_minus_s = Ball::exact_w(num(1), wp)?.sub_w(s, wp)?;
+    let pow2 = exp_ball(&one_minus_s.mul_w(&ln2, wp)?, wp)?;
+    let d_p = ln2.mul_w(&pow2, wp)?;
+    let numer = eta_p.mul_w(&d, wp)?.sub_w(&eta.mul_w(&d_p, wp)?, wp)?;
+    numer.div_w(&d.sqr_w(wp)?, wp)
+}
+
+/// The denominator `1 - 2^(1-s)` as a ball at `wp`.
+fn zeta_denom(s: &Ball, wp: Precision) -> BoundResult<Ball> {
+    let ln2 = ln_int_ball(2, wp)?;
+    let one_minus_s = Ball::exact_w(num(1), wp)?.sub_w(s, wp)?;
+    let pow2 = exp_ball(&one_minus_s.mul_w(&ln2, wp)?, wp)?;
+    Ball::exact_w(num(1), wp)?.sub_w(&pow2, wp)
+}
+
+/// Proven bound on `|zeta''(s)|` for `s` in `[lo, hi]` inside `(0, inf)` not containing `1`
+/// (16.S4c.4): with `zeta = eta / d`, `d = 1 - 2^(1-s)`,
+/// `zeta'' = eta''/d - 2 eta' d'/d^2 - eta d''/d^2 + 2 eta (d')^2/d^3`, bounded termwise from
+/// `0 < eta < 1`, `|eta'| <= sqrt(1/lo + 1/lo^2)` and `|eta''| <= 2 (1/lo + 1/lo^2)` (the Euler
+/// transform terms obey `|Delta^n f(1)| <= 1`, `|Delta^n f'(1)| <= sqrt(psi'(s))` and
+/// `|Delta^n f''(1)| <= 2 psi'(s)` by the integral representation of `k^-s`, and
+/// `psi'(s) <= 1/s + 1/s^2`), `|d| >= dmin` from the endpoints (`d` is increasing), and
+/// `|d'| <= ln2 * 2^(1-lo)`, `|d''| <= ln2^2 * 2^(1-lo)`. All arithmetic directed up.
+fn zeta_second_deriv_bound(lo: &ExactNum, hi: &ExactNum, wp: Precision) -> BoundResult<ExactNum> {
+    const OP: &str = "Ball::riemann_zeta";
+    let mut cc = consts(OP)?;
+    let up = RoundingMode::Up;
+    let down = RoundingMode::Down;
+    // dmin = min(|d(lo)|, |d(hi)|), each |d| bounded below by directed evaluation.
+    let d_abs_lower = |x: &ExactNum, cc: &mut Consts| -> ExactNum {
+        // 2^(1-x) = exp((1-x) ln 2), directed both ways; |1 - v| lower from the bracket.
+        let ln2_down = Kernel::Ln.eval(&num(2), wp, down, cc);
+        let ln2_up = Kernel::Ln.eval(&num(2), wp, up, cc);
+        let t_down = num(1).sub_full_prec(x).mul_w(&ln2_down, wp, down);
+        let t_up = num(1).sub_full_prec(x).mul_w(&ln2_up, wp, up);
+        let (t_lo, t_hi) = if cmp(&t_down, &t_up) == Some(Ordering::Greater) {
+            (t_up, t_down)
+        } else {
+            (t_down, t_up)
+        };
+        let v_lo = Kernel::Exp.eval(&t_lo, wp, down, cc);
+        let v_hi = Kernel::Exp.eval(&t_hi, wp, up, cc);
+        // d in [1 - v_hi, 1 - v_lo]; |d| >= distance from that interval to 0, rounded down.
+        let d_lo = num(1).sub_w(&v_hi, wp, down);
+        let d_hi = num(1).sub_w(&v_lo, wp, up);
+        if cmp(&d_lo, &num(0)) == Some(Ordering::Greater) {
+            round_w(&d_lo, wp, down)
+        } else if cmp(&d_hi, &num(0)) == Some(Ordering::Less) {
+            round_w(&abs_num(&d_hi), wp, down)
+        } else {
+            num(0)
+        }
+    };
+    let dmin = min_num(d_abs_lower(lo, &mut cc), d_abs_lower(hi, &mut cc));
+    if cmp(&dmin, &num(0)) != Some(Ordering::Greater) {
+        return Ok(num(1).ldexp_w(1 << 20, wp, up));
+    }
+    let inv_lo = num(1).div_w(lo, wp, up);
+    let psi_bound = copy_num(&inv_lo).add_w(&copy_num(&inv_lo).mul_w(&inv_lo, wp, up), wp, up);
+    let a1 = psi_bound.sqrt(wp, up);
+    let a2 = psi_bound.ldexp_w(1, wp, up);
+    let ln2_up = Kernel::Ln.eval(&num(2), wp, up, &mut cc);
+    let t_up = num(1).sub_full_prec(lo).mul_w(&ln2_up, wp, up);
+    let pow2_up = Kernel::Exp.eval(&t_up, wp, up, &mut cc);
+    let d1 = copy_num(&ln2_up).mul_w(&pow2_up, wp, up);
+    let d2 = ln2_up.mul_w(&d1, wp, up);
+    let inv_d = num(1).div_w(&dmin, wp, up);
+    let inv_d2 = copy_num(&inv_d).mul_w(&inv_d, wp, up);
+    let inv_d3 = copy_num(&inv_d2).mul_w(&inv_d, wp, up);
+    let term1 = a2.mul_w(&inv_d, wp, up);
+    let term2 = a1
+        .mul_w(&d1, wp, up)
+        .mul_w(&inv_d2, wp, up)
+        .ldexp_w(1, wp, up);
+    let term3 = d2.mul_w(&inv_d2, wp, up);
+    let term4 = copy_num(&d1)
+        .mul_w(&d1, wp, up)
+        .mul_w(&inv_d3, wp, up)
+        .ldexp_w(1, wp, up);
+    Ok(term1
+        .add_w(&term2, wp, up)
+        .add_w(&term3, wp, up)
+        .add_w(&term4, wp, up))
+}
+
+/// The radius of `x` as an `ExactNum` upper bound at `wp` (a tiny radius below zenith-float's
+/// range is widened to `2^EXPONENT_MIN`, as in `endpoints`).
+fn radius_up(x: &Ball, wp: Precision) -> BoundResult<ExactNum> {
+    const OP: &str = "Ball::riemann_zeta";
+    if x.rad().is_zero() {
+        return Ok(num(0));
+    }
+    match x.rad().to_exact_num() {
+        Ok(v) => Ok(round_w(&v, wp, RoundingMode::Up)),
+        Err(_) => match x.rad().exp() {
+            Some(e) if e > 0 => Ok(num(1).ldexp_w(1 << 20, wp, RoundingMode::Up)),
+            Some(_) | None => tiny_radius().ok_or_else(|| resource(OP, "tiny radius")),
+        },
+    }
+}
+
+/// `eta(s)` (`deriv` false) or `eta'(s)` (`deriv` true) at an exact point `s > 0`, by the Euler
+/// transform (16.S4c.4): `sum_n 2^-(n+1) (-1)^n Delta^n f(1)` with `f(k) = k^-s` resp.
+/// `f(k) = -ln(k) k^-s`, summed in ball arithmetic over a difference table. The tail after
+/// `N = wp + 8` terms is at most `2^-N` resp. `2^-N sqrt(1/s + 1/s^2)`, widened for explicitly.
+fn eta_series(s: &Ball, deriv: bool, wp: Precision) -> BoundResult<Ball> {
+    const OP: &str = "Ball::riemann_zeta";
+    let n_terms = wp
+        .checked_add(8)
+        .ok_or_else(|| resource(OP, "term count"))?;
+    let mut table: Vec<Ball> = Vec::new();
+    for k in 0..=n_terms {
+        let v = if k == 0 {
+            // f(1) = 1, resp. -ln(1) = 0.
+            Ball::exact_w(num(if deriv { 0 } else { 1 }), wp)?
+        } else {
+            let kk = i64::try_from(k)
+                .ok()
+                .and_then(|k| k.checked_add(1))
+                .ok_or_else(|| resource(OP, "eta index"))?;
+            let lnk = ln_int_ball(kk, wp)?;
+            let t = clone_ball(s, wp)?.mul_w(&lnk, wp)?.negated();
+            let pow = exp_ball(&t, wp)?;
+            if deriv {
+                lnk.mul_w(&pow, wp)?.negated()
+            } else {
+                pow
+            }
+        };
+        table.push(v);
+    }
+    let mut eta = Ball::exact_w(num(0), wp)?;
+    for n in 0..n_terms {
+        let head = table
+            .first()
+            .ok_or_else(|| resource(OP, "eta difference table"))?;
+        let shift = i64::try_from(n)
+            .ok()
+            .and_then(|n| n.checked_add(1))
+            .ok_or_else(|| resource(OP, "eta shift"))?;
+        let term = clone_ball(head, wp)?.mul_2exp_w(shift.checked_neg().unwrap_or(i64::MIN), wp)?;
+        eta = if n % 2 == 0 {
+            eta.add_w(&term, wp)?
+        } else {
+            eta.sub_w(&term, wp)?
+        };
+        let mut next: Vec<Ball> = Vec::new();
+        let mut iter = table.into_iter();
+        let mut prev = iter
+            .next()
+            .ok_or_else(|| resource(OP, "eta difference table"))?;
+        for cur in iter {
+            let d = clone_ball(&cur, wp)?.sub_w(&prev, wp)?;
+            next.push(d);
+            prev = cur;
+        }
+        table = next;
+    }
+    let mut tail = num(1).ldexp_w(
+        i64::try_from(n_terms)
+            .unwrap_or(i64::MAX)
+            .checked_neg()
+            .unwrap_or(i64::MIN),
+        wp,
+        RoundingMode::Up,
+    );
+    if deriv {
+        // Multiply by sqrt(1/s + 1/s^2), directed up (s is an exact point here).
+        let inv_s = num(1).div_w(s.mid(), wp, RoundingMode::Up);
+        let psi_bound = copy_num(&inv_s).add_w(
+            &copy_num(&inv_s).mul_w(&inv_s, wp, RoundingMode::Up),
+            wp,
+            RoundingMode::Up,
+        );
+        tail = tail.mul_w(&psi_bound.sqrt(wp, RoundingMode::Up), wp, RoundingMode::Up);
+    }
+    widen_ball(OP, &eta, &tail, wp)
+}
+
+/// `zeta(s)` for a ball `s` in `(-inf, 0)`, at working precision `wp`, by the functional equation
+/// composed from certified balls (16.S4c.4). The `sin` factor goes through `Ball::sin` at `wp`,
+/// so within 128 bits of the ceiling this path is `Resource` (16.S4c.2).
+fn zeta_negative(s: &Ball, wp: Precision) -> BoundResult<Ball> {
+    const OP: &str = "Ball::riemann_zeta";
+    let ln2 = ln_int_ball(2, wp)?;
+    let pi = pi_ball(wp)?;
+    let ln_pi = ln_ball(&pi, wp)?;
+    let one_minus_s = Ball::exact_w(num(1), wp)?.sub_w(s, wp)?;
+    let z1 = zeta_positive(&one_minus_s, wp)?;
+    let g = gamma_ball(OP, false, &one_minus_s, wp)?;
+    let pow2 = exp_ball(&clone_ball(s, wp)?.mul_w(&ln2, wp)?, wp)?;
+    let s_minus_1 = clone_ball(s, wp)?.sub_w(&Ball::exact_w(num(1), wp)?, wp)?;
+    let pow_pi = exp_ball(&s_minus_1.mul_w(&ln_pi, wp)?, wp)?;
+    let arg = pi.mul_w(s, wp)?.mul_2exp_w(-1, wp)?;
+    let sin = arg.sin(wp)?;
+    pow2.mul_w(&pow_pi, wp)?
+        .mul_w(&sin, wp)?
+        .mul_w(&g, wp)?
+        .mul_w(&z1, wp)
+}
+
+/// `ln(k)` for a positive integer `k` as a ball at `wp`, by directed kernel evaluation.
+fn ln_int_ball(k: i64, wp: Precision) -> BoundResult<Ball> {
+    const OP: &str = "Ball::ln";
+    let mut cc = consts(OP)?;
+    let l = Kernel::Ln.eval(&num(k), wp, RoundingMode::Down, &mut cc);
+    let h = Kernel::Ln.eval(&num(k), wp, RoundingMode::Up, &mut cc);
+    result_interval(OP, &l, &h, wp)
+}
+
+/// `pi` as a ball at `wp`, from the directed zenith-float constant.
+fn pi_ball(wp: Precision) -> BoundResult<Ball> {
+    const OP: &str = "Ball::riemann_zeta";
+    let mut cc = consts(OP)?;
+    let l = cc.pi(wp, RoundingMode::Down);
+    let h = cc.pi(wp, RoundingMode::Up);
+    result_interval(OP, &l, &h, wp)
+}
+
+/// The ball `x` widened by `delta >= 0` (a proven tail or remainder bound), at precision `prec`.
+fn widen_ball(op: &'static str, x: &Ball, delta: &ExactNum, prec: Precision) -> BoundResult<Ball> {
+    let b = clone_ball(x, prec)?;
+    let (mid, rad, _) = b.into_parts();
+    if !finite(delta) || delta.is_negative() {
+        return Err(resource(
+            op,
+            "widening bound is not a finite nonnegative value",
+        ));
+    }
+    Ball::from_mid_rad_w(mid, rad.add_up(&Mag::from_exact_num(delta)), prec)
+}
+
+/// `ln` of a ball known to lie in `(0, inf)`, at working precision `wp`, by directed kernel
+/// evaluation at the outward endpoints, for composition without a second guard width.
+fn ln_ball(x: &Ball, wp: Precision) -> BoundResult<Ball> {
+    const OP: &str = "Ball::ln";
+    let Some((lo, hi)) = endpoints(OP, x, wp)? else {
+        return Ball::all_reals(wp);
+    };
+    if cmp(&lo, &num(0)) != Some(Ordering::Greater) {
+        return Err(resource(
+            OP,
+            "endpoint cannot be represented inside (0, inf)",
+        ));
+    }
+    let mut cc = consts(OP)?;
+    let l = Kernel::Ln.eval(&lo, wp, RoundingMode::Down, &mut cc);
+    let h = Kernel::Ln.eval(&hi, wp, RoundingMode::Up, &mut cc);
+    result_interval(OP, &l, &h, wp)
 }
 
 /// In-module checks of private helpers (mutate.sh runs only integration suites, so these back the
