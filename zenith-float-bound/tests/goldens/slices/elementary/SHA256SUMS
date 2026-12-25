@@ -1,2 +1,2 @@
 # Slice S3 golden checksums (sha256sum format), checked by tools/goldens_regen.sh. Every *.txt in this directory must be listed.
-935ef04365652cf8a13bb467fd21860bf200f48841bd04875eba6cb3e067c779  elementary_rows.txt
+9570bd0f4a7e048273829a50bc612ca591bf47aa629860988c182223d25b2ca7  elementary_rows.txt

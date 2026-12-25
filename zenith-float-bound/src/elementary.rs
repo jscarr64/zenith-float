@@ -50,6 +50,12 @@ enum Kernel {
     Asin,
     Acos,
     Atan,
+    Sinh,
+    Cosh,
+    Tanh,
+    Asinh,
+    Acosh,
+    Atanh,
 }
 
 impl Kernel {
@@ -67,6 +73,12 @@ impl Kernel {
             Kernel::Asin => x.asin(wp, rm, cc),
             Kernel::Acos => x.acos(wp, rm, cc),
             Kernel::Atan => x.atan(wp, rm, cc),
+            Kernel::Sinh => x.sinh(wp, rm, cc),
+            Kernel::Cosh => x.cosh(wp, rm, cc),
+            Kernel::Tanh => x.tanh(wp, rm, cc),
+            Kernel::Asinh => x.asinh(wp, rm, cc),
+            Kernel::Acosh => x.acosh(wp, rm, cc),
+            Kernel::Atanh => x.atanh(wp, rm, cc),
         }
     }
 }
@@ -82,6 +94,10 @@ enum DomainKind {
     GtMinusOne,
     /// `[-1, 1]` (`asin`, `acos`).
     ClosedUnit,
+    /// `[1, inf)` (`acosh`).
+    GeOne,
+    /// `(-1, 1)` (`atanh`).
+    OpenUnit,
 }
 
 /// Whether a monotone kernel increases or decreases on its domain.
@@ -109,6 +125,7 @@ impl Ball {
                 direction: Direction::Increasing,
                 kind: DomainKind::PosOpen,
                 special: Some((1, 0)),
+                hull: None,
             },
             self,
             prec,
@@ -126,6 +143,7 @@ impl Ball {
                 direction: Direction::Increasing,
                 kind: DomainKind::PosOpen,
                 special: Some((1, 0)),
+                hull: None,
             },
             self,
             prec,
@@ -143,6 +161,7 @@ impl Ball {
                 direction: Direction::Increasing,
                 kind: DomainKind::PosOpen,
                 special: Some((1, 0)),
+                hull: None,
             },
             self,
             prec,
@@ -165,6 +184,7 @@ impl Ball {
                 direction: Direction::Increasing,
                 kind: DomainKind::GtMinusOne,
                 special: Some((0, 0)),
+                hull: None,
             },
             self,
             prec,
@@ -186,6 +206,7 @@ impl Ball {
                 direction: Direction::Increasing,
                 kind: DomainKind::All,
                 special: Some((0, 1)),
+                hull: None,
             },
             self,
             prec,
@@ -206,6 +227,7 @@ impl Ball {
                 direction: Direction::Increasing,
                 kind: DomainKind::All,
                 special: Some((0, 0)),
+                hull: None,
             },
             self,
             prec,
@@ -277,6 +299,7 @@ impl Ball {
                 direction: Direction::Increasing,
                 kind: DomainKind::ClosedUnit,
                 special: Some((0, 0)),
+                hull: None,
             },
             self,
             prec,
@@ -294,6 +317,7 @@ impl Ball {
                 direction: Direction::Decreasing,
                 kind: DomainKind::ClosedUnit,
                 special: Some((1, 0)),
+                hull: None,
             },
             self,
             prec,
@@ -330,12 +354,155 @@ impl Ball {
                     direction: Direction::Increasing,
                     kind: DomainKind::All,
                     special: Some((0, 0)),
+                    hull: None,
                 },
                 self,
                 prec,
                 None,
             ),
         }
+    }
+    /// Hyperbolic sine of the ball (CONTRACT 16.S3.5); no domain restriction, so no `DomainPolicy`.
+    /// Overflow and unbounded inputs are the all-reals ball (10.4). `sinh(0 +- 0)` is exactly `0 +- 0`.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec`; `Resource` at the ceiling (16.S3.2).
+    pub fn sinh(&self, prec: Precision) -> BoundResult<Ball> {
+        monotone(
+            &Spec {
+                op: "Ball::sinh",
+                kernel: Kernel::Sinh,
+                direction: Direction::Increasing,
+                kind: DomainKind::All,
+                special: Some((0, 0)),
+                hull: None,
+            },
+            self,
+            prec,
+            None,
+        )
+    }
+
+    /// Hyperbolic cosine of the ball (CONTRACT 16.S3.5); no domain restriction, so no
+    /// `DomainPolicy`. Even and increasing in `|x|`: the lower end is `1` when the ball contains
+    /// `0`, else `cosh` of the endpoint nearer `0`; the upper end is `cosh` of the farther
+    /// endpoint. Overflow is the all-reals ball (10.4). `cosh(0 +- 0)` is exactly `1 +- 0`.
+    ///
+    /// # Errors
+    /// As [`Ball::sinh`].
+    pub fn cosh(&self, prec: Precision) -> BoundResult<Ball> {
+        const OP: &str = "Ball::cosh";
+        check_prec(OP, prec)?;
+        if self.rad().is_zero() && cmp(self.mid(), &num(0)) == Some(Ordering::Equal) {
+            return Ball::exact(num(1), prec);
+        }
+        let Some((lo, hi)) = endpoints(OP, self, prec)? else {
+            return Ball::all_reals(prec);
+        };
+        let wp = working_prec(OP, prec)?;
+        let mut cc = consts(OP)?;
+        let (lo_sign, hi_sign) = endpoint_signs(self, 0);
+        let l = if lo_sign != Ordering::Greater && hi_sign != Ordering::Less {
+            num(1)
+        } else if hi_sign == Ordering::Less {
+            Kernel::Cosh.eval(&hi, wp, RoundingMode::Down, &mut cc)
+        } else {
+            Kernel::Cosh.eval(&lo, wp, RoundingMode::Down, &mut cc)
+        };
+        let far = if lo.abs_cmp(&hi).is_some_and(|s| s > 0) {
+            &lo
+        } else {
+            &hi
+        };
+        let h = Kernel::Cosh.eval(far, wp, RoundingMode::Up, &mut cc);
+        result_interval(OP, &l, &h, prec)
+    }
+
+    /// Hyperbolic tangent of the ball (CONTRACT 16.S3.5); no domain restriction, so no
+    /// `DomainPolicy`. An unbounded radius is the hull `[-1, 1]`. `tanh(0 +- 0)` is exactly `0 +- 0`.
+    ///
+    /// # Errors
+    /// As [`Ball::sinh`], except the exact hull returns at `MAX_PRECISION`.
+    pub fn tanh(&self, prec: Precision) -> BoundResult<Ball> {
+        monotone(
+            &Spec {
+                op: "Ball::tanh",
+                kernel: Kernel::Tanh,
+                direction: Direction::Increasing,
+                kind: DomainKind::All,
+                special: Some((0, 0)),
+                hull: Some((-1, 1)),
+            },
+            self,
+            prec,
+            None,
+        )
+    }
+
+    /// Inverse hyperbolic sine of the ball (CONTRACT 16.S3.5); no domain restriction, so no
+    /// `DomainPolicy`. `asinh(0 +- 0)` is exactly `0 +- 0`.
+    ///
+    /// # Errors
+    /// As [`Ball::sinh`].
+    pub fn asinh(&self, prec: Precision) -> BoundResult<Ball> {
+        monotone(
+            &Spec {
+                op: "Ball::asinh",
+                kernel: Kernel::Asinh,
+                direction: Direction::Increasing,
+                kind: DomainKind::All,
+                special: Some((0, 0)),
+                hull: None,
+            },
+            self,
+            prec,
+            None,
+        )
+    }
+
+    /// Inverse hyperbolic cosine of the ball, closed domain `[1, inf)` (CONTRACT 10.2b, 16.S3.5).
+    /// `Strict` returns `Domain` when any point is below `1` (an exact touch is inside); `Clip`
+    /// encloses over the intersection and returns `Domain` only when it is empty.
+    /// `acosh(1 +- 0)` is exactly `0 +- 0`.
+    ///
+    /// # Errors
+    /// As [`Ball::ln`].
+    pub fn acosh(&self, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
+        monotone(
+            &Spec {
+                op: "Ball::acosh",
+                kernel: Kernel::Acosh,
+                direction: Direction::Increasing,
+                kind: DomainKind::GeOne,
+                special: Some((1, 0)),
+                hull: None,
+            },
+            self,
+            prec,
+            Some(policy),
+        )
+    }
+
+    /// Inverse hyperbolic tangent of the ball, open domain `(-1, 1)` (CONTRACT 10.2b, 16.S3.5).
+    /// A ball missing `(-1, 1)` is `Domain` under both policies; a ball reaching `+-1` is `Domain`
+    /// under `Strict` and all reals under `Clip` (unbounded, 10.2a). `atanh(0 +- 0)` is exactly `0 +- 0`.
+    ///
+    /// # Errors
+    /// As [`Ball::ln`].
+    pub fn atanh(&self, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
+        monotone(
+            &Spec {
+                op: "Ball::atanh",
+                kernel: Kernel::Atanh,
+                direction: Direction::Increasing,
+                kind: DomainKind::OpenUnit,
+                special: Some((0, 0)),
+                hull: None,
+            },
+            self,
+            prec,
+            Some(policy),
+        )
     }
 }
 
@@ -384,6 +551,8 @@ struct Spec {
     kind: DomainKind,
     /// Exact point value `(a, b)` with `f(a) = b`, returned exactly at every valid `prec`.
     special: Option<(i64, i64)>,
+    /// Exact image hull `(l, h)` for an unbounded input radius, when the image is bounded.
+    hull: Option<(i64, i64)>,
 }
 
 /// A monotone function on its domain: exact domain decision (10.2c), then the certified
@@ -410,7 +579,7 @@ fn monotone(
     }
     let strict = policy.is_some_and(is_strict);
     let threshold = match kind {
-        DomainKind::All | DomainKind::ClosedUnit => None,
+        DomainKind::All | DomainKind::ClosedUnit | DomainKind::GeOne | DomainKind::OpenUnit => None,
         DomainKind::PosOpen => Some(0),
         DomainKind::GtMinusOne => Some(-1),
     };
@@ -433,18 +602,44 @@ fn monotone(
             return Err(domain(op, "input reaches outside [-1, 1]"));
         }
     }
-    let wp = working_prec(op, prec)?;
+    if *kind == DomainKind::GeOne {
+        let (lo_vs_1, hi_vs_1) = endpoint_signs(x, 1);
+        if hi_vs_1 == Ordering::Less {
+            return Err(domain(op, "the ball misses [1, inf)"));
+        }
+        if strict && lo_vs_1 == Ordering::Less {
+            return Err(domain(op, "input reaches below 1"));
+        }
+    }
+    if *kind == DomainKind::OpenUnit {
+        let (lo_vs_m1, hi_vs_m1) = endpoint_signs(x, -1);
+        let (lo_vs_1, hi_vs_1) = endpoint_signs(x, 1);
+        if hi_vs_m1 != Ordering::Greater || lo_vs_1 != Ordering::Less {
+            return Err(domain(op, "the ball misses (-1, 1)"));
+        }
+        if lo_vs_m1 != Ordering::Greater || hi_vs_1 != Ordering::Less {
+            return unbounded(op, prec, strict);
+        }
+    }
     let Some((lo, hi)) = endpoints(op, x, prec)? else {
-        // An infinite or out-of-range radius. For the closed unit domain under Clip the clipped
-        // interval is all of [-1, 1]; for the other monotone families here the image is unbounded.
+        // An infinite or out-of-range radius, decided before the ceiling check: a bounded image
+        // hull and the all-reals image return at every valid prec. For the closed unit domain
+        // under Clip the clipped interval is all of [-1, 1], evaluated at the working precision.
+        if let Some((l, h)) = spec.hull {
+            return result_interval(op, &num(l), &num(h), prec);
+        }
         if *kind == DomainKind::ClosedUnit && !strict {
+            let wp = working_prec(op, prec)?;
             let mut cc = consts(op)?;
             let (l, h) = eval_ends(kernel, direction, &num(-1), &num(1), wp, &mut cc);
             return result_interval(op, &l, &h, prec);
         }
         return Ball::all_reals(prec);
     };
-    let (lo, hi) = if *kind == DomainKind::ClosedUnit {
+    let wp = working_prec(op, prec)?;
+    let (lo, hi) = if *kind == DomainKind::GeOne {
+        (max_num(lo, num(1)), hi)
+    } else if *kind == DomainKind::ClosedUnit {
         // Clip the outward-rounded endpoints into [-1, 1]: sound, since the true clipped interval
         // lies inside, and it absorbs an exact touch rounded outward.
         (max_num(lo, num(-1)), min_num(hi, num(1)))
@@ -462,6 +657,15 @@ fn monotone(
                 "endpoint cannot be represented inside the domain",
             ));
         }
+    }
+    if *kind == DomainKind::OpenUnit
+        && (cmp(&lo, &num(-1)) != Some(Ordering::Greater)
+            || cmp(&hi, &num(1)) != Some(Ordering::Less))
+    {
+        return Err(resource(
+            op,
+            "endpoint cannot be represented inside (-1, 1)",
+        ));
     }
     let mut cc = consts(op)?;
     let (l, h) = eval_ends(kernel, direction, &lo, &hi, wp, &mut cc);

@@ -3,7 +3,7 @@
 //! Oracle: tests/goldens/slices/elementary/elementary_rows.txt
 //! (scripts/gen_elementary_goldens.py: python-flint arb image enclosures, mpmath sampled inside),
 //! plus hand rows for domain edges, the precision ceiling and radius shrinkage.
-//! COVERS: Ball::ln, Ball::log2, Ball::log10, Ball::log1p, Ball::exp, Ball::expm1, Ball::sin, Ball::cos, Ball::tan, Ball::asin, Ball::acos, Ball::atan
+//! COVERS: Ball::ln, Ball::log2, Ball::log10, Ball::log1p, Ball::exp, Ball::expm1, Ball::sin, Ball::cos, Ball::tan, Ball::asin, Ball::acos, Ball::atan, Ball::sinh, Ball::cosh, Ball::tanh, Ball::asinh, Ball::acosh, Ball::atanh
 
 use std::fs;
 
@@ -17,7 +17,7 @@ use zenith_float_bound::tri::Tri;
 use zenith_float_bound::MAX_PRECISION;
 use zenith_float_num::{Consts, ExactNum, RoundingMode};
 
-const GOLD_ROWS: usize = 1024;
+const GOLD_ROWS: usize = 1306;
 
 fn num(v: i64) -> ExactNum {
     ExactNum::from(v)
@@ -134,6 +134,12 @@ fn call(
         ("asin", None) => x.asin(prec, policy),
         ("acos", None) => x.acos(prec, policy),
         ("atan", None) => x.atan(prec),
+        ("sinh", None) => x.sinh(prec),
+        ("cosh", None) => x.cosh(prec),
+        ("tanh", None) => x.tanh(prec),
+        ("asinh", None) => x.asinh(prec),
+        ("acosh", None) => x.acosh(prec, policy),
+        ("atanh", None) => x.atanh(prec, policy),
         _ => Err(BoundError::InvalidArgument {
             op: "slice_elementary harness",
             detail: "unknown gold row function",
@@ -496,5 +502,53 @@ fn elementary_trig_ceiling() -> Result<(), String> {
     match pole.tan(MAX_PRECISION, &DomainPolicy::Strict) {
         Err(BoundError::Domain { .. }) => Ok(()),
         got => Err(format!("tan pole at MAX_PRECISION: {:?}", got)),
+    }
+}
+
+/// 16.S3.5 hyperbolic edges: cosh over a ball containing 0 contains 1, acosh(1) is exact,
+/// atanh(1) is Domain under both policies, tanh of all reals is the [-1, 1] hull, sinh overflow
+/// is all reals.
+#[test]
+fn elementary_hyperbolic_edges() -> Result<(), String> {
+    let one_rad = Mag::finite(0x8000_0000_0000_0000, 1).map_err(|e| format!("{:?}", e))?;
+    let wide = ball(num(0), one_rad, 53)?;
+    let c = wide.cosh(53).map_err(|e| format!("{:?}", e))?;
+    want_contains("cosh(0+-1) contains 1", &c, &num(1))?;
+    let one = exact(num(1), 53)?;
+    let a = one
+        .acosh(53, &DomainPolicy::Strict)
+        .map_err(|e| format!("{:?}", e))?;
+    if !a.is_exact() {
+        return Err(format!("acosh(1) not exact: {:?}", a));
+    }
+    for pol in [DomainPolicy::Strict, DomainPolicy::Clip] {
+        match one.atanh(53, &pol) {
+            Err(BoundError::Domain { .. }) => {}
+            got => return Err(format!("atanh(1) {:?}: {:?}", pol, got)),
+        }
+    }
+    let all = Ball::all_reals(53).map_err(|e| format!("{:?}", e))?;
+    let t = all.tanh(53).map_err(|e| format!("{:?}", e))?;
+    want_contains("tanh(all reals) contains -1", &t, &num(-1))?;
+    want_contains("tanh(all reals) contains 1", &t, &num(1))?;
+    let big = exact(num(1).ldexp(65, 64, RoundingMode::ToEven), 53)?;
+    match big.sinh(53) {
+        Ok(b) if !b.is_informative() => Ok(()),
+        got => Err(format!("sinh(2^65): {:?}", got)),
+    }
+}
+
+/// 16.S3.5 ceiling: tanh(1) at MAX_PRECISION is Resource, the tanh hull returns there.
+#[test]
+fn elementary_hyperbolic_ceiling() -> Result<(), String> {
+    let one = exact(num(1), 53)?;
+    match one.tanh(MAX_PRECISION) {
+        Err(BoundError::Resource { .. }) => {}
+        got => return Err(format!("tanh(1) at MAX_PRECISION: {:?}", got)),
+    }
+    let all = Ball::all_reals(53).map_err(|e| format!("{:?}", e))?;
+    match all.tanh(MAX_PRECISION) {
+        Ok(b) if b.is_informative() && b.prec() == MAX_PRECISION => Ok(()),
+        got => Err(format!("tanh(all reals) at MAX_PRECISION: {:?}", got)),
     }
 }

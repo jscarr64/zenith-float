@@ -345,6 +345,12 @@ DOMAINS = {
     "tan": ("tan", None),
     "asin": ("closed_unit", ("pi_half",)),
     "acos": ("closed_unit", ("pi",)),
+    "sinh": ("all", None),
+    "cosh": ("all", None),
+    "tanh": ("all", ("exact", MINUS_ONE, ONE)),
+    "asinh": ("all", None),
+    "acosh": ("ge_one", None),
+    "atanh": ("open_unit", None),
 }
 
 
@@ -485,6 +491,30 @@ def rows():
     for xm, xr in [(z, ONE), (z, dy(100))]:
         out.append(("atan", ("none",), PRECS, xm, xr, None, None))
     out.append(("atan", ("none",), (1, 53), z, None, None, None))
+    for x in [z, ONE, MINUS_ONE, dy(10), dy(-10), dy(100), dy(-100)]:
+        out.append(("sinh", ("none",), PRECS, x, z, None, None))
+    for xm, xr in [(z, ONE), (dy(5), dy(2))]:
+        out.append(("sinh", ("none",), PRECS, xm, xr, None, None))
+    for x in [z, ONE, MINUS_ONE, dy(10), dy(100)]:
+        out.append(("cosh", ("none",), PRECS, x, z, None, None))
+    for xm, xr in [(z, ONE), (dy(2), ONE), (dy(-2), ONE)]:
+        out.append(("cosh", ("none",), PRECS, xm, xr, None, None))
+    for x in [z, ONE, MINUS_ONE, dy(10), dy(-10), dy(100)]:
+        out.append(("tanh", ("none",), PRECS, x, z, None, None))
+    for xm, xr in [(z, ONE), (z, dy(10))]:
+        out.append(("tanh", ("none",), PRECS, xm, xr, None, None))
+    out.append(("tanh", ("none",), (1, 53), z, None, None, None))
+    for x in [z, ONE, MINUS_ONE, dy(10), dy(100), dy(1, 100)]:
+        out.append(("asinh", ("none",), PRECS, x, z, None, None))
+    out.append(("asinh", ("none",), PRECS, z, ONE, None, None))
+    for x in [ONE, dy(2), dy(10), z, dy(1, -1)]:
+        out.append(("acosh", ("strict", "clip"), PRECS, x, z, None, None))
+    for xm, xr in [(dy(2), ONE), (ONE, ONE), (z, dy(1, -1)), (dy(3), ONE)]:
+        out.append(("acosh", ("strict", "clip"), PRECS, xm, xr, None, None))
+    for x in [z, dy(1, -1), dy(-1, -1), ONE, MINUS_ONE, dy(2)]:
+        out.append(("atanh", ("strict", "clip"), PRECS, x, z, None, None))
+    for xm, xr in [(z, dy(1, -1)), (z, ONE), (dy(1, -1), dy(1, -1)), (dy(2), ONE)]:
+        out.append(("atanh", ("strict", "clip"), PRECS, xm, xr, None, None))
     return out
 
 
