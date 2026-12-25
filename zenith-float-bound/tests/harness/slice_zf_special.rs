@@ -4,7 +4,7 @@
 //! (scripts/gen_zf_special_goldens.py: python-flint arb/acb corner brackets over the clipped input
 //! rectangle, mpmath sampled inside), plus hand rows for domain edges, the precision ceiling and
 //! radius shrinkage.
-//! COVERS: Ball::gamma, Ball::ln_gamma, Ball::digamma, Ball::beta, Ball::erf, Ball::erfc, Ball::riemann_zeta
+//! COVERS: Ball::gamma, Ball::ln_gamma, Ball::digamma, Ball::beta, Ball::erf, Ball::erfc, Ball::riemann_zeta, Ball::bessel_j, Ball::bessel_y, Ball::bessel_i, Ball::bessel_k
 
 use std::fs;
 
@@ -18,7 +18,7 @@ use zenith_float_bound::tri::Tri;
 use zenith_float_bound::MAX_PRECISION;
 use zenith_float_num::ExactNum;
 
-const GOLD_ROWS: usize = 345;
+const GOLD_ROWS: usize = 574;
 
 fn num(v: i64) -> ExactNum {
     ExactNum::from(v)
@@ -134,8 +134,21 @@ fn call(
         "erf" => a.erf(prec),
         "erfc" => a.erfc(prec),
         "riemann_zeta" => a.riemann_zeta(prec, policy),
-        _ => Err(bad()),
+        _ => match order_of(fn_name) {
+            Some(("bessel_j", n)) => a.bessel_j(n, prec),
+            Some(("bessel_y", n)) => a.bessel_y(n, prec, policy),
+            Some(("bessel_i", n)) => a.bessel_i(n, prec),
+            Some(("bessel_k", n)) => a.bessel_k(n, prec, policy),
+            _ => Err(bad()),
+        },
     }
+}
+
+/// Split an order-carrying gold name (`bessel_j2`, `polylog3`) into base and order.
+fn order_of(fn_name: &str) -> Option<(&str, usize)> {
+    let split = fn_name.find(|c: char| c.is_ascii_digit())?;
+    let (base, digits) = fn_name.split_at(split);
+    digits.parse::<usize>().ok().map(|n| (base, n))
 }
 
 enum Want {
@@ -382,6 +395,84 @@ fn zf_special_erf_zeta_edges() -> Result<(), String> {
         if let Some(p) = &prev {
             if b.rad() >= p {
                 return Err(format!("zeta(2) prec {}: rad did not shrink", prec));
+            }
+        }
+        let (_, r, _) = b.into_parts();
+        prev = Some(r);
+    }
+    Ok(())
+}
+
+#[test]
+fn zf_special_bessel_edges() -> Result<(), String> {
+    let strict = DomainPolicy::Strict;
+    let clip = DomainPolicy::Clip;
+    let zero = exact(num(0), 53)?;
+    let one = exact(num(1), 53)?;
+    let two = exact(num(2), 53)?;
+    // Exact values at 0, at the ceiling too.
+    match zero.bessel_j(0, MAX_PRECISION) {
+        Ok(b) if b.is_exact() && b.contains(&num(1)) == Tri::True => {}
+        got => return Err(format!("J0(0) at MAX_PRECISION: {:?}", got)),
+    }
+    match zero.bessel_i(2, MAX_PRECISION) {
+        Ok(b) if b.is_exact() && b.contains(&num(0)) == Tri::True => {}
+        got => return Err(format!("I2(0) at MAX_PRECISION: {:?}", got)),
+    }
+    // Order caps are Resource.
+    if !matches!(one.bessel_j(4097, 53), Err(BoundError::Resource { .. })) {
+        return Err("bessel_j order cap".to_string());
+    }
+    if !matches!(
+        one.bessel_y(257, 53, &strict),
+        Err(BoundError::Resource { .. })
+    ) {
+        return Err("bessel_y order cap".to_string());
+    }
+    // Y/K domain: exact 0 Domain under both policies.
+    for pol in [DomainPolicy::Strict, DomainPolicy::Clip] {
+        if !matches!(zero.bessel_y(0, 53, &pol), Err(BoundError::Domain { .. })) {
+            return Err("Y0(0) domain".to_string());
+        }
+        if !matches!(zero.bessel_k(1, 53, &pol), Err(BoundError::Domain { .. })) {
+            return Err("K1(0) domain".to_string());
+        }
+    }
+    // Reaching 0: Strict Domain, Clip all reals.
+    let rad = Mag::finite(0x8000_0000_0000_0000, -1).map_err(|e| format!("{:?}", e))?;
+    let reaching = ball(num(0), rad, 53)?;
+    if !matches!(
+        reaching.bessel_y(0, 53, &strict),
+        Err(BoundError::Domain { .. })
+    ) {
+        return Err("Y0 reaching 0 strict".to_string());
+    }
+    match reaching.bessel_y(0, 53, &clip) {
+        Ok(b) if b.rad().is_infinity() => {}
+        got => return Err(format!("Y0 reaching 0 clip: {:?}", got)),
+    }
+    // Radius shrinks with prec at a point, J and Y.
+    let mut prev: Option<Mag> = None;
+    for prec in [8, 53, 113, 256] {
+        let b = two
+            .bessel_j(1, prec)
+            .map_err(|e| format!("J1(2) prec {}: {:?}", prec, e))?;
+        if let Some(p) = &prev {
+            if b.rad() >= p {
+                return Err(format!("J1(2) prec {}: rad did not shrink", prec));
+            }
+        }
+        let (_, r, _) = b.into_parts();
+        prev = Some(r);
+    }
+    let mut prev: Option<Mag> = None;
+    for prec in [8, 53, 113, 256] {
+        let b = two
+            .bessel_y(1, prec, &strict)
+            .map_err(|e| format!("Y1(2) prec {}: {:?}", prec, e))?;
+        if let Some(p) = &prev {
+            if b.rad() >= p {
+                return Err(format!("Y1(2) prec {}: rad did not shrink", prec));
             }
         }
         let (_, r, _) = b.into_parts();

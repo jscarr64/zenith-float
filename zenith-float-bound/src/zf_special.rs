@@ -1032,6 +1032,426 @@ fn ln_ball(x: &Ball, wp: Precision) -> BoundResult<Ball> {
     result_interval(OP, &l, &h, wp)
 }
 
+impl Ball {
+    /// Bessel function of the first kind `J_n(self)` at integer order `n` (CONTRACT 16.S4c.5); no
+    /// domain restriction, so no `DomainPolicy`. The enclosure is subdivision of the input
+    /// interval with the proven bound `|J_n''| <= 1/2` (integral representation
+    /// `J_n(x) = (1/pi) int_0^pi cos(n t - x sin t) dt`, differentiated twice under the integral):
+    /// directed kernel values at the subinterval endpoints, hull expanded by `h^2 / 16` for
+    /// subinterval width `h`. An unbounded radius is the exact hull `[-1, 1]` (`|J_n| <= 1`);
+    /// `J_0(0) = 1`, `J_n(0) = 0` for `n >= 1`, exact. Orders above 4096 are `Resource` (a stated
+    /// cap, 16.S4c.5); real (non-integer) order is deferred.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `Resource` at the ceiling (16.S4c.2)
+    /// and for `n > 4096`.
+    pub fn bessel_j(&self, n: usize, prec: Precision) -> BoundResult<Ball> {
+        const OP: &str = "Ball::bessel_j";
+        check_prec(OP, prec)?;
+        if n > MAX_BESSEL_ORDER {
+            return Err(resource(OP, "order above 4096 is not certified (16.S4c.5)"));
+        }
+        if exact_point(self, 0) {
+            return Ball::exact(num(if n == 0 { 1 } else { 0 }), prec);
+        }
+        let Some((lo, hi)) = endpoints(OP, self, prec)? else {
+            return result_interval(OP, &num(-1), &num(1), prec);
+        };
+        let wp = working_prec(OP, prec)?;
+        let m2 = num(1).ldexp_w(-1, wp, RoundingMode::Up);
+        let b = subdivision_enclosure(OP, BesselKind::J, n, &lo, &hi, &m2, (prec, wp))?;
+        ball_to_prec(OP, &b, prec)
+    }
+
+    /// Bessel function of the second kind `Y_n(self)` at integer order `n`, domain `(0, inf)`
+    /// (CONTRACT 16.S4c.5). A ball missing `(0, inf)` is `Domain` under both policies; one
+    /// reaching `0` is `Domain` under `Strict` and all reals under `Clip` (`Y_n -> -inf` at
+    /// `0+`). The enclosure is subdivision as [`Ball::bessel_j`], with `|Y_n''|` bounded through
+    /// the Bessel equation from proven bounds on `|Y_n|` and `|Y_n'|` on the interval
+    /// (`bound_y`: the DLMF 10.8 series bound, and for `x > n` the DLMF 10.9 integral bound
+    /// `|Y_n(x)| <= 1 + (1/pi) (1/(x-n) + 1/x)`; `Y_n' = (Y_{n-1} - Y_{n+1}) / 2`,
+    /// `Y_0' = -Y_1`). Orders above 256 are `Resource` (the series bound is `O(n^2)` directed
+    /// operations); real order is deferred.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `Domain` per `policy`; `Resource` at
+    /// the ceiling and for `n > 256`.
+    pub fn bessel_y(&self, n: usize, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
+        const OP: &str = "Ball::bessel_y";
+        check_prec(OP, prec)?;
+        if n > MAX_BESSEL_Y_ORDER {
+            return Err(resource(OP, "order above 256 is not certified (16.S4c.5)"));
+        }
+        let (lo_sign, hi_sign) = endpoint_signs(self, 0);
+        if hi_sign != Ordering::Greater {
+            return Err(domain(OP, "the ball misses (0, inf)"));
+        }
+        if lo_sign != Ordering::Greater {
+            return unbounded(OP, prec, is_strict(policy));
+        }
+        let wp = working_prec(OP, prec)?;
+        let Some((lo, hi)) = endpoints(OP, self, prec)? else {
+            return unbounded(OP, prec, is_strict(policy));
+        };
+        if cmp(&lo, &num(0)) != Some(Ordering::Greater) {
+            return Err(resource(
+                OP,
+                "endpoint cannot be represented inside (0, inf)",
+            ));
+        }
+        let m2 = bound_y_second(n, &lo, &hi, wp)?;
+        let b = subdivision_enclosure(OP, BesselKind::Y, n, &lo, &hi, &m2, (prec, wp))?;
+        ball_to_prec(OP, &b, prec)
+    }
+
+    /// Modified Bessel function `I_n(self)` at integer order `n` (CONTRACT 16.S4c.5); no domain
+    /// restriction. For odd `n`, `I_n` is increasing on the whole line (`I_n' = (I_{n-1} +
+    /// I_{n+1}) / 2 > 0`, the even-order factors being positive); for even `n` it decreases on
+    /// `(-inf, 0]` and increases on `[0, inf)` with minimum `I_n(0)` at `0`. The enclosure is
+    /// directed endpoint evaluation plus that exact extremum when the ball contains `0`.
+    /// `I_0(0) = 1`, `I_n(0) = 0` for `n >= 1`, exact. Orders above 4096 are `Resource`.
+    ///
+    /// # Errors
+    /// As [`Ball::bessel_j`].
+    pub fn bessel_i(&self, n: usize, prec: Precision) -> BoundResult<Ball> {
+        const OP: &str = "Ball::bessel_i";
+        check_prec(OP, prec)?;
+        if n > MAX_BESSEL_ORDER {
+            return Err(resource(OP, "order above 4096 is not certified (16.S4c.5)"));
+        }
+        if exact_point(self, 0) {
+            return Ball::exact(num(if n == 0 { 1 } else { 0 }), prec);
+        }
+        let Some((lo, hi)) = endpoints(OP, self, prec)? else {
+            return Ball::all_reals(prec);
+        };
+        let wp = working_prec(OP, prec)?;
+        let mut cc = consts(OP)?;
+        let lo_down = bessel_eval(BesselKind::I, n, &lo, wp, RoundingMode::Down, &mut cc);
+        let lo_up = bessel_eval(BesselKind::I, n, &lo, wp, RoundingMode::Up, &mut cc);
+        let hi_down = bessel_eval(BesselKind::I, n, &hi, wp, RoundingMode::Down, &mut cc);
+        let hi_up = bessel_eval(BesselKind::I, n, &hi, wp, RoundingMode::Up, &mut cc);
+        let (l, h) = if n % 2 == 1 {
+            (lo_down, hi_up)
+        } else {
+            let mut l = min_num(lo_down, hi_down);
+            let h = max_num(lo_up, hi_up);
+            let (lo_sign, hi_sign) = endpoint_signs(self, 0);
+            if lo_sign != Ordering::Greater && hi_sign != Ordering::Less {
+                l = min_num(l, num(if n == 0 { 1 } else { 0 }));
+            }
+            (l, h)
+        };
+        result_interval(OP, &l, &h, prec)
+    }
+
+    /// Modified Bessel function `K_n(self)` at integer order `n`, domain `(0, inf)`
+    /// (CONTRACT 16.S4c.5), decreasing there (`K_n' = -(K_{n-1} + K_{n+1}) / 2 < 0`), so the
+    /// enclosure is directed endpoint evaluation. Domain rules as [`Ball::bessel_y`]
+    /// (`K_n -> +inf` at `0+`). Orders above 4096 are `Resource`.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `Domain` per `policy`; `Resource` at
+    /// the ceiling and for `n > 4096`.
+    pub fn bessel_k(&self, n: usize, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
+        const OP: &str = "Ball::bessel_k";
+        check_prec(OP, prec)?;
+        if n > MAX_BESSEL_ORDER {
+            return Err(resource(OP, "order above 4096 is not certified (16.S4c.5)"));
+        }
+        let (lo_sign, hi_sign) = endpoint_signs(self, 0);
+        if hi_sign != Ordering::Greater {
+            return Err(domain(OP, "the ball misses (0, inf)"));
+        }
+        if lo_sign != Ordering::Greater {
+            return unbounded(OP, prec, is_strict(policy));
+        }
+        let wp = working_prec(OP, prec)?;
+        let Some((lo, hi)) = endpoints(OP, self, prec)? else {
+            return unbounded(OP, prec, is_strict(policy));
+        };
+        if cmp(&lo, &num(0)) != Some(Ordering::Greater) {
+            return Err(resource(
+                OP,
+                "endpoint cannot be represented inside (0, inf)",
+            ));
+        }
+        let mut cc = consts(OP)?;
+        let l = bessel_eval(BesselKind::K, n, &hi, wp, RoundingMode::Down, &mut cc);
+        let h = bessel_eval(BesselKind::K, n, &lo, wp, RoundingMode::Up, &mut cc);
+        result_interval(OP, &l, &h, prec)
+    }
+}
+
+/// Stated integer-order cap for `bessel_j/i/k` (16.S4c.5).
+const MAX_BESSEL_ORDER: usize = 4096;
+/// Stated integer-order cap for `bessel_y` (its proven bound is `O(n^2)` directed operations).
+const MAX_BESSEL_Y_ORDER: usize = 256;
+/// Subdivision cap: at most this many subintervals in one enclosure.
+const MAX_SUBDIVISIONS: usize = 8192;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BesselKind {
+    J,
+    Y,
+    I,
+    K,
+}
+
+/// Directed kernel evaluation of an integer-order Bessel function (all four kernels are
+/// documented `Accuracy: correctly-rounded`; `Y/I/K` take the order as an `ExactNum`).
+fn bessel_eval(
+    kind: BesselKind,
+    n: usize,
+    x: &ExactNum,
+    wp: Precision,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> ExactNum {
+    match kind {
+        BesselKind::J => x.bessel_j(n, wp, rm, cc),
+        BesselKind::Y => x.bessel_y(&num(i64::try_from(n).unwrap_or(i64::MAX)), wp, rm, cc),
+        BesselKind::I => x.bessel_i(&num(i64::try_from(n).unwrap_or(i64::MAX)), wp, rm, cc),
+        BesselKind::K => x.bessel_k(&num(i64::try_from(n).unwrap_or(i64::MAX)), wp, rm, cc),
+    }
+}
+
+/// Certified enclosure of a Bessel function over `[lo, hi]` by subdivision (16.S4c.5): split into
+/// `2^k` subintervals of width `h`, take directed kernel values at every subinterval endpoint,
+/// and expand the hull by `m2 * h^2 / 8`, where `m2` bounds `|f''|` on `[lo, hi]` (Taylor
+/// interpolation error). `k` is the smallest count making the expansion at most an eighth of a
+/// proven lower bound on the image width (from the endpoint values) plus `2^-(prec + 16)` of the
+/// value scale, capped at `MAX_SUBDIVISIONS`; a wider expansion at the cap is still sound.
+fn subdivision_enclosure(
+    op: &'static str,
+    kind: BesselKind,
+    n: usize,
+    lo: &ExactNum,
+    hi: &ExactNum,
+    m2: &ExactNum,
+    prec_wp: (Precision, Precision),
+) -> BoundResult<Ball> {
+    let (prec, wp) = prec_wp;
+    let width = hi.sub_full_prec(lo);
+    let mut cc = consts(op)?;
+    if width.is_zero() {
+        let l = bessel_eval(kind, n, lo, wp, RoundingMode::Down, &mut cc);
+        let h = bessel_eval(kind, n, lo, wp, RoundingMode::Up, &mut cc);
+        return result_interval(op, &l, &h, wp);
+    }
+    // Proven lower bound on the image width from the endpoint brackets, and the value scale.
+    let lo_down = bessel_eval(kind, n, lo, wp, RoundingMode::Down, &mut cc);
+    let lo_up = bessel_eval(kind, n, lo, wp, RoundingMode::Up, &mut cc);
+    let hi_down = bessel_eval(kind, n, hi, wp, RoundingMode::Down, &mut cc);
+    let hi_up = bessel_eval(kind, n, hi, wp, RoundingMode::Up, &mut cc);
+    let inner_lo = max_num(copy_num(&lo_down), copy_num(&hi_down));
+    let inner_hi = min_num(copy_num(&lo_up), copy_num(&hi_up));
+    let image_lb = inner_lo.sub_w(&inner_hi, wp, RoundingMode::Down);
+    let scale = max_num(num(1), max_num(abs_num(&lo_up), abs_num(&hi_up)));
+    let prec_i = i64::try_from(prec).unwrap_or(i64::MAX);
+    let ulp_target = scale.ldexp_w(
+        prec_i
+            .checked_add(16)
+            .and_then(|v| v.checked_neg())
+            .unwrap_or(i64::MIN),
+        wp,
+        RoundingMode::Down,
+    );
+    let target = if cmp(&image_lb, &num(0)) == Some(Ordering::Greater) {
+        image_lb
+            .ldexp_w(-3, wp, RoundingMode::Down)
+            .add_w(&ulp_target, wp, RoundingMode::Down)
+    } else {
+        ulp_target
+    };
+    // Smallest k with m2 * width^2 / (8 * 4^k) <= target, from exponents (each positive value is
+    // below twice its exponent power of two; target is above half of its), plus one for safety.
+    let m2_exp = m2.exponent().unwrap_or(0);
+    let width_exp = width.exponent().unwrap_or(0);
+    let target_exp = target.exponent().unwrap_or(i64::MIN / 2);
+    let need = m2_exp
+        .checked_add(width_exp.checked_mul(2).unwrap_or(i64::MAX))
+        .and_then(|v| v.checked_sub(target_exp))
+        .unwrap_or(i64::MAX);
+    let k = if need <= 0 {
+        0usize
+    } else {
+        usize::try_from(need.saturating_add(3) / 2).unwrap_or(usize::MAX)
+    };
+    let subdiv = 1usize
+        .checked_shl(u32::try_from(k).unwrap_or(u32::MAX))
+        .unwrap_or(usize::MAX)
+        .min(MAX_SUBDIVISIONS);
+    let h = width.ldexp_w(
+        0i64.saturating_sub(i64::from(subdiv.trailing_zeros())),
+        wp.saturating_add(128),
+        RoundingMode::Up,
+    );
+    let mut l: Option<ExactNum> = None;
+    let mut h_max: Option<ExactNum> = None;
+    let mut point = copy_num(lo);
+    for i in 0..=subdiv {
+        let p = if i == subdiv { hi } else { &point };
+        let down = bessel_eval(kind, n, p, wp, RoundingMode::Down, &mut cc);
+        let up = bessel_eval(kind, n, p, wp, RoundingMode::Up, &mut cc);
+        l = Some(match l {
+            None => down,
+            Some(v) => min_num(v, down),
+        });
+        h_max = Some(match h_max {
+            None => up,
+            Some(v) => max_num(v, up),
+        });
+        point = point.add_full_prec(&h);
+    }
+    // Expansion m2 * h^2 / 8, directed up; h itself was rounded up, so every point of [lo, hi]
+    // lies in a segment between consecutive evaluated points of length at most h (the last
+    // evaluated point is hi exactly).
+    let expansion = copy_num(m2)
+        .mul_w(&h, wp, RoundingMode::Up)
+        .mul_w(&h, wp, RoundingMode::Up)
+        .ldexp_w(-3, wp, RoundingMode::Up);
+    match (l, h_max) {
+        (Some(l), Some(h)) => result_interval(
+            op,
+            &l.sub_w(&expansion, wp, RoundingMode::Down),
+            &h.add_w(&expansion, wp, RoundingMode::Up),
+            wp,
+        ),
+        _ => Err(resource(op, "subdivision hull")),
+    }
+}
+
+/// Proven bound on `|Y_n''(x)|` for `x` in `[lo, hi]`, `lo > 0` (16.S4c.5), through the Bessel
+/// equation `Y_n'' = -(1/x) Y_n' - (1 - n^2/x^2) Y_n` and `bound_y` bounds on `|Y_n|`, `|Y_n'|`.
+fn bound_y_second(n: usize, lo: &ExactNum, hi: &ExactNum, wp: Precision) -> BoundResult<ExactNum> {
+    let up = RoundingMode::Up;
+    let b_n = bound_y(n, lo, hi, wp)?;
+    let b_deriv = if n == 0 {
+        bound_y(1, lo, hi, wp)?
+    } else {
+        let b_lo = bound_y(n.saturating_sub(1), lo, hi, wp)?;
+        let b_hi = bound_y(n.saturating_add(1), lo, hi, wp)?;
+        b_lo.add_w(&b_hi, wp, up).ldexp_w(-1, wp, up)
+    };
+    let inv_lo = num(1).div_w(lo, wp, up);
+    let n_num = num(i64::try_from(n).unwrap_or(i64::MAX));
+    let n2_over_lo2 = copy_num(&n_num)
+        .mul_w(&n_num, wp, up)
+        .mul_w(&inv_lo, wp, up)
+        .mul_w(&inv_lo, wp, up);
+    let coeff = num(1).add_w(&n2_over_lo2, wp, up);
+    Ok(b_deriv
+        .mul_w(&inv_lo, wp, up)
+        .add_w(&coeff.mul_w(&b_n, wp, up), wp, up))
+}
+
+/// Proven bound on `|Y_n(x)|` for `x` in `[lo, hi]`, `lo > 0` (16.S4c.5), the smaller of:
+/// (a) the DLMF 10.8.1 series bound, termwise: the finite `1/x` polynomial part at whichever
+/// endpoint maximises each term, `(2/pi) |ln(x/2)|` at an endpoint (`|J_n| <= 1`), and the
+/// infinite series bounded by `(1/pi) * 2 a^n e^(2a) / (n-1)!` with `a = hi/2` (resp.
+/// `(1/pi) * 2 a^2 e^(2a)` for `n = 0`), from `H_k + H_{k+n} <= 2(k+n)` and
+/// `sum_k a^(2k) / (k!)^2 <= e^(2a)`;
+/// (b) when `lo > n`, the DLMF 10.9.2 integral bound `1 + (1/pi) (1/(lo-n) + 1/lo)`.
+/// All arithmetic is directed up (factorial denominators directed down), so the result is an
+/// upper bound, possibly infinite for extreme inputs (then the enclosure is all reals).
+fn bound_y(n: usize, lo: &ExactNum, hi: &ExactNum, wp: Precision) -> BoundResult<ExactNum> {
+    const OP: &str = "Ball::bessel_y";
+    let up = RoundingMode::Up;
+    let down = RoundingMode::Down;
+    let mut cc = consts(OP)?;
+    let pi_down = cc.pi(wp, down);
+    let inv_pi_up = num(1).div_w(&pi_down, wp, up);
+    let a = copy_num(hi).ldexp_w(-1, wp, up); // hi / 2, up
+    let exp_2a = Kernel::Exp.eval(&copy_num(&a).ldexp_w(1, wp, up), wp, up, &mut cc);
+    // Infinite-series part.
+    let series = if n == 0 {
+        copy_num(&a)
+            .mul_w(&a, wp, up)
+            .mul_w(&exp_2a, wp, up)
+            .ldexp_w(1, wp, up)
+    } else {
+        let a_pow_n = a.powi(n, wp, up);
+        let fact_down = factorial(n.saturating_sub(1), wp, down);
+        a_pow_n
+            .mul_w(&exp_2a, wp, up)
+            .ldexp_w(1, wp, up)
+            .div_w(&fact_down, wp, up)
+    };
+    let mut total = copy_num(&inv_pi_up).mul_w(&series, wp, up);
+    // (2/pi) |ln(x/2)| at the endpoints.
+    let ln_abs = |x: &ExactNum, cc: &mut Consts| -> ExactNum {
+        let half = copy_num(x).ldexp_w(-1, wp, RoundingMode::ToEven);
+        let l = Kernel::Ln.eval(&half, wp, down, cc);
+        let h = Kernel::Ln.eval(&half, wp, up, cc);
+        max_num(abs_num(&l), abs_num(&h))
+    };
+    let ln_term = copy_num(&inv_pi_up)
+        .mul_w(&max_num(ln_abs(lo, &mut cc), ln_abs(hi, &mut cc)), wp, up)
+        .ldexp_w(1, wp, up);
+    total = total.add_w(&ln_term, wp, up);
+    // Finite polynomial part (1/pi) sum_{k=0}^{n-1} (n-k-1)!/k! * max (x/2)^(2k-n).
+    for k in 0..n {
+        let ratio = factorial(n.saturating_sub(k).saturating_sub(1), wp, up).div_w(
+            &factorial(k, wp, down),
+            wp,
+            up,
+        );
+        let e = i64::try_from(k)
+            .unwrap_or(i64::MAX)
+            .checked_mul(2)
+            .and_then(|v| v.checked_sub(i64::try_from(n).unwrap_or(i64::MAX)))
+            .unwrap_or(i64::MIN);
+        let base = if e >= 0 { hi } else { lo };
+        let half = copy_num(base).ldexp_w(-1, wp, if e >= 0 { up } else { down });
+        let pow = if e >= 0 {
+            half.powi(usize::try_from(e).unwrap_or(usize::MAX), wp, up)
+        } else {
+            let p = half.powi(
+                usize::try_from(e.checked_neg().unwrap_or(i64::MAX)).unwrap_or(usize::MAX),
+                wp,
+                down,
+            );
+            num(1).div_w(&p, wp, up)
+        };
+        total = total.add_w(
+            &copy_num(&inv_pi_up)
+                .mul_w(&ratio, wp, up)
+                .mul_w(&pow, wp, up),
+            wp,
+            up,
+        );
+    }
+    // Integral bound when lo > n.
+    let n_num = num(i64::try_from(n).unwrap_or(i64::MAX));
+    if cmp(lo, &n_num) == Some(Ordering::Greater) {
+        let denom = lo.sub_full_prec(&n_num);
+        let integral = num(1).add_w(
+            &copy_num(&inv_pi_up).mul_w(
+                &num(1)
+                    .div_w(&denom, wp, up)
+                    .add_w(&num(1).div_w(lo, wp, up), wp, up),
+                wp,
+                up,
+            ),
+            wp,
+            up,
+        );
+        total = min_num(total, integral);
+    }
+    Ok(total)
+}
+
+/// `n!` rounded in direction `rm` at `wp` by successive multiplication (each factor exact, so
+/// the directed product bounds the true factorial on the `rm` side).
+fn factorial(n: usize, wp: Precision, rm: RoundingMode) -> ExactNum {
+    let mut acc = num(1);
+    for k in 2..=n {
+        acc = acc.mul_w(&num(i64::try_from(k).unwrap_or(i64::MAX)), wp, rm);
+    }
+    acc
+}
+
 /// In-module checks of private helpers (mutate.sh runs only integration suites, so these back the
 /// harness, they do not replace it).
 #[cfg(test)]

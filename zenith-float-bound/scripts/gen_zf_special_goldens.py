@@ -650,6 +650,33 @@ def rows():
     out.append(make_row("riemann_zeta", "strict", 53, [B(dy(0), dy(1, -2))]))  # resource: contains 0
     out.append(make_row("riemann_zeta", "clip", 53, [B(dy(0), None)]))
     out.append(make_row("riemann_zeta", "strict", 53, [B(dy(0), None)]))
+    # Bessel integer order: points and small balls, orders 0/1/2/5; Y x <= 5.
+    for order in (0, 1, 2, 5):
+        for prec in (53, 113):
+            for x in [dy(1, -1), dy(1), dy(2), dy(5), dy(-2)]:
+                out.append(make_row(f"bessel_j{order}", "none", prec, [B(x)]))
+                out.append(make_row(f"bessel_i{order}", "none", prec, [B(x)]))
+            for x in [dy(1, -1), dy(1), dy(2), dy(5)]:
+                out.append(make_row(f"bessel_y{order}", "strict", prec, [B(x)]))
+                out.append(make_row(f"bessel_k{order}", "strict", prec, [B(x)]))
+        for b in [B(dy(2), dy(1, -8)), B(dy(1, -1), dy(1, -10)), B(dy(0), dy(1, -4)), B(dy(5), dy(1, -6))]:
+            out.append(make_row(f"bessel_j{order}", "none", 53, [b]))
+            out.append(make_row(f"bessel_i{order}", "none", 53, [b]))
+        for b in [B(dy(2), dy(1, -8)), B(dy(1, -1), dy(1, -10)), B(dy(5), dy(1, -6))]:
+            out.append(make_row(f"bessel_y{order}", "strict", 53, [b]))
+            out.append(make_row(f"bessel_k{order}", "strict", 53, [b]))
+    out.append(make_row("bessel_j0", "none", 53, [B(dy(0))]))
+    out.append(make_row("bessel_j2", "none", 53, [B(dy(0))]))
+    out.append(make_row("bessel_i0", "none", 53, [B(dy(0))]))
+    out.append(make_row("bessel_j1", "none", 53, [B(dy(0), None)]))  # exact hull [-1, 1]
+    out.append(make_row("bessel_i1", "none", 53, [B(dy(0), None)]))  # all reals
+    for fn in ("bessel_y0", "bessel_k0", "bessel_y2", "bessel_k2"):
+        out.append(make_row(fn, "strict", 53, [B(dy(0))]))
+        out.append(make_row(fn, "clip", 53, [B(dy(0))]))
+        out.append(make_row(fn, "strict", 53, [B(dy(1, -2), dy(1, -2))]))  # reaches 0
+        out.append(make_row(fn, "clip", 53, [B(dy(1, -2), dy(1, -2))]))
+        out.append(make_row(fn, "strict", 53, [B(dy(-1))]))
+        out.append(make_row(fn, "clip", 53, [B(dy(-1))]))
     return out
 
 def selftest():
