@@ -1,5 +1,336 @@
-// HOLD H03: held, not compiled (no `mod` line names this file). Index and use-or-delete rule: HOLD.md at the repo root.
-// The original text follows, each line commented out with a leading `// `; uncomment it whole to go live.
-// //! Slice S4c harness rows (`src/zf_special.rs`). Owned by slice S4c alone; S0 stub, no tests yet.
-// //! Goldens: tests/goldens/slices/zf_special/ (its own SHA256SUMS and GENERATORS). Mutants: tools/mutants/manifest.d/zf_special.txt, ids 700..=799.
-// //! Golden file headers for this slice are declared here, not in tests/common/goldens.rs.
+//! Slice S4c harness rows (`src/zf_special.rs`). Owned by slice S4c alone.
+//! CONTRACT 16.S4c.1 onward: special functions on `Ball`, gamma family first.
+//! Oracle: tests/goldens/slices/zf_special/zf_special_rows.txt
+//! (scripts/gen_zf_special_goldens.py: python-flint arb/acb corner brackets over the clipped input
+//! rectangle, mpmath sampled inside), plus hand rows for domain edges, the precision ceiling and
+//! radius shrinkage.
+//! COVERS: Ball::gamma, Ball::ln_gamma, Ball::digamma, Ball::beta
+
+use std::fs;
+
+use crate::common::goldens::golden_dir;
+use zenith_float_bound::ball::Ball;
+use zenith_float_bound::enclosure::Enclosure;
+use zenith_float_bound::error::BoundError;
+use zenith_float_bound::mag::Mag;
+use zenith_float_bound::policy::DomainPolicy;
+use zenith_float_bound::tri::Tri;
+use zenith_float_bound::MAX_PRECISION;
+use zenith_float_num::ExactNum;
+
+const GOLD_ROWS: usize = 223;
+
+fn num(v: i64) -> ExactNum {
+    ExactNum::from(v)
+}
+
+fn ball(m: ExactNum, r: Mag, prec: usize) -> Result<Ball, String> {
+    Ball::from_mid_rad(m, r, prec).map_err(|e| format!("Ball::from_mid_rad: {:?}", e))
+}
+
+fn exact(m: ExactNum, prec: usize) -> Result<Ball, String> {
+    ball(m, Mag::zero(), prec)
+}
+
+/// `SIGN EXP MANT` (scripts/gen_zf_special_goldens.py): value = (-1)^SIGN * MANT * 2^(EXP - bitlen(MANT)), MANT hex.
+fn gold_val(sign: &str, exp: &str, hex: &str) -> Result<ExactNum, String> {
+    let e: i64 = exp.parse().map_err(|_| format!("bad exponent {:?}", exp))?;
+    let first = hex
+        .chars()
+        .next()
+        .ok_or("empty mantissa")?
+        .to_digit(16)
+        .ok_or("bad digit")?;
+    if first == 0 {
+        return if hex == "0" && sign == "0" && e == 0 {
+            Ok(num(0))
+        } else {
+            Err(format!("non-canonical zero {} {} {}", sign, exp, hex))
+        };
+    }
+    let len = i64::try_from(hex.len()).map_err(|_| "mantissa length")?;
+    let bitlen = 4 * (len - 1) + i64::from(32 - first.leading_zeros());
+    let base = e - bitlen;
+    let mut acc = num(0);
+    let digits = hex.as_bytes();
+    let mut shift = 0i64;
+    for bytes in digits.rchunks(16) {
+        let chunk = std::str::from_utf8(bytes).map_err(|_| "utf8")?;
+        let c = u64::from_str_radix(chunk, 16).map_err(|_| format!("bad hex {:?}", chunk))?;
+        if c != 0 {
+            let lz = i64::from(c.leading_zeros());
+            let part = ExactNum::from_mag_parts(c << lz, base + shift + 64 - lz, 64)
+                .map_err(|e| format!("from_mag_parts: {:?}", e))?;
+            acc = acc.add_full_prec(&part);
+        }
+        shift += 64;
+    }
+    if sign == "0" {
+        Ok(acc)
+    } else if sign == "1" {
+        Ok(num(0).sub_full_prec(&acc))
+    } else {
+        Err(format!("bad sign {:?}", sign))
+    }
+}
+
+fn take_val(f: &[&str], i: &mut usize) -> Result<ExactNum, String> {
+    let v = gold_val(
+        f.get(*i).ok_or("short row")?,
+        f.get(*i + 1).ok_or("short row")?,
+        f.get(*i + 2).ok_or("short row")?,
+    )?;
+    *i += 3;
+    Ok(v)
+}
+
+fn take_ball(f: &[&str], i: &mut usize, prec: usize) -> Result<Option<Ball>, String> {
+    if f.get(*i) == Some(&"-") {
+        *i += 1;
+        if f.get(*i) != Some(&"-") {
+            return Err("absent argument with a radius".into());
+        }
+        *i += 1;
+        return Ok(None);
+    }
+    let m = take_val(f, i)?;
+    if f.get(*i) == Some(&"inf") {
+        *i += 1;
+        return Ball::all_reals(prec)
+            .map(Some)
+            .map_err(|e| format!("all reals: {:?}", e));
+    }
+    let r = take_val(f, i)?;
+    ball(m, Mag::from_exact_num(&r), prec).map(Some)
+}
+
+fn want_contains(what: &str, b: &Ball, x: &ExactNum) -> Result<(), String> {
+    match b.contains(x) {
+        Tri::True => Ok(()),
+        t @ (Tri::False | Tri::Unknown) => Err(format!(
+            "{}: {:?} does not contain {:?} ({:?})",
+            what, b, x, t
+        )),
+    }
+}
+
+fn call(
+    fn_name: &str,
+    args: &[Option<Ball>],
+    prec: usize,
+    policy: &DomainPolicy,
+) -> Result<Ball, BoundError> {
+    let bad = || BoundError::InvalidArgument {
+        op: "slice_zf_special harness",
+        detail: "unknown gold row function or arity",
+    };
+    let a = args.first().and_then(|o| o.as_ref()).ok_or_else(bad)?;
+    let b = args.get(1).and_then(|o| o.as_ref());
+    match fn_name {
+        "gamma" => a.gamma(prec, policy),
+        "ln_gamma" => a.ln_gamma(prec, policy),
+        "digamma" => a.digamma(prec, policy),
+        "beta" => a.beta(b.ok_or_else(bad)?, prec, policy),
+        _ => Err(bad()),
+    }
+}
+
+enum Want {
+    Ok {
+        llo: ExactNum,
+        hhi: ExactNum,
+        tb: ExactNum,
+    },
+    Domain,
+    AllReals,
+    Resource,
+}
+
+struct Row {
+    line: usize,
+    fn_name: String,
+    policy: DomainPolicy,
+    prec: usize,
+    args: Vec<Option<Ball>>,
+    want: Want,
+}
+
+fn parse_row(line: usize, text: &str) -> Result<Row, String> {
+    let f: Vec<&str> = text.split_whitespace().collect();
+    let fn_name = f.first().ok_or("empty row")?.to_string();
+    let policy = match f.get(1) {
+        Some(&"strict") => DomainPolicy::Strict,
+        Some(&"clip") => DomainPolicy::Clip,
+        Some(&"none") => DomainPolicy::Strict,
+        other => return Err(format!("line {}: policy {:?}", line, other)),
+    };
+    let prec: usize = f
+        .get(2)
+        .ok_or("short row")?
+        .parse()
+        .map_err(|_| format!("line {}: prec", line))?;
+    let mut i = 3;
+    let mut args = Vec::new();
+    for _ in 0..4 {
+        args.push(take_ball(&f, &mut i, prec)?);
+    }
+    let want = match f.get(i) {
+        Some(&"ok") => {
+            i += 1;
+            let llo = take_val(&f, &mut i)?;
+            let hhi = take_val(&f, &mut i)?;
+            let tb = take_val(&f, &mut i)?;
+            Want::Ok { llo, hhi, tb }
+        }
+        Some(&"domain") => Want::Domain,
+        Some(&"allreals") => Want::AllReals,
+        Some(&"resource") => Want::Resource,
+        other => return Err(format!("line {}: outcome {:?}", line, other)),
+    };
+    Ok(Row {
+        line,
+        fn_name,
+        policy,
+        prec,
+        args,
+        want,
+    })
+}
+
+fn gold_rows() -> Result<Vec<Row>, String> {
+    let path = golden_dir()
+        .join("slices")
+        .join("zf_special")
+        .join("zf_special_rows.txt");
+    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    let mut rows = Vec::new();
+    for (n, l) in text.lines().enumerate() {
+        if l.starts_with('#') || l.trim().is_empty() {
+            continue;
+        }
+        rows.push(parse_row(n + 1, l)?);
+    }
+    if rows.len() != GOLD_ROWS {
+        return Err(format!("{} gold rows, expected {}", rows.len(), GOLD_ROWS));
+    }
+    Ok(rows)
+}
+
+fn check_row(r: &Row) -> Result<(), String> {
+    let what = format!("line {} {} prec {}", r.line, r.fn_name, r.prec);
+    let got = call(&r.fn_name, &r.args, r.prec, &r.policy);
+    match (&r.want, got) {
+        (Want::Domain, Err(BoundError::Domain { .. })) => Ok(()),
+        (Want::Resource, Err(BoundError::Resource { .. })) => Ok(()),
+        (Want::AllReals, Ok(b)) if !b.is_informative() && b.prec() == r.prec => Ok(()),
+        (Want::Ok { llo, hhi, tb }, Ok(b)) => {
+            if b.prec() != r.prec {
+                return Err(format!("{}: prec {} kept as {}", what, r.prec, b.prec()));
+            }
+            want_contains(&format!("{} LLO", what), &b, llo)?;
+            want_contains(&format!("{} HHI", what), &b, hhi)?;
+            let bound = Mag::from_exact_num(tb);
+            if b.rad() > &bound {
+                return Err(format!(
+                    "{}: rad {:?} above TB {:?} (16.S4c)",
+                    what,
+                    b.rad(),
+                    bound
+                ));
+            }
+            Ok(())
+        }
+        (Want::Domain, got) => Err(format!("{}: want Domain, got {:?}", what, got)),
+        (Want::Resource, got) => Err(format!("{}: want Resource, got {:?}", what, got)),
+        (Want::AllReals, got) => Err(format!("{}: want all reals, got {:?}", what, got)),
+        (Want::Ok { .. }, got) => Err(format!("{}: want a ball, got {:?}", what, got)),
+    }
+}
+
+/// 16.S4c: every gold row (outcome, `prec`, LLO and HHI contained, rad <= TB).
+#[test]
+fn zf_special_gold_rows() -> Result<(), String> {
+    let rows = gold_rows()?;
+    let mut bad = Vec::new();
+    for r in &rows {
+        if let Err(e) = check_row(r) {
+            bad.push(e);
+        }
+    }
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} of {} rows failed:\n{}",
+            bad.len(),
+            rows.len(),
+            bad.join("\n")
+        ))
+    }
+}
+
+/// 16.S4c.2: `InvalidArgument` for `prec` 0 and `MAX_PRECISION + 1`, before any domain check.
+#[test]
+fn zf_special_bad_prec() -> Result<(), String> {
+    let x = exact(num(0), 53)?;
+    for prec in [0, MAX_PRECISION + 1] {
+        for pol in [DomainPolicy::Strict, DomainPolicy::Clip] {
+            match x.gamma(prec, &pol) {
+                Err(BoundError::InvalidArgument { .. }) => {}
+                got => return Err(format!("prec {} {:?}: {:?}", prec, pol, got)),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 16.S4c.2 ceiling: at `MAX_PRECISION` an in-domain `gamma` is `Resource`, an exact pole stays
+/// `Domain`, `gamma(1)` is exact, and `beta(1, 2)` still inverts exactly.
+#[test]
+fn zf_special_ceiling() -> Result<(), String> {
+    let two = exact(num(3), 53)?;
+    match two.gamma(MAX_PRECISION, &DomainPolicy::Strict) {
+        Err(BoundError::Resource { .. }) => {}
+        got => return Err(format!("gamma(3) at MAX_PRECISION: {:?}", got)),
+    }
+    let pole = exact(num(0), 53)?;
+    match pole.gamma(MAX_PRECISION, &DomainPolicy::Clip) {
+        Err(BoundError::Domain { .. }) => {}
+        got => return Err(format!("gamma(0) at MAX_PRECISION: {:?}", got)),
+    }
+    let one = exact(num(1), 53)?;
+    match one.gamma(MAX_PRECISION, &DomainPolicy::Strict) {
+        Ok(b) if b.is_exact() && b.prec() == MAX_PRECISION => {}
+        got => return Err(format!("gamma(1) at MAX_PRECISION: {:?}", got)),
+    }
+    let two = exact(num(2), 53)?;
+    match one.beta(&two, MAX_PRECISION, &DomainPolicy::Strict) {
+        Ok(b) if b.prec() == MAX_PRECISION => Ok(()),
+        got => Err(format!("beta(1, 2) at MAX_PRECISION: {:?}", got)),
+    }
+}
+
+/// 16.S4c.3: the radius of `gamma(3/2 +- 0)` and `digamma(3/2 +- 0)` shrinks as `prec` grows
+/// (the independent enclosure oracle is the gold rows; this checks shrinkage only).
+#[test]
+fn zf_special_radius_shrinks() -> Result<(), String> {
+    let half3 = num(3).ldexp(-1, 64, zenith_float_num::RoundingMode::ToEven);
+    let x = exact(half3, 53)?;
+    type Unary = fn(&Ball, usize, &DomainPolicy) -> Result<Ball, BoundError>;
+    let fns: [(&str, Unary); 2] = [("gamma", Ball::gamma), ("digamma", Ball::digamma)];
+    for (name, f) in fns {
+        let mut prev: Option<Mag> = None;
+        for prec in [8, 53, 113, 256] {
+            let b = f(&x, prec, &DomainPolicy::Strict)
+                .map_err(|e| format!("{} prec {}: {:?}", name, prec, e))?;
+            if let Some(p) = &prev {
+                if b.rad() >= p {
+                    return Err(format!("{} prec {}: rad did not shrink", name, prec));
+                }
+            }
+            let (_, r, _) = b.into_parts();
+            prev = Some(r);
+        }
+    }
+    Ok(())
+}

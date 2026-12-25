@@ -39,9 +39,9 @@ mod slice_elementary;
 mod slice_lu;
 mod slice_matrix;
 mod slice_qr;
+mod slice_zf_special;
 
 // Held slices (HOLD.md at the repo root): not compiled; the mod line stays here, commented.
 // HOLD H07: mod slice_gls;
 // HOLD H02: mod slice_hypergeom;
 // HOLD H04: mod slice_quadrature;
-// HOLD H03: mod slice_zf_special;

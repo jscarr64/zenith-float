@@ -1,0 +1,1 @@
+- Bound special-functions slice S4c (H03) taken live family by family: gamma/ln_gamma/digamma/beta on Ball with certified enclosures (directed endpoint evaluation, extremum bisection, exact-identity composition), DomainPolicy pole/domain rules and honest Resource at the MAX_PRECISION ceiling.
