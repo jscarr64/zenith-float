@@ -1,5 +1,397 @@
-// HOLD H02: held, not compiled (no `mod` line names this file). Index and use-or-delete rule: HOLD.md at the repo root.
-// The original text follows, each line commented out with a leading `// `; uncomment it whole to go live.
-// //! Slice S4a harness rows (`src/hypergeom.rs`). Owned by slice S4a alone; S0 stub, no tests yet.
-// //! Goldens: tests/goldens/slices/hypergeom/ (its own SHA256SUMS and GENERATORS). Mutants: tools/mutants/manifest.d/hypergeom.txt, ids 500..=599.
-// //! Golden file headers for this slice are declared here, not in tests/common/goldens.rs.
+//! Slice S4a harness rows (`src/hypergeom.rs`). Owned by slice S4a alone.
+//! CONTRACT 16.S4a.1 onward: hypergeometric, exponential-integral and Airy functions on `Ball`.
+//! Oracle: tests/goldens/slices/hypergeom/hypergeom_rows.txt
+//! (scripts/gen_hypergeom_goldens.py: python-flint arb corner brackets over the clipped input
+//! rectangle, mpmath sampled inside), plus hand rows for domain edges, the precision ceiling
+//! and radius shrinkage.
+//! COVERS: Ball::ei Ball::e1 Ball::expint_en
+
+use std::fs;
+
+use crate::common::goldens::golden_dir;
+use zenith_float_bound::ball::Ball;
+use zenith_float_bound::enclosure::Enclosure;
+use zenith_float_bound::error::BoundError;
+use zenith_float_bound::mag::Mag;
+use zenith_float_bound::policy::DomainPolicy;
+use zenith_float_bound::tri::Tri;
+use zenith_float_bound::MAX_PRECISION;
+use zenith_float_num::ExactNum;
+
+const GOLD_ROWS: usize = 165;
+
+fn num(v: i64) -> ExactNum {
+    ExactNum::from(v)
+}
+
+fn ball(m: ExactNum, r: Mag, prec: usize) -> Result<Ball, String> {
+    Ball::from_mid_rad(m, r, prec).map_err(|e| format!("Ball::from_mid_rad: {:?}", e))
+}
+
+fn exact(m: ExactNum, prec: usize) -> Result<Ball, String> {
+    ball(m, Mag::zero(), prec)
+}
+
+fn half() -> ExactNum {
+    num(1).ldexp(-1, 64, zenith_float_num::RoundingMode::ToEven)
+}
+
+fn rad_pow2(e: i64) -> Result<Mag, String> {
+    // 2^e as a Mag: mantissa 0.1b, exponent e + 1.
+    Mag::finite(0x8000_0000_0000_0000, e + 1).map_err(|err| format!("{:?}", err))
+}
+
+/// `SIGN EXP MANT` (scripts/gen_hypergeom_goldens.py): value = (-1)^SIGN * MANT * 2^(EXP - bitlen(MANT)), MANT hex.
+fn gold_val(sign: &str, exp: &str, hex: &str) -> Result<ExactNum, String> {
+    let e: i64 = exp.parse().map_err(|_| format!("bad exponent {:?}", exp))?;
+    let first = hex
+        .chars()
+        .next()
+        .ok_or("empty mantissa")?
+        .to_digit(16)
+        .ok_or("bad digit")?;
+    if first == 0 {
+        return if hex == "0" && sign == "0" && e == 0 {
+            Ok(num(0))
+        } else {
+            Err(format!("non-canonical zero {} {} {}", sign, exp, hex))
+        };
+    }
+    let len = i64::try_from(hex.len()).map_err(|_| "mantissa length")?;
+    let bitlen = 4 * (len - 1) + i64::from(32 - first.leading_zeros());
+    let base = e - bitlen;
+    let mut acc = num(0);
+    let digits = hex.as_bytes();
+    let mut shift = 0i64;
+    for bytes in digits.rchunks(16) {
+        let chunk = std::str::from_utf8(bytes).map_err(|_| "utf8")?;
+        let c = u64::from_str_radix(chunk, 16).map_err(|_| format!("bad hex {:?}", chunk))?;
+        if c != 0 {
+            let lz = i64::from(c.leading_zeros());
+            let part = ExactNum::from_mag_parts(c << lz, base + shift + 64 - lz, 64)
+                .map_err(|e| format!("from_mag_parts: {:?}", e))?;
+            acc = acc.add_full_prec(&part);
+        }
+        shift += 64;
+    }
+    if sign == "0" {
+        Ok(acc)
+    } else if sign == "1" {
+        Ok(num(0).sub_full_prec(&acc))
+    } else {
+        Err(format!("bad sign {:?}", sign))
+    }
+}
+
+fn take_val(f: &[&str], i: &mut usize) -> Result<ExactNum, String> {
+    let v = gold_val(
+        f.get(*i).ok_or("short row")?,
+        f.get(*i + 1).ok_or("short row")?,
+        f.get(*i + 2).ok_or("short row")?,
+    )?;
+    *i += 3;
+    Ok(v)
+}
+
+fn take_ball(f: &[&str], i: &mut usize, prec: usize) -> Result<Ball, String> {
+    let m = take_val(f, i)?;
+    if f.get(*i) == Some(&"inf") {
+        *i += 1;
+        return Ball::all_reals(prec).map_err(|e| format!("all reals: {:?}", e));
+    }
+    let r = take_val(f, i)?;
+    ball(m, Mag::from_exact_num(&r), prec)
+}
+
+fn want_contains(what: &str, b: &Ball, x: &ExactNum) -> Result<(), String> {
+    match b.contains(x) {
+        Tri::True => Ok(()),
+        t @ (Tri::False | Tri::Unknown) => Err(format!(
+            "{}: {:?} does not contain {:?} ({:?})",
+            what, b, x, t
+        )),
+    }
+}
+
+fn bad_call() -> BoundError {
+    BoundError::InvalidArgument {
+        op: "slice_hypergeom harness",
+        detail: "unknown gold row function or arity",
+    }
+}
+
+fn call(
+    fn_name: &str,
+    args: &[Ball],
+    prec: usize,
+    policy: &DomainPolicy,
+) -> Result<Ball, BoundError> {
+    let a = args.first().ok_or_else(bad_call)?;
+    match fn_name {
+        "ei" => a.ei(prec, policy),
+        "e1" => a.e1(prec, policy),
+        _ if fn_name.starts_with("expint_en") => {
+            let n: usize = fn_name
+                .get("expint_en".len()..)
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(bad_call)?;
+            a.expint_en(n, prec, policy)
+        }
+        _ => Err(bad_call()),
+    }
+}
+
+enum Want {
+    Ok {
+        llo: ExactNum,
+        hhi: ExactNum,
+        tb: ExactNum,
+    },
+    Domain,
+    AllReals,
+    Resource,
+}
+
+struct Row {
+    line: usize,
+    fn_name: String,
+    policy: DomainPolicy,
+    prec: usize,
+    args: Vec<Ball>,
+    want: Want,
+}
+
+fn parse_row(line: usize, text: &str) -> Result<Row, String> {
+    let f: Vec<&str> = text.split_whitespace().collect();
+    let fn_name = f.first().ok_or("empty row")?.to_string();
+    let policy = match f.get(1) {
+        Some(&"strict") => DomainPolicy::Strict,
+        Some(&"clip") => DomainPolicy::Clip,
+        Some(&"none") => DomainPolicy::Strict,
+        other => return Err(format!("line {}: policy {:?}", line, other)),
+    };
+    let prec: usize = f
+        .get(2)
+        .ok_or("short row")?
+        .parse()
+        .map_err(|_| format!("line {}: prec", line))?;
+    let nargs: usize = f
+        .get(3)
+        .ok_or("short row")?
+        .parse()
+        .map_err(|_| format!("line {}: nargs", line))?;
+    let mut i = 4;
+    let mut args = Vec::new();
+    for _ in 0..nargs {
+        args.push(take_ball(&f, &mut i, prec)?);
+    }
+    let want = match f.get(i) {
+        Some(&"ok") => {
+            i += 1;
+            let llo = take_val(&f, &mut i)?;
+            let hhi = take_val(&f, &mut i)?;
+            let tb = take_val(&f, &mut i)?;
+            Want::Ok { llo, hhi, tb }
+        }
+        Some(&"domain") => Want::Domain,
+        Some(&"allreals") => Want::AllReals,
+        Some(&"resource") => Want::Resource,
+        other => return Err(format!("line {}: outcome {:?}", line, other)),
+    };
+    Ok(Row {
+        line,
+        fn_name,
+        policy,
+        prec,
+        args,
+        want,
+    })
+}
+
+fn gold_rows() -> Result<Vec<Row>, String> {
+    let path = golden_dir()
+        .join("slices")
+        .join("hypergeom")
+        .join("hypergeom_rows.txt");
+    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
+    let mut rows = Vec::new();
+    for (n, l) in text.lines().enumerate() {
+        if l.starts_with('#') || l.trim().is_empty() {
+            continue;
+        }
+        rows.push(parse_row(n + 1, l)?);
+    }
+    if rows.len() != GOLD_ROWS {
+        return Err(format!("{} gold rows, expected {}", rows.len(), GOLD_ROWS));
+    }
+    Ok(rows)
+}
+
+fn check_row(r: &Row) -> Result<(), String> {
+    let what = format!("line {} {} prec {}", r.line, r.fn_name, r.prec);
+    let got = call(&r.fn_name, &r.args, r.prec, &r.policy);
+    match (&r.want, got) {
+        (Want::Domain, Err(BoundError::Domain { .. })) => Ok(()),
+        (Want::Resource, Err(BoundError::Resource { .. })) => Ok(()),
+        (Want::AllReals, Ok(b)) if !b.is_informative() && b.prec() == r.prec => Ok(()),
+        (Want::Ok { llo, hhi, tb }, Ok(b)) => {
+            if b.prec() != r.prec {
+                return Err(format!("{}: prec {} kept as {}", what, r.prec, b.prec()));
+            }
+            want_contains(&format!("{} LLO", what), &b, llo)?;
+            want_contains(&format!("{} HHI", what), &b, hhi)?;
+            let bound = Mag::from_exact_num(tb);
+            if b.rad() > &bound {
+                return Err(format!(
+                    "{}: rad {:?} above TB {:?} (16.S4a)",
+                    what,
+                    b.rad(),
+                    bound
+                ));
+            }
+            Ok(())
+        }
+        (Want::Domain, got) => Err(format!("{}: want Domain, got {:?}", what, got)),
+        (Want::Resource, got) => Err(format!("{}: want Resource, got {:?}", what, got)),
+        (Want::AllReals, got) => Err(format!("{}: want all reals, got {:?}", what, got)),
+        (Want::Ok { .. }, got) => Err(format!("{}: want a ball, got {:?}", what, got)),
+    }
+}
+
+/// 16.S4a: every gold row (outcome, `prec`, LLO and HHI contained, rad <= TB).
+#[test]
+fn hypergeom_gold_rows() -> Result<(), String> {
+    let rows = gold_rows()?;
+    let mut bad = Vec::new();
+    for r in &rows {
+        if let Err(e) = check_row(r) {
+            bad.push(e);
+        }
+    }
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} of {} rows failed:\n{}",
+            bad.len(),
+            rows.len(),
+            bad.join("\n")
+        ))
+    }
+}
+
+/// Radius of `f(prec)` strictly shrinks over prec 8, 53, 113, 256 (shrinkage only; the
+/// independent enclosure oracle is the gold rows).
+fn shrink_check<F>(name: &str, mut f: F) -> Result<(), String>
+where
+    F: FnMut(usize) -> Result<Ball, BoundError>,
+{
+    let mut prev: Option<Mag> = None;
+    for prec in [8, 53, 113, 256] {
+        let b = f(prec).map_err(|e| format!("{} prec {}: {:?}", name, prec, e))?;
+        if let Some(p) = &prev {
+            if b.rad() >= p {
+                return Err(format!("{} prec {}: rad did not shrink", name, prec));
+            }
+        }
+        let (_, r, _) = b.into_parts();
+        prev = Some(r);
+    }
+    Ok(())
+}
+
+/// 16.S4a.2/16.S4a.3: `InvalidArgument` for bad `prec` before any domain check, the ceiling
+/// (`Resource` in domain, `Domain` at the pole), domain/clip edges, order cap, and radius
+/// shrinkage of Ei, E1 and En.
+#[test]
+fn hypergeom_expint_edges() -> Result<(), String> {
+    let strict = DomainPolicy::Strict;
+    let clip = DomainPolicy::Clip;
+    let zero = exact(num(0), 53)?;
+    let one = exact(num(1), 53)?;
+    for prec in [0, MAX_PRECISION + 1] {
+        if !matches!(
+            zero.ei(prec, &strict),
+            Err(BoundError::InvalidArgument { .. })
+        ) {
+            return Err(format!("ei(0) prec {} not InvalidArgument first", prec));
+        }
+        if !matches!(
+            one.e1(prec, &strict),
+            Err(BoundError::InvalidArgument { .. })
+        ) {
+            return Err(format!("e1(1) prec {} not InvalidArgument", prec));
+        }
+        if !matches!(
+            one.expint_en(2, prec, &strict),
+            Err(BoundError::InvalidArgument { .. })
+        ) {
+            return Err(format!("expint_en(2, 1) prec {} not InvalidArgument", prec));
+        }
+    }
+    // Ceiling: in-domain Resource, pole stays Domain.
+    if !matches!(
+        one.ei(MAX_PRECISION, &strict),
+        Err(BoundError::Resource { .. })
+    ) {
+        return Err("ei(1) at MAX_PRECISION not Resource".to_string());
+    }
+    if !matches!(
+        zero.ei(MAX_PRECISION, &clip),
+        Err(BoundError::Domain { .. })
+    ) {
+        return Err("ei(0) at MAX_PRECISION not Domain".to_string());
+    }
+    if !matches!(
+        one.e1(MAX_PRECISION, &strict),
+        Err(BoundError::Resource { .. })
+    ) {
+        return Err("e1(1) at MAX_PRECISION not Resource".to_string());
+    }
+    if !matches!(
+        one.expint_en(2, MAX_PRECISION, &strict),
+        Err(BoundError::Resource { .. })
+    ) {
+        return Err("expint_en(2, 1) at MAX_PRECISION not Resource".to_string());
+    }
+    // Order cap is Resource.
+    if !matches!(
+        one.expint_en(4097, 53, &strict),
+        Err(BoundError::Resource { .. })
+    ) {
+        return Err("expint_en order cap".to_string());
+    }
+    // Domain: Ei exact 0 both policies; E1/En missing (0, inf) both; reaching 0 clip all reals.
+    for pol in [DomainPolicy::Strict, DomainPolicy::Clip] {
+        if !matches!(zero.ei(53, &pol), Err(BoundError::Domain { .. })) {
+            return Err("ei(0) domain".to_string());
+        }
+        if !matches!(zero.e1(53, &pol), Err(BoundError::Domain { .. })) {
+            return Err("e1(0) domain".to_string());
+        }
+        if !matches!(zero.expint_en(0, 53, &pol), Err(BoundError::Domain { .. })) {
+            return Err("expint_en(0, 0) domain".to_string());
+        }
+    }
+    let reaching = ball(half(), rad_pow2(-1)?, 53)?;
+    if !matches!(reaching.e1(53, &strict), Err(BoundError::Domain { .. })) {
+        return Err("e1 reaching 0 strict".to_string());
+    }
+    match reaching.e1(53, &clip) {
+        Ok(b) if b.rad().is_infinity() => {}
+        got => return Err(format!("e1 reaching 0 clip: {:?}", got)),
+    }
+    match reaching.ei(53, &clip) {
+        Ok(b) if b.rad().is_infinity() => {}
+        got => return Err(format!("ei reaching 0 clip: {:?}", got)),
+    }
+    // Radius shrinks with prec.
+    shrink_check("ei(1)", |prec| one.ei(prec, &strict))?;
+    let neg_one = exact(num(-1), 53)?;
+    shrink_check("ei(-1)", |prec| neg_one.ei(prec, &strict))?;
+    shrink_check("e1(1)", |prec| one.e1(prec, &strict))?;
+    shrink_check("expint_en(2, 1)", |prec| one.expint_en(2, prec, &strict))?;
+    let two = exact(num(2), 53)?;
+    shrink_check("expint_en(5, 2)", |prec| two.expint_en(5, prec, &strict))?;
+    Ok(())
+}
