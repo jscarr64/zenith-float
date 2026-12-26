@@ -7,6 +7,6 @@ diff --git a/src/ball/mod.rs b/src/ball/mod.rs
      pub fn exact(mid: ExactNum, prec: Precision) -> BoundResult<Ball> {
 -        check_prec("Ball::exact", prec)?;
 +        check_prec("Ball::from_mid_rad", prec)?;
-         Ball::from_mid_rad(mid, Mag::zero(), prec)
+         Ball::exact_w(mid, prec)
      }
  

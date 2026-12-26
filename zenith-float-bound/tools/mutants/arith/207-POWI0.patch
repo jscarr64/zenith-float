@@ -1,13 +1,12 @@
 diff --git a/src/arith.rs b/src/arith.rs
-index 4ed7629..1bb5b9b 100644
 --- a/src/arith.rs
 +++ b/src/arith.rs
-@@ -136,7 +136,7 @@ impl Ball {
+@@ -170,7 +170,7 @@
      pub fn powi(&self, n: u64, prec: Precision) -> BoundResult<Ball> {
          check_prec("Ball::powi", prec)?;
          if n == 0 {
--            return Ball::exact(ExactNum::from(1i64), prec);
+-            return Ball::exact_w(ExactNum::from(1i64), prec);
 +            return self.sqr(prec);
          }
-         let wp = match prec.checked_add(POWI_GUARD_BITS) {
-             Some(w) if w <= MAX_PRECISION => w,
+         // `check_prec` above holds `prec <= MAX_PRECISION` (2^24), so `prec + POWI_GUARD_BITS` is far below
+         // `MAX_WORKING_WIDTH` (2^60 - 1) and needs no cap.

@@ -1,9 +1,8 @@
 diff --git a/src/arith.rs b/src/arith.rs
-index 4ed7629..0c88e28 100644
 --- a/src/arith.rs
 +++ b/src/arith.rs
-@@ -271,7 +271,7 @@ impl Ball {
-             return Ball::all_reals(prec);
+@@ -316,7 +316,7 @@
+             return Ball::all_reals_w(prec);
          };
          let rad = s.div_up(&n_lo.mul_lower(&n_lo.sub_lower(s)));
 -        finish(OP, n.reciprocal(prec, MID_RM), &rad, prec, false)

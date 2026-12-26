@@ -1,13 +1,12 @@
 diff --git a/src/bridge.rs b/src/bridge.rs
-index 0ce786b..fc9796b 100644
 --- a/src/bridge.rs
 +++ b/src/bridge.rs
-@@ -124,7 +124,7 @@ impl Mag {
-             return Some(Ordering::Less);
+@@ -170,7 +170,7 @@
          }
          let me = self.exp()?;
+         let e_plus_1 = e.checked_add(1)?;
 -        if me <= e.checked_sub(1)? {
 +        if me <= e.checked_sub(0)? {
              return Some(Ordering::Less);
          }
-         if me >= e.checked_add(2)? {
+         // me > e+1 is the same as me >= e+2 for i64 exponents (e <= EXPONENT_MAX so e+1 never overflows).

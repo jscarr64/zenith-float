@@ -1,8 +1,7 @@
 diff --git a/src/arith.rs b/src/arith.rs
-index 4ed7629..2c6e358 100644
 --- a/src/arith.rs
 +++ b/src/arith.rs
-@@ -177,7 +177,7 @@ impl Ball {
+@@ -216,7 +216,7 @@
          };
          let (m, r) = (self.mid(), self.rad());
          if r.is_infinity() {
@@ -10,4 +9,4 @@ index 4ed7629..2c6e358 100644
 +            return if !strict {
                  Err(domain(OP, "the all-reals ball reaches below 0"))
              } else {
-                 Ball::all_reals(prec)
+                 Ball::all_reals_w(prec)
