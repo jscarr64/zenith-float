@@ -1,7 +1,7 @@
 diff --git a/src/enclosure.rs b/src/enclosure.rs
 --- a/src/enclosure.rs
 +++ b/src/enclosure.rs
-@@ -97,10 +97,7 @@
+@@ -97,10 +97,8 @@
          (Tri::Unknown, Tri::True | Tri::False | Tri::Unknown)
          | (Tri::True | Tri::False, Tri::Unknown) => Tri::Unknown,
          (Tri::False, Tri::True | Tri::False) | (Tri::True, Tri::False) => {
@@ -9,6 +9,7 @@ diff --git a/src/enclosure.rs b/src/enclosure.rs
 -                Ok(_) => Tri::False,
 -                Err(_) => Tri::Unknown,
 -            }
++            let _ = rad;
 +            Tri::Unknown
          }
      }
