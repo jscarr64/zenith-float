@@ -1,11 +1,12 @@
 //! CONTRACT 14.5, 2.1; oracle: dyadic-rational model (tests/model); zero least, Infinity greatest (decided 2026-10-15)
-//! COVERS: Eq for Mag, Ord for Mag, PartialEq for Mag, PartialOrd for Mag
+//! COVERS: Eq for Mag, Ord for Mag, PartialEq for Mag, PartialOrd for Mag, Mag::cmp_exact_num
 
 use crate::model::dyadic::MagV;
 use crate::model::sets::{extreme_exponents, magv_set, mid_exponents};
 use crate::support::{ctx, dcmp, dy_of, from_magv};
 use core::cmp::Ordering;
 use zenith_float_bound::mag::Mag;
+use zenith_float_num::ExactNum;
 
 fn check_pair(a: &MagV, b: &MagV) -> Result<(), String> {
     let got = from_magv(a)?.cmp(&from_magv(b)?);
@@ -105,6 +106,24 @@ fn cmp_agrees_with_eq_and_the_comparison_operators() -> Result<(), String> {
                 ));
             }
         }
+    }
+    Ok(())
+}
+
+/// 321-NUMZERORAD: a zero radius is below every nonzero exact value (16.S2.1), decided
+/// directly here so the mutant is judged by this row, not by a quadrature subdivision
+/// that only stops when the zero radius compares Less.
+#[test]
+fn cmp_exact_num_zero_radius_is_least() -> Result<(), String> {
+    for v in [1i64, -1, 2, -3] {
+        let got = Mag::zero().cmp_exact_num(&ExactNum::from(v));
+        if got != Some(Ordering::Less) {
+            return Err(format!("zero radius vs {v}: expected Less, got {got:?}"));
+        }
+    }
+    let got = Mag::zero().cmp_exact_num(&ExactNum::from(0i64));
+    if got != Some(Ordering::Equal) {
+        return Err(format!("zero radius vs 0: expected Equal, got {got:?}"));
     }
     Ok(())
 }
