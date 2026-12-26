@@ -911,7 +911,17 @@ fn la3_mutant_killers() -> Result<(), String> {
         "1209",
         &ok("lstsq", am.lstsq(&vecb(mul_exact(4, 2, 1, &a, &x)?)?, P))?,
         &x,
-    )
+    )?;
+    // 1200: s = sign(mid(x_1)) even when x_1 straddles zero (16.LA3.2): x = (1 +- 2, 3), so the
+    // reflector adds sigma to x_1 (no cancellation) and R_00 = sigma stays tight (radius < 1).
+    // Choosing s by excludes_zero instead subtracts sigma, cancelling and widening R_00 past that.
+    let strad = mat_with(2, 1, vec![int(1), int(3)], vec![(0, 0, fuzzy(int(1), 1)?)])?;
+    let f = ok("1200 qr", strad.qr(P))?;
+    let r00 = at(f.r(), 0, 0)?;
+    if r00.rad().cmp_exact_num(&int(1)) != Some(std::cmp::Ordering::Less) {
+        return Err(format!("1200: R_00 radius not < 1: {r00:?}"));
+    }
+    Ok(())
 }
 
 // ---- 16.LA.2 to 16.LA.5 ------------------------------------------------------------------------------------------------
