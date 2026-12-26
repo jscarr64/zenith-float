@@ -11,3 +11,19 @@ diff --git a/src/matrix.rs b/src/matrix.rs
      let k = b.ncols();
      let count = n
          .checked_mul(k)
+@@ -855,6 +855,7 @@
+         unit_diag: bool,
+         prec: Precision,
+     ) -> BoundResult<BallVec> {
++        let _ = tri_shape("BallMat::solve_lower", self, b.len())?;
+         check_prec("BallMat::solve_lower", prec)?;
+         self.solve_lower_w(b, unit_diag, prec)
+     }
+@@ -889,6 +890,7 @@
+         unit_diag: bool,
+         prec: Precision,
+     ) -> BoundResult<BallVec> {
++        let _ = tri_shape("BallMat::solve_upper", self, b.len())?;
+         check_prec("BallMat::solve_upper", prec)?;
+         self.solve_upper_w(b, unit_diag, prec)
+     }
