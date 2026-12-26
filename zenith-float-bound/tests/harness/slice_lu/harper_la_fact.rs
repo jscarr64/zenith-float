@@ -912,14 +912,15 @@ fn la3_mutant_killers() -> Result<(), String> {
         &ok("lstsq", am.lstsq(&vecb(mul_exact(4, 2, 1, &a, &x)?)?, P))?,
         &x,
     )?;
-    // 1200: s = sign(mid(x_1)) even when x_1 straddles zero (16.LA3.2): x = (1 +- 2, 3), so the
-    // reflector adds sigma to x_1 (no cancellation) and R_00 = sigma stays tight (radius < 1).
-    // Choosing s by excludes_zero instead subtracts sigma, cancelling and widening R_00 past that.
+    // 1200: s = sign(mid(x_1)) even when x_1 straddles zero (16.LA3.2): x = (1 +- 1, 3), so the
+    // reflector adds sigma to x_1 (no cancellation) and Q_00 stays the tighter of the two signs
+    // (radius < 16, measured ~10.5). Choosing s by excludes_zero instead subtracts sigma,
+    // cancelling against x_1 and widening Q_00 past that (measured ~22.6); R_00 is sigma either way.
     let strad = mat_with(2, 1, vec![int(1), int(3)], vec![(0, 0, fuzzy(int(1), 1)?)])?;
     let f = ok("1200 qr", strad.qr(P))?;
-    let r00 = at(f.r(), 0, 0)?;
-    if r00.rad().cmp_exact_num(&int(1)) != Some(std::cmp::Ordering::Less) {
-        return Err(format!("1200: R_00 radius not < 1: {r00:?}"));
+    let q00 = at(f.q(), 0, 0)?;
+    if q00.rad().cmp_exact_num(&int(16)) != Some(std::cmp::Ordering::Less) {
+        return Err(format!("1200: Q_00 radius not < 16: {q00:?}"));
     }
     Ok(())
 }
