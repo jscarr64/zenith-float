@@ -47,6 +47,8 @@ _popguard()
 import os
 import sys
 
+import goldlib  # noqa: E402,F401  (require_popslot_scope + require_oracle run at import: pinned team env or refusal)
+
 GENERATOR_VERSION = 1
 GOLDEN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "goldens", "slices", "zf_special")
 GOLDEN_NAME = "zf_special_rows.txt"
