@@ -1,7 +1,7 @@
 diff --git a/src/enclosure.rs b/src/enclosure.rs
 --- a/src/enclosure.rs
 +++ b/src/enclosure.rs
-@@ -93,7 +93,7 @@
+@@ -93,10 +93,10 @@
  /// rounding is monotone and fixes representable values, so hi > rad (or lo < -rad) decides |mid - x| > rad.
  fn both_within(hi: Tri, lo: Tri, rad: &Mag) -> Tri {
      match (hi, lo) {
@@ -9,4 +9,8 @@ diff --git a/src/enclosure.rs b/src/enclosure.rs
 +        (Tri::True, Tri::True) | (Tri::True, Tri::False) | (Tri::False, Tri::True) => Tri::True,
          (Tri::Unknown, Tri::True | Tri::False | Tri::Unknown)
          | (Tri::True | Tri::False, Tri::Unknown) => Tri::Unknown,
-         (Tri::False, Tri::True | Tri::False) | (Tri::True, Tri::False) => {
+-        (Tri::False, Tri::True | Tri::False) | (Tri::True, Tri::False) => {
++        (Tri::False, Tri::False) => {
+             match rad.to_exact_num() {
+                 Ok(_) => Tri::False,
+                 Err(_) => Tri::Unknown,
