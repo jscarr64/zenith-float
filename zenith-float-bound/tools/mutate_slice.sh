@@ -32,14 +32,18 @@ M=${MUTATE_SH:-${BASH_SOURCE[0]%/*}/mutate.sh}
 # 184 mutants in a 4m19s step (~1.4s mean). That was before the ball layer landed: re-measured 2026-12-25 (H10 wiring,
 # mutant 600-PRECNOCHECK, suite harness, persistent MUTATE_TARGET): the harness suite alone finished in 100.57s at
 # 32 test threads and the whole mutant took 108s, so the old 60s budget/limit fails every harness mutant on time
-# alone. At the root gate's 8 test threads the harness is slower still. BUDGET_S = 240s per mutant (slice timeout
+# alone. At the root gate 4 test threads (8 popslots x 4 jobs) the harness suite alone is 129.98s clean (bound-debug, 2026-12-25). BUDGET_S = 240s per mutant (slice timeout
 # and the gate step timeout are caps computed from it, not expected durations); SETUP_S = 300s (fetch + first suite
 # build under load). The kill criteria and floors are unchanged; a longer limit only means a hang is not a kill.
 BUDGET_S=240; SETUP_S=300
-# Per-mutant limit: 480s, twice the budget, so one slow harness mutant under gate load is judged on its suite
-# result, not on the clock. A mutant past it is `TIMEOUT <id>` and fails the slice (mutate.sh's own 20m test
-# timeout would count a hang as KILLED). env MUTANT_TIMEOUT_S (selftests only).
-MUTANT_TIMEOUT_DEFAULT_S=480
+# Per-mutant limit: 720s, so one slow mutant under gate load is judged on its suite result, not on the clock.
+# Measured 2026-12-25 root gate (4 test threads: 8 popslots x 4 jobs, not the 8 threads assumed above): the
+# ball suite alone finished in 503.68s clean (bound-debug; 506.84s in build-debug), so the old 480s limit
+# timed out ball mutants 105/111/112 on suite duration alone, before any verdict. 720s is ~1.4x that clean
+# suite time plus rebuild; the 240s budget (slice/step caps), floors and kill criteria are unchanged, and a
+# mutant past the limit is still `TIMEOUT <id>` failing the slice (mutate.sh's own 20m test timeout would
+# count a hang as KILLED). env MUTANT_TIMEOUT_S (selftests only).
+MUTANT_TIMEOUT_DEFAULT_S=720
 mto=${MUTANT_TIMEOUT_S:-$MUTANT_TIMEOUT_DEFAULT_S}
 [[ $mto =~ ^[0-9]{1,6}$ ]] && [ "$mto" -gt 0 ] || { echo "mutate_slice: FAIL MUTANT_TIMEOUT_S '$mto' is not a positive integer"; exit 2; }
 budget=${MUTANT_BUDGET_S:-$BUDGET_S}; setup=${MUTATE_SETUP_S:-$SETUP_S}

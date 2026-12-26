@@ -139,15 +139,15 @@ mcase missing 'INCOMPLETE: 1 results for 2 ids.*missing: 002-b'
 mcase invalid 'FAIL INVALID: 002-b'
 mcase survived 'FAIL SURVIVED \(no equivalent entry\): 002-b'
 mcase floor 'FAIL BELOW floor'
-# 6. per-mutant timeout (480s since the H10 ball-layer re-measure, 2026-12-25: the harness suite alone is
-# 100.57s at 32 threads): a runner that hangs on one id is caught in about 480s with `TIMEOUT <id>`, not after
-# the slice budget (780s here: 2 ids x 240s + 300s setup; hours on the real manifest), so only a per-mutant
-# limit can catch it under 540s.
+# 6. per-mutant timeout (720s since the 2026-12-25 root-gate re-measure: the ball suite alone is 503.68s clean
+# at the gate 4 test threads): a runner that hangs on one id is caught in about 720s with `TIMEOUT <id>`, not
+# after the slice budget (780s here: 2 ids x 240s + 300s setup; hours on the real manifest), so only a
+# per-mutant limit can catch it under 780s.
 # The caller's env leaks MUTANT_TIMEOUT_S=999999 and a huge budget/setup (Spence, 1742-zb-fgself2-9ea44e6): the gate must not inherit them.
-# The outer 600s timeout only bounds a red run.
+# The outer 840s timeout only bounds a red run.
 ck; tag=mu-hang; h0=$SECONDS
-if mu timeout -k 5 600 env FAKE_MUT=hang MUTANT_TIMEOUT_S=999999 MUTANT_BUDGET_S=999999 MUTATE_SETUP_S=999999; then miss+="[hang: gate exited 0] "; fi; hel=$((SECONDS - h0))
-ck; { grep -qE '(^|: )TIMEOUT 002-b' "$t/logs/mu-hang-mutants.log" 2>/dev/null && [ "$hel" -lt 540 ]; } || miss+="[hang: leaked MUTANT_TIMEOUT_S/budget: no 'TIMEOUT 002-b' within 540s (took ${hel}s)] "
+if mu timeout -k 5 840 env FAKE_MUT=hang MUTANT_TIMEOUT_S=999999 MUTANT_BUDGET_S=999999 MUTATE_SETUP_S=999999; then miss+="[hang: gate exited 0] "; fi; hel=$((SECONDS - h0))
+ck; { grep -qE '(^|: )TIMEOUT 002-b' "$t/logs/mu-hang-mutants.log" 2>/dev/null && [ "$hel" -lt 780 ]; } || miss+="[hang: leaked MUTANT_TIMEOUT_S/budget: no 'TIMEOUT 002-b' within 780s (took ${hel}s)] "
 # env leakage: the gate's mutants step (its --step-timeout and its --all run) must ignore the caller's MUTANT_TIMEOUT_S, MUTANT_BUDGET_S,
 # MUTATE_SETUP_S and MUTATE_SH. Junk values (or a missing runner) would fail it; a 1s budget with no setup would cut the 3s slow mutant.
 ck; tag=mu-leakjunk; mu env FAKE_MUT=ok MUTANT_TIMEOUT_S=x MUTANT_BUDGET_S=x MUTATE_SETUP_S=x MUTATE_SH="$t/no-such-mutate.sh" || miss+="[leak: junk MUTANT_*/MUTATE_SETUP_S/MUTATE_SH reached the gate: $(tail -2 "$t/logs/mu-leakjunk-mutants.log" 2>/dev/null)] "
