@@ -389,6 +389,57 @@ impl ExactNum {
         num.div_body(&bfn, p, rm)
     }
 
+    /// Beta CDF: the regularized incomplete beta \(I_x(\alpha,\beta)\).
+    ///
+    /// Support `x ∈ [0, 1]`: `x < 0` is `0`, `x > 1` is `1`. `alpha ≤ 0` or `beta ≤ 0` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: existing regularized `betainc` at `p + WORD_BIT_SIZE`, one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no (composite of `betainc`).
+    pub fn beta_cdf(
+        &self,
+        alpha: &Self,
+        beta: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.beta_cdf_body(alpha, beta, p, rm, cc)
+    }
+
+    /// Body of [`Self::beta_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn beta_cdf_body(
+        &self,
+        alpha: &Self,
+        beta: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || alpha.is_nan() || beta.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(alpha) || !finite_pos(beta) {
+            return dist_nan();
+        }
+        if below_zero(self) {
+            return zero_at(p);
+        }
+        if gt_one(self, p) {
+            return one_at(p);
+        }
+        let pw = work_p(p);
+        alpha
+            .betainc_body(beta, self, pw, RoundingMode::None, cc)
+            .set_prec_val(p, rm)
+    }
+
     /// Poisson PMF \(\lambda^k e^{-\lambda}/k!\) for a non-negative integer `self` \(= k\).
     ///
     /// Support is the non-negative integers: any other `k` is `0`. `lambda < 0` or
@@ -640,6 +691,68 @@ impl ExactNum {
             .pow_body(&half_np1.neg(), pw, none, cc);
         pref.mul_body(&body, p, rm)
     }
+
+    /// Student-\(t\) CDF via the regularized incomplete beta: with
+    /// \(x_b=\nu/(\nu+x^2)\), \(F(x)=I_{x_b}(\nu/2,1/2)/2\) for `x < 0` and
+    /// \(1-I_{x_b}(\nu/2,1/2)/2\) for `x > 0`.
+    ///
+    /// `self` is \(x\), support all reals: `x = -∞` is `0`, `x = +∞` is `1`, `x = 0` is `1/2`.
+    /// `nu ≤ 0` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: existing regularized `betainc` at `p + WORD_BIT_SIZE`; the tail form keeps
+    ///   the small tail as the computed quantity on both sides.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no (composite of `betainc`).
+    pub fn student_t_cdf(&self, nu: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.student_t_cdf_body(nu, p, rm, cc)
+    }
+
+    /// Body of [`Self::student_t_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn student_t_cdf_body(
+        &self,
+        nu: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || nu.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(nu) {
+            return dist_nan();
+        }
+        if self.is_inf() {
+            return if self.is_negative() { zero_at(p) } else { one_at(p) };
+        }
+        if self.is_zero() {
+            return one_at(p).div_body(&ExactNum::from_u8_body(2, p), p, rm);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let two = ExactNum::from_u8_body(2, pw);
+        let xb = ExactNum::div_ref_body(
+            nu,
+            &ExactNum::add_ref_body(nu, &self.sqr_body(pw, none), pw, none),
+            pw,
+            none,
+        );
+        let half_nu = ExactNum::div_ref_body(nu, &two, pw, none);
+        let half = one_at(pw).div_body(&two, pw, none);
+        let half_ib = half_nu
+            .betainc_body(&half, &xb, pw, none, cc)
+            .div_body(&two, pw, none);
+        if below_zero(self) {
+            half_ib.set_prec_val(p, rm)
+        } else {
+            one_at(pw).sub_body(&half_ib, p, rm)
+        }
+    }
 }
 
 fn binom_mul(n: &ExactNum, k: &ExactNum, pw: usize) -> ExactNum {
@@ -830,6 +943,69 @@ mod tests {
             .chi_squared_pdf(&two, p, rm, &mut cc)
             .is_zero());
         assert!(one.chi_squared_pdf(&zero, p, rm, &mut cc).is_nan());
+        Ok(())
+    }
+    #[test]
+    fn beta_cdf_and_student_t_cdf() -> Result<(), crate::Error> {
+        let p = 256;
+        let rm = RoundingMode::ToEven;
+        let mut cc = Consts::new()?;
+        let zero = ExactNum::from_u8(0, p);
+        let one = ExactNum::from_u8(1, p);
+        let two = ExactNum::from_u8(2, p);
+        let five = ExactNum::from_u8(5, p);
+        let m1 = ExactNum::from_i8(-1, p);
+        let m2 = ExactNum::from_i8(-2, p);
+        let half = ExactNum::div_ref(&one, &two, p, rm);
+        let three_q = ExactNum::div_ref(&ExactNum::from_u8(3, p), &ExactNum::from_u8(4, p), p, rm);
+        // Beta(1, 1) is uniform on [0, 1]; Beta(2, 2) is symmetric about 1/2.
+        assert!(near(
+            &half.beta_cdf(&one, &one, p, rm, &mut cc),
+            &half,
+            p,
+            200
+        ));
+        assert!(near(
+            &half.beta_cdf(&two, &two, p, rm, &mut cc),
+            &half,
+            p,
+            200
+        ));
+        assert!(zero.beta_cdf(&two, &two, p, rm, &mut cc).is_zero());
+        assert_eq!(
+            one.beta_cdf(&two, &two, p, rm, &mut cc).compare(&one),
+            Some(0)
+        );
+        assert!(m1.beta_cdf(&two, &two, p, rm, &mut cc).is_zero());
+        assert_eq!(
+            two.beta_cdf(&two, &two, p, rm, &mut cc).compare(&one),
+            Some(0)
+        );
+        assert!(half.beta_cdf(&zero, &one, p, rm, &mut cc).is_nan());
+        // Student-t: F(0) = 1/2; nu = 1 is Cauchy, F(1) = 3/4; symmetry F(-x) + F(x) = 1.
+        assert_eq!(
+            zero.student_t_cdf(&five, p, rm, &mut cc).compare(&half),
+            Some(0)
+        );
+        assert!(near(
+            &one.student_t_cdf(&one, p, rm, &mut cc),
+            &three_q,
+            p,
+            200
+        ));
+        let lo = m2.student_t_cdf(&five, p, rm, &mut cc);
+        let hi = two.student_t_cdf(&five, p, rm, &mut cc);
+        assert!(near(&lo.add(&hi, p, rm), &one, p, 200));
+        assert!(crate::INF_NEG
+            .student_t_cdf(&five, p, rm, &mut cc)
+            .is_zero());
+        assert_eq!(
+            crate::INF_POS
+                .student_t_cdf(&five, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        assert!(one.student_t_cdf(&zero, p, rm, &mut cc).is_nan());
         Ok(())
     }
 }
