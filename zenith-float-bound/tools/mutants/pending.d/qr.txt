@@ -1,3 +1,3 @@
-# Slice LA3 expected survivors (ID<TAB>REASON), tools/mutate.sh pending.d. Remove an entry once its mutant is killed.
-1209-QB	pending LA0 solve_upper, 16.S6.12
-1210-SOLVELOWER	pending LA0 solve_upper, 16.S6.12
+# Slice LA3 expected survivors (ID	REASON), tools/mutate.sh pending.d. Remove an entry once its mutant is killed.
+# 1209-QB and 1210-SOLVELOWER removed 2026-12-27: LA0 solve_upper (16.S6.12) is live and both mutants are killed
+# (gate attempt 3 bound-mutants: STALE-PENDING, qr 14/14 killed).
