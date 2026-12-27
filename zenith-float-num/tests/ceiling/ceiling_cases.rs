@@ -192,6 +192,8 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::exp10", false),
     ("ExactNum::exp2", false),
     ("ExactNum::expm1", false),
+    ("ExactNum::exponential_cdf", false),
+    ("ExactNum::exponential_pdf", false),
     ("ExactNum::fma", false),
     ("ExactNum::fresnel_c", false),
     ("ExactNum::fresnel_s", false),
@@ -310,6 +312,8 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::try_set_precision", false),
     ("ExactNum::two_product", false),
     ("ExactNum::two_sum", false),
+    ("ExactNum::uniform_cdf", false),
+    ("ExactNum::uniform_pdf", false),
     ("ExactNum::weber_e", false),
     ("ExactNumArray::acos", false),
     ("ExactNumArray::acosh", false),
@@ -817,6 +821,12 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::exp10" => show(&x0.exp10(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::exp2" => show(&x0.exp2(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::expm1" => show(&x0.expm1(p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::exponential_cdf" => {
+            show(&x0.exponential_cdf(&x0, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::exponential_pdf" => {
+            show(&x0.exponential_pdf(&x0, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNum::fma" => show(&x0.fma(&x0, &x1, p, RoundingMode::ToEven)),
         "ExactNum::fresnel_c" => show(&x0.fresnel_c(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::fresnel_s" => show(&x0.fresnel_s(p, RoundingMode::ToEven, &mut cc)),
@@ -970,6 +980,12 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         }
         "ExactNum::two_product" => show(&x0.two_product(&x0, p, RoundingMode::ToEven)),
         "ExactNum::two_sum" => show(&fx_x0().two_sum(&x0, p, RoundingMode::ToEven)),
+        "ExactNum::uniform_cdf" => {
+            show(&x0.uniform_cdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::uniform_pdf" => {
+            show(&x0.uniform_pdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNum::weber_e" => show(&x0.weber_e(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::acos" => show(&arr.acos(p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::acosh" => show(&arr.acosh(p, RoundingMode::ToEven, &mut cc)),

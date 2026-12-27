@@ -862,6 +862,205 @@ impl ExactNum {
             one_at(pw).sub_body(&half_ib, p, rm)
         }
     }
+
+    /// Exponential density with rate `lambda`: \(\lambda e^{-\lambda x}\).
+    ///
+    /// Support `x ≥ 0`: `x < 0` (or `+∞`) is `0`. `lambda ≤ 0` or non-finite is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `exp` at `p + WORD_BIT_SIZE`, one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn exponential_pdf(
+        &self,
+        lambda: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.exponential_pdf_body(lambda, p, rm, cc)
+    }
+
+    /// Body of [`Self::exponential_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn exponential_pdf_body(
+        &self,
+        lambda: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || lambda.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(lambda) {
+            return dist_nan();
+        }
+        if below_zero(self) || self.is_inf() {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let lx = ExactNum::mul_ref_body(lambda, self, pw, none);
+        ExactNum::mul_ref_body(lambda, &lx.neg().exp_body(pw, none, cc), p, rm)
+    }
+
+    /// Exponential CDF with rate `lambda`: \(1-e^{-\lambda x}\).
+    ///
+    /// Support `x ≥ 0`: `x < 0` is `0`, `x = +∞` is `1`. `lambda ≤ 0` or non-finite is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `-expm1(-λx)` at `p + WORD_BIT_SIZE`, so small `λx` keeps full relative
+    ///   accuracy; one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn exponential_cdf(
+        &self,
+        lambda: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.exponential_cdf_body(lambda, p, rm, cc)
+    }
+
+    /// Body of [`Self::exponential_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn exponential_cdf_body(
+        &self,
+        lambda: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || lambda.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(lambda) {
+            return dist_nan();
+        }
+        if below_zero(self) {
+            return zero_at(p);
+        }
+        if self.is_inf() {
+            return one_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let lx = ExactNum::mul_ref_body(lambda, self, pw, none);
+        lx.neg().expm1_body(pw, none, cc).neg().set_prec_val(p, rm)
+    }
+
+    /// Uniform density on `[a, b]`: `1/(b-a)` inside, endpoints included.
+    ///
+    /// Outside `[a, b]` the density is `0`. Non-finite endpoints or `a ≥ b` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: one subtraction and one division at `p + WORD_BIT_SIZE`.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn uniform_pdf(
+        &self,
+        a: &Self,
+        b: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.uniform_pdf_body(a, b, p, rm, cc)
+    }
+
+    /// Body of [`Self::uniform_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn uniform_pdf_body(
+        &self,
+        a: &Self,
+        b: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        let _ = cc;
+        if self.is_nan() || a.is_nan() || b.is_nan() {
+            return NAN;
+        }
+        if a.is_inf() || b.is_inf() || a.compare(b) != Some(-1) {
+            return dist_nan();
+        }
+        if matches!(self.compare(a), Some(c) if c < 0)
+            || matches!(self.compare(b), Some(c) if c > 0)
+        {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let width = ExactNum::sub_ref_body(b, a, pw, RoundingMode::None);
+        one_at(pw).div_body(&width, p, rm)
+    }
+
+    /// Uniform CDF on `[a, b]`: `0` below `a`, `(x-a)/(b-a)` on `[a, b]`, `1` at and above `b`.
+    ///
+    /// Non-finite endpoints or `a ≥ b` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: two subtractions and one division at `p + WORD_BIT_SIZE`.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn uniform_cdf(
+        &self,
+        a: &Self,
+        b: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.uniform_cdf_body(a, b, p, rm, cc)
+    }
+
+    /// Body of [`Self::uniform_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn uniform_cdf_body(
+        &self,
+        a: &Self,
+        b: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        let _ = cc;
+        if self.is_nan() || a.is_nan() || b.is_nan() {
+            return NAN;
+        }
+        if a.is_inf() || b.is_inf() || a.compare(b) != Some(-1) {
+            return dist_nan();
+        }
+        if matches!(self.compare(a), Some(c) if c < 0) {
+            return zero_at(p);
+        }
+        if matches!(self.compare(b), Some(c) if c >= 0) {
+            return one_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let num = ExactNum::sub_ref_body(self, a, pw, none);
+        let width = ExactNum::sub_ref_body(b, a, pw, none);
+        num.div_body(&width, p, rm)
+    }
 }
 
 fn binom_mul(n: &ExactNum, k: &ExactNum, pw: usize) -> ExactNum {
@@ -1180,6 +1379,99 @@ mod tests {
         );
         assert!(one.binomial_cdf(&two, &two, p, rm, &mut cc).is_nan());
         assert!(one.binomial_cdf(&half, &half, p, rm, &mut cc).is_nan());
+        Ok(())
+    }
+    #[test]
+    fn exponential_and_uniform() -> Result<(), crate::Error> {
+        let p = 256;
+        let rm = RoundingMode::ToEven;
+        let mut cc = Consts::new()?;
+        let zero = ExactNum::from_u8(0, p);
+        let one = ExactNum::from_u8(1, p);
+        let two = ExactNum::from_u8(2, p);
+        let three = ExactNum::from_u8(3, p);
+        let four = ExactNum::from_u8(4, p);
+        let m1 = ExactNum::from_i8(-1, p);
+        let half = ExactNum::div_ref(&one, &two, p, rm);
+        let quarter = ExactNum::div_ref(&one, &four, p, rm);
+        // Exp(rate 2): pdf(0) = 2, pdf(1) = 2 e^-2, CDF(1) = 1 - e^-2.
+        assert_eq!(
+            zero.exponential_pdf(&two, p, rm, &mut cc).compare(&two),
+            Some(0)
+        );
+        let em2 = ExactNum::from_i8(-2, p).exp(p, rm, &mut cc);
+        assert!(near(
+            &one.exponential_pdf(&two, p, rm, &mut cc),
+            &ExactNum::mul_ref(&two, &em2, p, rm),
+            p,
+            200
+        ));
+        let want_cdf = ExactNum::sub_ref(&one, &em2, p, rm);
+        assert!(near(
+            &one.exponential_cdf(&two, p, rm, &mut cc),
+            &want_cdf,
+            p,
+            200
+        ));
+        assert!(zero.exponential_cdf(&two, p, rm, &mut cc).is_zero());
+        assert!(m1.exponential_pdf(&two, p, rm, &mut cc).is_zero());
+        assert!(m1.exponential_cdf(&two, p, rm, &mut cc).is_zero());
+        assert!(crate::INF_POS
+            .exponential_pdf(&two, p, rm, &mut cc)
+            .is_zero());
+        assert_eq!(
+            crate::INF_POS
+                .exponential_cdf(&two, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        assert!(one.exponential_pdf(&zero, p, rm, &mut cc).is_nan());
+        assert!(one.exponential_cdf(&m1, p, rm, &mut cc).is_nan());
+        // Uniform[1, 3]: pdf 1/2 on the closed interval, CDF(2) = 1/2, CDF(3/2) = 1/4.
+        assert_eq!(
+            one.uniform_pdf(&one, &three, p, rm, &mut cc).compare(&half),
+            Some(0)
+        );
+        assert_eq!(
+            three
+                .uniform_pdf(&one, &three, p, rm, &mut cc)
+                .compare(&half),
+            Some(0)
+        );
+        assert!(zero.uniform_pdf(&one, &three, p, rm, &mut cc).is_zero());
+        assert!(four.uniform_pdf(&one, &three, p, rm, &mut cc).is_zero());
+        assert_eq!(
+            two.uniform_cdf(&one, &three, p, rm, &mut cc).compare(&half),
+            Some(0)
+        );
+        let three_half = ExactNum::div_ref(&three, &two, p, rm);
+        assert_eq!(
+            three_half
+                .uniform_cdf(&one, &three, p, rm, &mut cc)
+                .compare(&quarter),
+            Some(0)
+        );
+        assert!(zero.uniform_cdf(&one, &three, p, rm, &mut cc).is_zero());
+        assert_eq!(
+            three
+                .uniform_cdf(&one, &three, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        assert_eq!(
+            crate::INF_POS
+                .uniform_cdf(&one, &three, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        assert!(crate::INF_NEG
+            .uniform_cdf(&one, &three, p, rm, &mut cc)
+            .is_zero());
+        assert!(two.uniform_pdf(&three, &one, p, rm, &mut cc).is_nan());
+        assert!(two.uniform_cdf(&one, &one, p, rm, &mut cc).is_nan());
+        assert!(two
+            .uniform_cdf(&one, &crate::INF_POS, p, rm, &mut cc)
+            .is_nan());
         Ok(())
     }
 }
