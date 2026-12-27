@@ -486,6 +486,53 @@ impl ExactNum {
             .div_body(&kf, p, rm)
     }
 
+    /// Poisson CDF \(P(X \le x)\) for real `self` \(= x\): the mass at integers up to
+    /// \(\lfloor x\rfloor\), i.e. the regularized upper incomplete gamma
+    /// \(\Gamma(\lfloor x\rfloor+1,\lambda)/\Gamma(\lfloor x\rfloor+1)\).
+    ///
+    /// `x < 0` is `0`, `x = +∞` is `1`. `lambda < 0` or `lambda = +∞` is `NaN`;
+    /// `lambda = 0` is the degenerate mass at `0`, so the CDF is `1` for `x ≥ 0`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `gammainc_upper` over `gamma` at `p + WORD_BIT_SIZE`.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no (composite of `gammainc_upper`).
+    pub fn poisson_cdf(&self, lambda: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.poisson_cdf_body(lambda, p, rm, cc)
+    }
+
+    /// Body of [`Self::poisson_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn poisson_cdf_body(
+        &self,
+        lambda: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || lambda.is_nan() {
+            return NAN;
+        }
+        if below_zero(lambda) || lambda.is_inf() {
+            return dist_nan();
+        }
+        if below_zero(self) {
+            return zero_at(p);
+        }
+        if self.is_inf() || lambda.is_zero() {
+            return one_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let kp1 = one_at(pw).add_body(&self.floor_ref(), pw, none);
+        kp1.gammainc_upper_body(lambda, pw, none, cc)
+            .div_body(&kp1.gamma_body(pw, none, cc), p, rm)
+    }
+
     /// Binomial PMF \(\binom{n}{k} \mathrm{prob}^k (1-\mathrm{prob})^{n-k}\).
     ///
     /// `self` is \(k\). Support is the integers `0 ≤ k ≤ n`: any other `k` is `0`.
@@ -537,6 +584,68 @@ impl ExactNum {
         c.mul_body(&prob.pow_body(self, pw, none, cc), pw, none)
             .mul_body(&q.pow_body(&nmk, pw, none, cc), pw, none)
             .set_prec_val(p, rm)
+    }
+
+    /// Binomial CDF \(P(X \le x)\) for real `self` \(= x\): the mass at integers up to
+    /// \(\lfloor x\rfloor\), i.e. \(I_{1-\mathrm{prob}}(n-\lfloor x\rfloor, \lfloor x\rfloor+1)\).
+    ///
+    /// `x < 0` is `0`, `x ≥ n` is `1`. A non-integer or negative `n`, or `prob` outside
+    /// `[0, 1]`, is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: existing regularized `betainc` at `p + WORD_BIT_SIZE`, one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no (composite of `betainc`).
+    pub fn binomial_cdf(
+        &self,
+        n: &Self,
+        prob: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.binomial_cdf_body(n, prob, p, rm, cc)
+    }
+
+    /// Body of [`Self::binomial_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn binomial_cdf_body(
+        &self,
+        n: &Self,
+        prob: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || n.is_nan() || prob.is_nan() {
+            return NAN;
+        }
+        if !nn_int(n) || below_zero(prob) || gt_one(prob, p) {
+            return dist_nan();
+        }
+        if below_zero(self) {
+            return zero_at(p);
+        }
+        let k = self.floor_ref();
+        if matches!(k.compare(n), Some(c) if c >= 0) {
+            return one_at(p);
+        }
+        if prob.is_zero() {
+            return one_at(p);
+        }
+        if prob.compare(&one_at(p)) == Some(0) {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let a = ExactNum::sub_ref_body(n, &k, pw, none);
+        let b = one_at(pw).add_body(&k, pw, none);
+        let x = one_at(pw).sub_body(prob, pw, none);
+        a.betainc_body(&b, &x, pw, none, cc).set_prec_val(p, rm)
     }
 
     /// Chi-squared density \(x^{k/2-1}e^{-x/2}/(2^{k/2}\Gamma(k/2))\).
@@ -1006,6 +1115,71 @@ mod tests {
             Some(0)
         );
         assert!(one.student_t_cdf(&zero, p, rm, &mut cc).is_nan());
+        Ok(())
+    }
+    #[test]
+    fn poisson_cdf_and_binomial_cdf() -> Result<(), crate::Error> {
+        let p = 256;
+        let rm = RoundingMode::ToEven;
+        let mut cc = Consts::new()?;
+        let zero = ExactNum::from_u8(0, p);
+        let one = ExactNum::from_u8(1, p);
+        let two = ExactNum::from_u8(2, p);
+        let three = ExactNum::from_u8(3, p);
+        let four = ExactNum::from_u8(4, p);
+        let m1 = ExactNum::from_i8(-1, p);
+        let half = ExactNum::div_ref(&one, &two, p, rm);
+        let five_half = ExactNum::div_ref(&ExactNum::from_u8(5, p), &two, p, rm);
+        let three_q = ExactNum::div_ref(&three, &four, p, rm);
+        // Poisson(1): F(0) = e^-1; F is a step function, F(5/2) = F(2) exactly.
+        let em1 = ExactNum::from_i8(-1, p).exp(p, rm, &mut cc);
+        assert!(near(&zero.poisson_cdf(&one, p, rm, &mut cc), &em1, p, 200));
+        assert_eq!(
+            five_half
+                .poisson_cdf(&one, p, rm, &mut cc)
+                .compare(&two.poisson_cdf(&one, p, rm, &mut cc)),
+            Some(0)
+        );
+        assert!(m1.poisson_cdf(&one, p, rm, &mut cc).is_zero());
+        assert_eq!(
+            crate::INF_POS
+                .poisson_cdf(&one, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        assert_eq!(
+            zero.poisson_cdf(&zero, p, rm, &mut cc).compare(&one),
+            Some(0)
+        );
+        assert!(m1.poisson_cdf(&zero, p, rm, &mut cc).is_zero());
+        assert!(one.poisson_cdf(&m1, p, rm, &mut cc).is_nan());
+        // Binomial(2, 1/2): F(1) = 3/4; step function; degenerate prob ends.
+        assert!(near(
+            &one.binomial_cdf(&two, &half, p, rm, &mut cc),
+            &three_q,
+            p,
+            200
+        ));
+        assert_eq!(
+            five_half
+                .binomial_cdf(&four, &half, p, rm, &mut cc)
+                .compare(&two.binomial_cdf(&four, &half, p, rm, &mut cc)),
+            Some(0)
+        );
+        assert!(m1.binomial_cdf(&four, &half, p, rm, &mut cc).is_zero());
+        assert_eq!(
+            four.binomial_cdf(&four, &half, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        assert!(three.binomial_cdf(&four, &one, p, rm, &mut cc).is_zero());
+        assert_eq!(
+            zero.binomial_cdf(&four, &zero, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        assert!(one.binomial_cdf(&two, &two, p, rm, &mut cc).is_nan());
+        assert!(one.binomial_cdf(&half, &half, p, rm, &mut cc).is_nan());
         Ok(())
     }
 }

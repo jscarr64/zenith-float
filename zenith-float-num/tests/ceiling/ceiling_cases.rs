@@ -157,6 +157,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::betainc", false),
     ("ExactNum::bi", false),
     ("ExactNum::bi_prime", false),
+    ("ExactNum::binomial_cdf", false),
     ("ExactNum::binomial_pmf", false),
     ("ExactNum::cbrt", false),
     ("ExactNum::chebyshev_t", false),
@@ -276,6 +277,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::normal_pdf", false),
     ("ExactNum::nth_root", false),
     ("ExactNum::parse", true),
+    ("ExactNum::poisson_cdf", false),
     ("ExactNum::poisson_pmf", false),
     ("ExactNum::polygamma", false),
     ("ExactNum::polylog", false),
@@ -752,6 +754,9 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::betainc" => show(&x0.betainc(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::bi" => show(&x0.bi(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::bi_prime" => show(&x0.bi_prime(p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::binomial_cdf" => {
+            show(&x0.binomial_cdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNum::binomial_pmf" => {
             show(&x0.binomial_pmf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
         }
@@ -924,6 +929,7 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
             RoundingMode::ToEven,
             &mut cc,
         )),
+        "ExactNum::poisson_cdf" => show(&x0.poisson_cdf(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::poisson_pmf" => show(&x0.poisson_pmf(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::polygamma" => show(&x0.polygamma(3, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::polylog" => show(&x0.polylog(3, p, RoundingMode::ToEven, &mut cc)),
