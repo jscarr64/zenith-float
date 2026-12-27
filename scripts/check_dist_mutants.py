@@ -174,10 +174,10 @@ def main():
         finally:
             DIST.write_text(original)
         if r.returncode == 0:
-            print(f"SURVIVED {mid}")
+            print(f"SURVIVED {mid}", flush=True)
             fails.append(mid)
         else:
-            print(f"KILLED {mid}")
+            print(f"KILLED {mid}", flush=True)
     print(f"{len(MUTANTS) - len(fails)}/{len(MUTANTS)} killed" if not only else "done")
     return 1 if fails else 0
 

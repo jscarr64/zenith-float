@@ -66,6 +66,11 @@ fn dist_mutant_kill_rows() -> Result<(), Box<dyn std::error::Error>> {
         three.binomial_pmf(&two, &half, P, RM, &mut cc).is_zero(),
         "D04"
     );
+    // D04 with prob = 1: without the k > n check the 0 coefficient meets 0^-1 = inf.
+    assert!(
+        three.binomial_pmf(&two, &one, P, RM, &mut cc).is_zero(),
+        "D04"
+    );
     assert!(m1.chi_squared_cdf(&two, P, RM, &mut cc).is_zero(), "D05");
     assert!(
         INF_POS.student_t_pdf(&three, P, RM, &mut cc).is_zero(),
