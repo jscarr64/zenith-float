@@ -1,4 +1,10 @@
 //! Real distribution PDF / CDF / PMF kernels on [`ExactNum`].
+//!
+//! Domain contract (Jeff 2026-12-27): outside its support a density or PMF is the true `0`
+//! and a CDF is the true `0` below the support and `1` above it, never a refusal. Invalid
+//! parameters (a non-positive shape or scale, a probability outside `[0, 1]`, ...) and NaN
+//! inputs remain NaN; parameter validation wins over the support check, so a call with both
+//! an invalid parameter and an out-of-support `x` is NaN.
 
 use crate::defs::WORD_BIT_SIZE;
 use crate::Consts;
@@ -22,14 +28,31 @@ fn finite_pos(x: &ExactNum) -> bool {
 }
 
 fn nn_int(x: &ExactNum) -> bool {
-    x.is_int() && !x.is_negative()
+    x.is_int() && !below_zero(x)
+}
+
+/// Strictly below zero: `-0` is zero, inside every support that contains `0`.
+fn below_zero(x: &ExactNum) -> bool {
+    x.is_negative() && !x.is_zero()
+}
+
+fn zero_at(p: usize) -> ExactNum {
+    ExactNum::from_u8_body(0, p)
+}
+
+fn one_at(p: usize) -> ExactNum {
+    ExactNum::from_u8_body(1, p)
+}
+
+fn gt_one(x: &ExactNum, p: usize) -> bool {
+    matches!(x.compare(&one_at(p)), Some(c) if c > 0)
 }
 
 impl ExactNum {
     /// Standard-form normal density
     /// \(\varphi(x;\mu,\sigma)=\exp(-(x-\mu)^2/(2\sigma^2))/(\sigma\sqrt{2\pi})\).
     ///
-    /// `sigma ≤ 0` or a non-finite parameter is `NaN`.
+    /// Support all reals: `x = ±∞` is `0`. `sigma ≤ 0` or a non-finite `sigma` is `NaN`.
     ///
     /// # Precision
     ///
@@ -110,7 +133,7 @@ impl ExactNum {
 
     /// Normal CDF \(\Phi(x;\mu,\sigma)=(1+\mathrm{erf}((x-\mu)/(\sigma\sqrt{2})))/2\).
     ///
-    /// `sigma ≤ 0` is `NaN`.
+    /// Support all reals: `x = -∞` is `0`, `x = +∞` is `1`. `sigma ≤ 0` is `NaN`.
     ///
     /// # Precision
     ///
@@ -183,7 +206,7 @@ impl ExactNum {
     /// Gamma density on the scale parameterization
     /// \(x^{\alpha-1}e^{-x/\beta}/(\beta^\alpha\Gamma(\alpha))\).
     ///
-    /// Requires `x ≥ 0`, `alpha > 0`, `beta > 0`.
+    /// Support `x ≥ 0`: `x < 0` (or `+∞`) is `0`. `alpha ≤ 0` or `beta ≤ 0` is `NaN`.
     ///
     /// # Precision
     ///
@@ -217,8 +240,11 @@ impl ExactNum {
         if self.is_nan() || alpha.is_nan() || beta.is_nan() {
             return NAN;
         }
-        if self.is_negative() || !finite_pos(alpha) || !finite_pos(beta) {
+        if !finite_pos(alpha) || !finite_pos(beta) {
             return dist_nan();
+        }
+        if below_zero(self) || self.is_inf() {
+            return zero_at(p);
         }
         let pw = work_p(p);
         let none = RoundingMode::None;
@@ -238,7 +264,7 @@ impl ExactNum {
     /// Beta density \(x^{\alpha-1}(1-x)^{\beta-1}/B(\alpha,\beta)\) with
     /// \(B(\alpha,\beta)=\Gamma(\alpha)\Gamma(\beta)/\Gamma(\alpha+\beta)\).
     ///
-    /// Requires `x ∈ [0, 1]`, `alpha > 0`, `beta > 0`.
+    /// Support `x ∈ [0, 1]`: outside it the density is `0`. `alpha ≤ 0` or `beta ≤ 0` is `NaN`.
     ///
     /// # Precision
     ///
@@ -272,12 +298,11 @@ impl ExactNum {
         if self.is_nan() || alpha.is_nan() || beta.is_nan() {
             return NAN;
         }
-        if self.is_negative()
-            || matches!(self.compare(&ExactNum::from_u8_body(1, p)), Some(c) if c > 0)
-            || !finite_pos(alpha)
-            || !finite_pos(beta)
-        {
+        if !finite_pos(alpha) || !finite_pos(beta) {
             return dist_nan();
+        }
+        if below_zero(self) || gt_one(self, p) {
+            return zero_at(p);
         }
         let pw = work_p(p);
         let none = RoundingMode::None;
@@ -304,6 +329,9 @@ impl ExactNum {
 
     /// Poisson PMF \(\lambda^k e^{-\lambda}/k!\) for a non-negative integer `self` \(= k\).
     ///
+    /// Support is the non-negative integers: any other `k` is `0`. `lambda < 0` or
+    /// `lambda = +∞` is `NaN`; `lambda = 0` is the degenerate mass at `k = 0`.
+    ///
     /// # Precision
     ///
     /// - Algorithm: `pow` / `exp` / \(\Gamma(k+1)\) at `p + WORD_BIT_SIZE`.
@@ -328,8 +356,11 @@ impl ExactNum {
         if self.is_nan() || lambda.is_nan() {
             return NAN;
         }
-        if !nn_int(self) || lambda.is_negative() {
+        if below_zero(lambda) || lambda.is_inf() {
             return dist_nan();
+        }
+        if !nn_int(self) {
+            return zero_at(p);
         }
         let pw = work_p(p);
         let none = RoundingMode::None;
@@ -344,7 +375,8 @@ impl ExactNum {
 
     /// Binomial PMF \(\binom{n}{k} \mathrm{prob}^k (1-\mathrm{prob})^{n-k}\).
     ///
-    /// `self` is \(k\). Requires non-negative integers `k ≤ n` and `prob ∈ [0, 1]`.
+    /// `self` is \(k\). Support is the integers `0 ≤ k ≤ n`: any other `k` is `0`.
+    /// A non-integer or negative `n`, or `prob` outside `[0, 1]`, is `NaN`.
     ///
     /// # Precision
     ///
@@ -378,13 +410,11 @@ impl ExactNum {
         if self.is_nan() || n.is_nan() || prob.is_nan() {
             return NAN;
         }
-        if !nn_int(self)
-            || !nn_int(n)
-            || matches!(self.compare(n), Some(c) if c > 0)
-            || prob.is_negative()
-            || matches!(prob.compare(&ExactNum::from_u8_body(1, p)), Some(c) if c > 0)
-        {
+        if !nn_int(n) || below_zero(prob) || gt_one(prob, p) {
             return dist_nan();
+        }
+        if !nn_int(self) || matches!(self.compare(n), Some(c) if c > 0) {
+            return zero_at(p);
         }
         let pw = work_p(p);
         let none = RoundingMode::None;
@@ -398,7 +428,7 @@ impl ExactNum {
 
     /// Chi-squared CDF \(P(k/2, x/2)=\gamma(k/2, x/2)/\Gamma(k/2)\).
     ///
-    /// `self` is \(x\). Requires `x ≥ 0` and `k > 0`.
+    /// `self` is \(x\). Support `x ≥ 0`: `x < 0` is `0`, `x = +∞` is `1`. `k ≤ 0` is `NaN`.
     ///
     /// # Precision
     ///
@@ -424,8 +454,14 @@ impl ExactNum {
         if self.is_nan() || k.is_nan() {
             return NAN;
         }
-        if self.is_negative() || !finite_pos(k) {
+        if !finite_pos(k) {
             return dist_nan();
+        }
+        if below_zero(self) {
+            return zero_at(p);
+        }
+        if self.is_inf() {
+            return one_at(p);
         }
         let pw = work_p(p);
         let none = RoundingMode::None;
@@ -439,7 +475,7 @@ impl ExactNum {
     /// Student-\(t\) density via \(\Gamma\):
     /// \(\Gamma((\nu+1)/2)/(\sqrt{\nu\pi}\,\Gamma(\nu/2))\,(1+x^2/\nu)^{-(\nu+1)/2}\).
     ///
-    /// `self` is \(x\). Requires `nu > 0`.
+    /// `self` is \(x\), support all reals: `x = ±∞` is `0`. `nu ≤ 0` is `NaN`.
     ///
     /// # Precision
     ///
@@ -467,6 +503,9 @@ impl ExactNum {
         }
         if !finite_pos(nu) {
             return dist_nan();
+        }
+        if self.is_inf() {
+            return zero_at(p);
         }
         let pw = work_p(p);
         let none = RoundingMode::None;
@@ -559,7 +598,81 @@ mod tests {
         assert!(one.normal_pdf(&zero, &zero, p, rm, &mut cc).is_nan());
         assert!(ExactNum::from_i8(-1, p)
             .poisson_pmf(&one, p, rm, &mut cc)
-            .is_nan());
+            .is_zero());
+        Ok(())
+    }
+    /// Jeff 2026-12-27: true 0/1 outside support for the eight present kernels; invalid
+    /// parameters and NaN inputs stay NaN, and parameter validation wins over support.
+    #[test]
+    fn dist_domain_contract_present_kernels() -> Result<(), crate::Error> {
+        let p = 128;
+        let rm = RoundingMode::ToEven;
+        let mut cc = Consts::new()?;
+        let zero = ExactNum::from_u8(0, p);
+        let one = ExactNum::from_u8(1, p);
+        let two = ExactNum::from_u8(2, p);
+        let three = ExactNum::from_u8(3, p);
+        let m1 = ExactNum::from_i8(-1, p);
+        let half = ExactNum::div_ref(&one, &two, p, rm);
+        let is_one = |v: &ExactNum| v.compare(&one) == Some(0);
+
+        // Full-support kernels: the ends of the line are the true 0 / 1.
+        assert!(crate::INF_NEG
+            .normal_pdf(&zero, &one, p, rm, &mut cc)
+            .is_zero());
+        assert!(crate::INF_POS
+            .normal_pdf(&zero, &one, p, rm, &mut cc)
+            .is_zero());
+        assert!(crate::INF_NEG
+            .normal_cdf(&zero, &one, p, rm, &mut cc)
+            .is_zero());
+        assert!(is_one(
+            &crate::INF_POS.normal_cdf(&zero, &one, p, rm, &mut cc)
+        ));
+        assert!(crate::INF_NEG
+            .student_t_pdf(&three, p, rm, &mut cc)
+            .is_zero());
+        assert!(crate::INF_POS
+            .student_t_pdf(&three, p, rm, &mut cc)
+            .is_zero());
+
+        // Bounded-support densities and the chi-squared CDF.
+        assert!(m1.gamma_pdf(&one, &one, p, rm, &mut cc).is_zero());
+        assert!(crate::INF_POS
+            .gamma_pdf(&one, &one, p, rm, &mut cc)
+            .is_zero());
+        assert!(m1.beta_pdf(&two, &two, p, rm, &mut cc).is_zero());
+        assert!(two.beta_pdf(&two, &two, p, rm, &mut cc).is_zero());
+        assert!(m1.chi_squared_cdf(&two, p, rm, &mut cc).is_zero());
+        assert!(is_one(
+            &crate::INF_POS.chi_squared_cdf(&two, p, rm, &mut cc)
+        ));
+
+        // Discrete PMFs: off-support k is 0, including non-integers and +inf.
+        assert!(m1.poisson_pmf(&one, p, rm, &mut cc).is_zero());
+        assert!(half.poisson_pmf(&one, p, rm, &mut cc).is_zero());
+        assert!(crate::INF_POS.poisson_pmf(&one, p, rm, &mut cc).is_zero());
+        assert!(m1.binomial_pmf(&two, &half, p, rm, &mut cc).is_zero());
+        assert!(three.binomial_pmf(&two, &half, p, rm, &mut cc).is_zero());
+        assert!(half.binomial_pmf(&two, &half, p, rm, &mut cc).is_zero());
+
+        // Invalid parameters stay NaN, even with x outside the support.
+        assert!(m1.gamma_pdf(&m1, &one, p, rm, &mut cc).is_nan());
+        assert!(one.gamma_pdf(&zero, &one, p, rm, &mut cc).is_nan());
+        assert!(m1.beta_pdf(&zero, &one, p, rm, &mut cc).is_nan());
+        assert!(m1.chi_squared_cdf(&zero, p, rm, &mut cc).is_nan());
+        assert!(one.student_t_pdf(&zero, p, rm, &mut cc).is_nan());
+        assert!(one.normal_pdf(&zero, &zero, p, rm, &mut cc).is_nan());
+        assert!(one.normal_cdf(&zero, &m1, p, rm, &mut cc).is_nan());
+        assert!(m1.poisson_pmf(&m1, p, rm, &mut cc).is_nan());
+        assert!(one.poisson_pmf(&crate::INF_POS, p, rm, &mut cc).is_nan());
+        assert!(three.binomial_pmf(&half, &half, p, rm, &mut cc).is_nan());
+        assert!(one.binomial_pmf(&two, &two, p, rm, &mut cc).is_nan());
+
+        // NaN input stays NaN.
+        assert!(NAN.gamma_pdf(&one, &one, p, rm, &mut cc).is_nan());
+        assert!(NAN.chi_squared_cdf(&two, p, rm, &mut cc).is_nan());
+        assert!(NAN.poisson_pmf(&one, p, rm, &mut cc).is_nan());
         Ok(())
     }
 }
