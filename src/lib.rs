@@ -238,9 +238,9 @@ compile_error!("zenith-float requires a 64-bit target (target_pointer_width = 64
 ///  - `hypergeom_2f1(a, b, c, z)`: Gaussian \({}_2F_1\).
 ///  - `betainc(a, b, x)`: regularized incomplete beta \(I_x(a,b)\).
 ///  - `normal_pdf(x, mu, sigma)`, `normal_cdf(x, mu, sigma)`: normal density and CDF.
-///  - `gamma_pdf(x, alpha, beta)`, `beta_pdf(x, alpha, beta)`: gamma (scale \(\beta\)) and beta densities.
+///  - `gamma_pdf(x, alpha, beta)`, `gamma_cdf(x, alpha, beta)`, `beta_pdf(x, alpha, beta)`: gamma (scale \(\beta\)) density and CDF, beta density.
 ///  - `poisson_pmf(k, lambda)`, `binomial_pmf(k, n, prob)`: discrete PMFs.
-///  - `chi_squared_cdf(x, k)`, `student_t_pdf(x, nu)`: chi-squared CDF and Student-\(t\) density.
+///  - `chi_squared_pdf(x, k)`, `chi_squared_cdf(x, k)`, `student_t_pdf(x, nu)`: chi-squared density and CDF, Student-\(t\) density.
 ///  - `ldexp(x, n)`, `scalb(x, n)`: `x · 2^n` (`n` is an integer literal or expression).
 ///  - `logb(x)`: `floor(log2(|x|))` as a float.
 ///  - `sinh(x)`: hyperbolic sine of `x`.

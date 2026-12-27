@@ -161,6 +161,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::chebyshev_t", false),
     ("ExactNum::chebyshev_u", false),
     ("ExactNum::chi_squared_cdf", false),
+    ("ExactNum::chi_squared_pdf", false),
     ("ExactNum::ci", false),
     ("ExactNum::clausen_cl2", false),
     ("ExactNum::clausen_cl3", false),
@@ -207,6 +208,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::fused_dot", false),
     ("ExactNum::fused_sum", false),
     ("ExactNum::gamma", false),
+    ("ExactNum::gamma_cdf", false),
     ("ExactNum::gamma_pdf", false),
     ("ExactNum::gammainc", false),
     ("ExactNum::gammainc_upper", false),
@@ -756,6 +758,9 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::chi_squared_cdf" => {
             show(&x0.chi_squared_cdf(&x0, p, RoundingMode::ToEven, &mut cc))
         }
+        "ExactNum::chi_squared_pdf" => {
+            show(&x0.chi_squared_pdf(&x0, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNum::ci" => show(&x0.ci(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::clausen_cl2" => show(&x0.clausen_cl2(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::clausen_cl3" => show(&x0.clausen_cl3(p, RoundingMode::ToEven, &mut cc)),
@@ -831,6 +836,7 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
             RoundingMode::ToEven,
         )),
         "ExactNum::gamma" => show(&x0.gamma(p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::gamma_cdf" => show(&x0.gamma_cdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::gamma_pdf" => show(&x0.gamma_pdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::gammainc" => show(&x0.gammainc(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::gammainc_upper" => {

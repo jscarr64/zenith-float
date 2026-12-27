@@ -261,6 +261,68 @@ impl ExactNum {
         num.div_body(&den, p, rm)
     }
 
+    /// Gamma CDF on the scale parameterization: the regularized lower incomplete gamma
+    /// \(P(\alpha, x/\beta)=\gamma(\alpha, x/\beta)/\Gamma(\alpha)\).
+    ///
+    /// Support `x ≥ 0`: `x < 0` is `0`, `x = +∞` is `1`. `alpha ≤ 0` or `beta ≤ 0` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: lower `gammainc` below `x/β < α + 1`, else `1` minus the upper tail
+    ///   `gammainc_upper` over `gamma`, at `p + WORD_BIT_SIZE`.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no (composite of `gammainc` / `gammainc_upper`).
+    pub fn gamma_cdf(
+        &self,
+        alpha: &Self,
+        beta: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.gamma_cdf_body(alpha, beta, p, rm, cc)
+    }
+
+    /// Body of [`Self::gamma_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn gamma_cdf_body(
+        &self,
+        alpha: &Self,
+        beta: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || alpha.is_nan() || beta.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(alpha) || !finite_pos(beta) {
+            return dist_nan();
+        }
+        if below_zero(self) {
+            return zero_at(p);
+        }
+        if self.is_inf() {
+            return one_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let t = ExactNum::div_ref_body(self, beta, pw, none);
+        let g = alpha.gamma_body(pw, none, cc);
+        let ap1 = one_at(pw).add_body(alpha, pw, none);
+        if t.compare(&ap1) == Some(-1) {
+            alpha.gammainc_body(&t, pw, none, cc).div_body(&g, p, rm)
+        } else {
+            let upper = alpha
+                .gammainc_upper_body(&t, pw, none, cc)
+                .div_body(&g, pw, none);
+            one_at(pw).sub_body(&upper, p, rm)
+        }
+    }
+
     /// Beta density \(x^{\alpha-1}(1-x)^{\beta-1}/B(\alpha,\beta)\) with
     /// \(B(\alpha,\beta)=\Gamma(\alpha)\Gamma(\beta)/\Gamma(\alpha+\beta)\).
     ///
@@ -424,6 +486,57 @@ impl ExactNum {
         c.mul_body(&prob.pow_body(self, pw, none, cc), pw, none)
             .mul_body(&q.pow_body(&nmk, pw, none, cc), pw, none)
             .set_prec_val(p, rm)
+    }
+
+    /// Chi-squared density \(x^{k/2-1}e^{-x/2}/(2^{k/2}\Gamma(k/2))\).
+    ///
+    /// `self` is \(x\). Support `x ≥ 0`: `x < 0` (or `+∞`) is `0`. `k ≤ 0` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `pow` / `exp` / `gamma` at `p + WORD_BIT_SIZE`.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn chi_squared_pdf(&self, k: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.chi_squared_pdf_body(k, p, rm, cc)
+    }
+
+    /// Body of [`Self::chi_squared_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn chi_squared_pdf_body(
+        &self,
+        k: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || k.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(k) {
+            return dist_nan();
+        }
+        if below_zero(self) || self.is_inf() {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let two = ExactNum::from_u8_body(2, pw);
+        let half_k = ExactNum::div_ref_body(k, &two, pw, none);
+        let expo = one_at(pw).neg().add_body(&half_k, pw, none);
+        let xh = ExactNum::div_ref_body(self, &two, pw, none);
+        let num =
+            self.pow_body(&expo, pw, none, cc)
+                .mul_body(&xh.neg().exp_body(pw, none, cc), pw, none);
+        let den = two.pow_body(&half_k, pw, none, cc).mul_body(
+            &half_k.gamma_body(pw, none, cc),
+            pw,
+            none,
+        );
+        num.div_body(&den, p, rm)
     }
 
     /// Chi-squared CDF \(P(k/2, x/2)=\gamma(k/2, x/2)/\Gamma(k/2)\).
@@ -673,6 +786,50 @@ mod tests {
         assert!(NAN.gamma_pdf(&one, &one, p, rm, &mut cc).is_nan());
         assert!(NAN.chi_squared_cdf(&two, p, rm, &mut cc).is_nan());
         assert!(NAN.poisson_pmf(&one, p, rm, &mut cc).is_nan());
+        Ok(())
+    }
+    fn near(a: &ExactNum, b: &ExactNum, p: usize, shift: i64) -> bool {
+        let tol = ExactNum::from_u8(1, p).ldexp(-shift, p, RoundingMode::ToEven);
+        ExactNum::sub_ref(a, b, p, RoundingMode::ToEven).abs_ref() < tol
+    }
+
+    #[test]
+    fn gamma_cdf_and_chi_squared_pdf() -> Result<(), crate::Error> {
+        let p = 256;
+        let rm = RoundingMode::ToEven;
+        let mut cc = Consts::new()?;
+        let zero = ExactNum::from_u8(0, p);
+        let one = ExactNum::from_u8(1, p);
+        let two = ExactNum::from_u8(2, p);
+        let m1 = ExactNum::from_i8(-1, p);
+        // Gamma(1, 1) is Exp(1): CDF(2) = 1 - e^-2.
+        let got = two.gamma_cdf(&one, &one, p, rm, &mut cc);
+        let want = ExactNum::sub_ref(&one, &ExactNum::from_i8(-2, p).exp(p, rm, &mut cc), p, rm);
+        assert!(near(&got, &want, p, 200), "gamma_cdf(2,1,1) = {got:?}");
+        assert!(zero.gamma_cdf(&two, &one, p, rm, &mut cc).is_zero());
+        assert!(m1.gamma_cdf(&one, &one, p, rm, &mut cc).is_zero());
+        assert_eq!(
+            crate::INF_POS
+                .gamma_cdf(&one, &one, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        assert!(one.gamma_cdf(&zero, &one, p, rm, &mut cc).is_nan());
+        // Chi-squared with k = 2 is Exp(rate 1/2): pdf(2) = e^-1 / 2, pdf(0) = 1/2.
+        let got = two.chi_squared_pdf(&two, p, rm, &mut cc);
+        let want = ExactNum::div_ref(&ExactNum::from_i8(-1, p).exp(p, rm, &mut cc), &two, p, rm);
+        assert!(near(&got, &want, p, 200), "chi_squared_pdf(2,2) = {got:?}");
+        let half = ExactNum::div_ref(&one, &two, p, rm);
+        assert_eq!(
+            zero.chi_squared_pdf(&two, p, rm, &mut cc).compare(&half),
+            Some(0)
+        );
+        assert!(zero.chi_squared_pdf(&one, p, rm, &mut cc).is_inf());
+        assert!(m1.chi_squared_pdf(&two, p, rm, &mut cc).is_zero());
+        assert!(crate::INF_POS
+            .chi_squared_pdf(&two, p, rm, &mut cc)
+            .is_zero());
+        assert!(one.chi_squared_pdf(&zero, p, rm, &mut cc).is_nan());
         Ok(())
     }
 }
