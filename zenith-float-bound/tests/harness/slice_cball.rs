@@ -7,7 +7,7 @@
 //! zenith-float's `add_full_prec`/`sub_full_prec`/`mul_full_prec` at sample points (corners and midpoints) of the inputs.
 //! The mpmath.mpc golden rows and the RREF tightness factors of 16.CB.10: tests/goldens/slices/cball/cball_rows.txt
 //! (scripts/gen_cball_goldens.py).
-//! COVERS: CBall::new, CBall::from_real, CBall::all_complex, CBall::re, CBall::im, CBall::prec, CBall::identical, Neg for CBall, CBall::conj, CBall::add, CBall::sub, CBall::sqr, CBall::abs
+//! COVERS: CBall::new, CBall::from_real, CBall::all_complex, CBall::re, CBall::im, CBall::prec, CBall::identical, Neg for CBall, CBall::conj, CBall::add, CBall::sub, CBall::sqr, CBall::abs, CBall::mul
 
 use std::fs;
 

@@ -16,6 +16,7 @@ use zenith_float_bound::error::BoundError;
 use zenith_float_bound::lu::BallLu;
 use zenith_float_bound::mag::Mag;
 use zenith_float_bound::tri::Tri;
+use zenith_float_bound::MAX_PRECISION;
 use zenith_float_num::{ExactNum, EXPONENT_MAX};
 
 /// The test precisions of 16.LA1.7, used by every replay in this file.
@@ -448,10 +449,10 @@ fn la2_det_and_sign_enclose_every_logdet_gold_row() -> Result<(), String> {
 }
 
 /// Refusal rows of `logdet` (16.LA1.7, 16.LA.4): `Singular "singular"` or `Resource "undecided_det"`; a value row whose
-/// `u_kk` straddles 0 gives `undecided_det`; every other value row is decided and, until S3 lands `ln`, returns
-/// `Resource "needs_ln"` (16.LA1.6), or once ln exists a value with the gold sign whose det encloses the gold.
+/// `u_kk` straddles 0 gives `undecided_det`; every other value row is decided and returns a value
+/// with the gold sign whose det encloses the gold and whose `ln_abs_det` is informative (16.LA1.6).
 #[test]
-fn la2_logdet_refusals_and_needs_ln_on_every_gold_row() -> Result<(), String> {
+fn la2_logdet_refusals_and_values_on_every_gold_row() -> Result<(), String> {
     let text = read_gold("cholesky", "la_logdet.txt")?;
     for prec in PRECS {
         for toks in &data_rows(&text)? {
@@ -463,18 +464,19 @@ fn la2_logdet_refusals_and_needs_ln_on_every_gold_row() -> Result<(), String> {
             match &r.gold {
                 None => want_refusal(&what, got, false, "undecided_det")?,
                 Some((sign, d, _, _)) => match (lu_sign(&lu)?, got) {
-                    (None, got) => want_err_detail(&what, got, "Resource", "undecided_det")?,
-                    (
-                        Some(_),
-                        Err(BoundError::Resource {
-                            detail: "needs_ln", ..
-                        }),
-                    ) => {}
-                    (Some(_), Ok(v)) => {
+                    // logdet reads the unrounded U at the working precision, so it may decide
+                    // a row whose prec-rounded U straddles 0; undecided is also honest there.
+                    (None, Err(e)) => {
+                        want_err_detail(&what, Err::<(), _>(e), "Resource", "undecided_det")?
+                    }
+                    (_, Ok(v)) => {
                         if v.sign() != *sign {
                             return Err(format!("{what}: sign {}, gold {sign}", v.sign()));
                         }
                         want_holds(&what, v.det(), d)?;
+                        if !v.ln_abs_det().is_informative() || v.ln_abs_det().prec() != prec {
+                            return Err(format!("{what}: ln_abs_det {:?}", v.ln_abs_det()));
+                        }
                     }
                     (Some(_), Err(e)) => return Err(format!("{what}: decided row gave {e:?}")),
                 },
@@ -875,11 +877,11 @@ fn la2_det_overflow_is_all_reals_ok() -> Result<(), String> {
     if d.is_informative() {
         return Err(format!("overflowing det must be all-reals, got {d:?}"));
     }
+    // The sum-of-logs form stays finite where the det product overflows (16.LA1.4, 16.LA1.7).
     match a.logdet(53) {
-        Ok(v) if v.ln_abs_det().is_informative() && v.sign() == 1 => Ok(()),
-        Err(BoundError::Resource {
-            detail: "needs_ln", ..
-        }) => Ok(()),
+        Ok(v) if v.ln_abs_det().is_informative() && v.sign() == 1 && !v.det().is_informative() => {
+            Ok(())
+        }
         other => Err(format!("overflow logdet: {other:?}")),
     }
 }
@@ -911,7 +913,64 @@ fn la2_results_carry_prec_and_exact_rows_stay_exact() -> Result<(), String> {
     Ok(())
 }
 
-// Held child module (HOLD.md at the repo root): not compiled; the mod line stays here, commented.
-// HOLD H09: mod harper_la_fact;
+/// Ceiling rows for `logdet` (16.LA1.6): `prec > MAX_PRECISION` is `InvalidArgument` first; at
+/// `prec = MAX_PRECISION` a non-unit `|u_kk|` is the honest `Resource` of `Ball::ln` (16.S3.2),
+/// while an exact unit diagonal and the empty matrix give exactly `ln_abs_det = 0 ± 0`.
+#[test]
+fn la2_logdet_ceiling_rows() -> Result<(), String> {
+    // no-source: hand-derived: [[2]] has det 2 and ln|det| = ln 2 (non-unit, so the ln ceiling
+    // refuses at MAX_PRECISION); [[1]] and [[-1]] have |det| = 1, ln|det| = 0 exactly, signs
+    // +1 and -1; the empty matrix has sign 1, det 1, ln_abs_det 0 (16.LA1.5).
+    let over = MAX_PRECISION.checked_add(1).ok_or("MAX + 1")?;
+    want_err_detail(
+        "logdet over",
+        int_mat(1, 1, &[2])?.logdet(over),
+        "InvalidArgument",
+        "",
+    )?;
+    want_err_detail(
+        "logdet MAX non-unit",
+        int_mat(1, 1, &[2])?.logdet(MAX_PRECISION),
+        "Resource",
+        "working precision prec + 64 exceeds MAX_PRECISION",
+    )?;
+    for (v, sign) in [(1, 1), (-1, -1)] {
+        let ld = ok(
+            "logdet MAX unit",
+            int_mat(1, 1, &[v])?.logdet(MAX_PRECISION),
+        )?;
+        if ld.sign() != sign
+            || !ld.ln_abs_det().is_exact()
+            || !ld.ln_abs_det().mid().is_zero()
+            || ld.ln_abs_det().prec() != MAX_PRECISION
+            || ld.det().contains(&num(v)) != Tri::True
+        {
+            return Err(format!(
+                "unit logdet [[{v}]] at MAX: sign {} det {:?} ln {:?}",
+                ld.sign(),
+                ld.det(),
+                ld.ln_abs_det()
+            ));
+        }
+    }
+    let empty = ok("empty", BallMat::from_balls(0, 0, Vec::new()))?;
+    let ld = ok("empty logdet", empty.logdet(MAX_PRECISION))?;
+    if ld.sign() != 1
+        || !ld.det().is_exact()
+        || ld.det().contains(&num(1)) != Tri::True
+        || !ld.ln_abs_det().is_exact()
+        || !ld.ln_abs_det().mid().is_zero()
+    {
+        return Err(format!(
+            "empty logdet: sign {} det {:?} ln {:?}",
+            ld.sign(),
+            ld.det(),
+            ld.ln_abs_det()
+        ));
+    }
+    Ok(())
+}
 
-// HOLD H12: mod held_logdet_reds;
+mod harper_la_fact;
+
+mod held_logdet_reds;

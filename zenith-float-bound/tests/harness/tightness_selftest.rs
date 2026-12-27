@@ -1,4 +1,4 @@
-//! COVERS: common::TightnessLog::empty, common::TightnessLog::record, common::TightnessLog::render, common::TightnessLog::stats, common::TightnessLog::write_results, common::tightness::check_tight, common::tightness::p99_rank, common::tightness::parse_results, common::tightness::slack_q16
+//! COVERS: common::TightnessLog::empty, common::TightnessLog::record, common::TightnessLog::render, common::TightnessLog::stats, common::TightnessLog::write_results, common::tightness::check_tight, common::tightness::p99_rank, common::tightness::parse_results, common::tightness::slack_q16, common::pid_tmp_path, common::Drop for RemoveOnDrop
 //! S12 self-tests of tests/common/tightness.rs: the exact q16 ratio, the tight check, the per-cell statistics, the results text that
 //! tools/tightness_report.py reads, and the strict parser. The pinned text below is the same fixture as RESULTS_TEXT in
 //! tools/tightness_selftest.sh, so the Rust writer and the Python reader agree on the format. Oracle: hand arithmetic. Every checker

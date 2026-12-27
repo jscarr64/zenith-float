@@ -94,6 +94,28 @@ impl BoundError {
         }
     }
 
+    /// The same refusal, renamed to the public operation the caller actually invoked: a delegating
+    /// op (`BallMat::solve` through `BallLu::solve`) reports itself in `op`, not its inner step.
+    pub(crate) fn with_op(self, op: &'static str) -> BoundError {
+        match self {
+            BoundError::Representation { detail, .. } => BoundError::Representation { op, detail },
+            BoundError::InvalidArgument { detail, .. } => {
+                BoundError::InvalidArgument { op, detail }
+            }
+            BoundError::Domain { detail, .. } => BoundError::Domain { op, detail },
+            BoundError::Resource { detail, .. } => BoundError::Resource { op, detail },
+            BoundError::NotPositiveDefinite { detail, .. } => {
+                BoundError::NotPositiveDefinite { op, detail }
+            }
+            BoundError::Singular { detail, .. } => BoundError::Singular { op, detail },
+            BoundError::NotConverged { detail, .. } => BoundError::NotConverged { op, detail },
+            BoundError::DimensionMismatch { detail, .. } => {
+                BoundError::DimensionMismatch { op, detail }
+            }
+            BoundError::NotSymmetric { detail, .. } => BoundError::NotSymmetric { op, detail },
+        }
+    }
+
     /// The short reason given by the operation.
     pub fn detail(&self) -> &'static str {
         match self {

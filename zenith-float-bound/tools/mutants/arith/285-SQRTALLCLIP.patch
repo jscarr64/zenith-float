@@ -1,12 +1,11 @@
 diff --git a/src/arith.rs b/src/arith.rs
-index 4a73525..abeb144 100644
 --- a/src/arith.rs
 +++ b/src/arith.rs
-@@ -182,7 +182,7 @@ impl Ball {
+@@ -219,7 +219,7 @@
              return if strict {
                  Err(domain(OP, "the all-reals ball reaches below 0"))
              } else {
--                Ball::all_reals(prec)
+-                Ball::all_reals_w(prec)
 +                Err(domain(OP, "mutant"))
              };
          }

@@ -442,5 +442,17 @@ for mode in --working --staged; do
   ck; grep -c "git diff .*failed" <<< "$out" > /dev/null || { rm -rf "$nogit"; fail "$mode: no git failure message: $out"; }
 done
 rm -rf "$nogit"
-st_done bound_layer_scan 318   # WANT: cases this script runs (tools/selftest_cases.sh)
+# fold layout (H10): the crate is a subdirectory of the git repo; diff paths are repo-root-relative, so the scan
+# must strip the crate prefix and ignore the facade crate's src/ (it used to scan the facade and miss the bound crate)
+fold="$t/fold"; mkdir -p "$fold/crate/src" "$fold/crate/tools" "$fold/src"; cd "$fold" || exit 1
+git init -q . && git config user.email a@b && git config user.name t
+: > crate/tools/rules_allowlist.txt; echo 0 > crate/tools/clone_count_baseline.txt; echo 0 > crate/tools/ref_sum_count_baseline.txt
+printf 'fn a() {}\n' > crate/src/x.rs; printf 'fn a() {}\n' > src/y.rs; git add -A; git commit -qm base; fbase=$(git rev-parse HEAD)
+printf 'fn a() {}\nfn b(x: &S) { let y = x.clone(); }\n' > crate/src/x.rs
+printf 'fn a() {}\nfn b(x: &S) { let y = x.clone(); }\n' > src/y.rs
+git add -A; git commit -qm bad
+ck; out="$(RULES_SCAN_ROOT="$fold/crate" RULES_SCAN_SKIP_COUNT=1 scan "$fbase..HEAD" 2>&1)" && fail "fold-layout crate clone not flagged: $out"
+ck; grep -c 'src/x.rs.*clone' <<< "$out" > /dev/null || fail "fold-layout scan did not name the crate file: $out"
+ck; if grep -c 'src/y.rs' <<< "$out" > /dev/null; then fail "fold-layout scan flagged the facade file: $out"; fi
+st_done bound_layer_scan 321   # WANT: cases this script runs (tools/selftest_cases.sh)
 echo "bound_layer_scan selftest: ok"

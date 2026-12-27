@@ -1,10 +1,9 @@
 diff --git a/src/arith.rs b/src/arith.rs
-index 50bf6cd..c9531fd 100644
 --- a/src/arith.rs
 +++ b/src/arith.rs
-@@ -231,7 +231,7 @@ impl Ball {
+@@ -282,7 +282,7 @@
+     pub(crate) fn div_w(self, other: &Ball, prec: Precision) -> BoundResult<Ball> {
          const OP: &str = "Ball::div";
-         check_prec(OP, prec)?;
          let (n, s) = (other.mid(), other.rad());
 -        if n.is_zero() && s.is_zero() {
 +        if n.is_zero() || s.is_zero() {

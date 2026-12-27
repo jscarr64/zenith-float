@@ -1,12 +1,12 @@
 diff --git a/src/ball/mod.rs b/src/ball/mod.rs
 --- a/src/ball/mod.rs
 +++ b/src/ball/mod.rs
-@@ -29,7 +29,7 @@
-     /// `InvalidArgument` when `prec == 0`; `Representation` when `mid` is NaN or infinite.
-     pub fn exact(mid: ExactNum, prec: Precision) -> BoundResult<Ball> {
-         check_prec("Ball::exact", prec)?;
--        Ball::from_mid_rad(mid, Mag::zero(), prec)
-+        Ball::from_mid_rad(mid, Mag::infinity(), prec)
+@@ -35,7 +35,7 @@
+     /// [`Ball::exact`] at a working width, which may lie above `MAX_PRECISION`; the public entry that reached it
+     /// checked its caller's `prec`.
+     pub(crate) fn exact_w(mid: ExactNum, prec: Precision) -> BoundResult<Ball> {
+-        Ball::from_mid_rad_w(mid, Mag::zero(), prec)
++        Ball::from_mid_rad_w(mid, Mag::infinity(), prec)
      }
  
      /// The ball `mid ± rad`; an `Infinity` radius gives the all-reals ball (`mid = +0`).

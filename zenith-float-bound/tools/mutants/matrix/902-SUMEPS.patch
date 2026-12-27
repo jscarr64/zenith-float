@@ -1,12 +1,12 @@
 diff --git a/src/matrix.rs b/src/matrix.rs
 --- a/src/matrix.rs
 +++ b/src/matrix.rs
-@@ -129,7 +129,7 @@
+@@ -182,7 +182,7 @@
          };
-         s = match rounded(op, s.add(&p, w, MID_RM), w)? {
+         s = match rounded(op, next, w)? {
              Step::Value(v, e) => {
 -                rad = rad.add_up(&e);
 +                let _e = e;
                  v
              }
-             Step::Overflow => return Ball::all_reals(prec),
+             Step::Overflow => return Ball::all_reals_w(prec),

@@ -1,3 +1,5 @@
-# Slice LA4 share of the test floors (added to ../test_floor.txt by tools/test_floor.sh). Raise it with the slice's tests.
-build-debug	4
-build-release	4
+# Slice LA4 share of the test floors (added to ../test_floor.txt by tools/test_floor.sh). Raise it with the slice tests.
+# H07 GLS is held pending Jeff statistics ruling: its tests are not compiled, so the share is 0 and the gate
+# does not require GLS. Lowered 4 -> 0 at the H10 gate wiring (2026-12-25); raise it when LA4 is taken live.
+build-debug	0
+build-release	0

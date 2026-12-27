@@ -1,2 +1,2 @@
 # Slice S5 golden checksums (sha256sum format), checked by tools/goldens_regen.sh. Every *.txt in this directory must be listed.
-# EMPTY: no goldens yet (delete this line with the first entry)
+a2d8eae50c2245dfa34ae86d64866a70bfb2b8f43845cfd374db1dc14e7335c9  quadrature_rows.txt

@@ -1,9 +1,8 @@
 diff --git a/src/arith.rs b/src/arith.rs
-index 0a4bf3b..30af892 100644
 --- a/src/arith.rs
 +++ b/src/arith.rs
-@@ -119,7 +119,7 @@ impl Ball {
-         check_prec("Ball::sqr", prec)?;
+@@ -150,7 +150,7 @@
+     pub(crate) fn sqr_w(&self, prec: Precision) -> BoundResult<Ball> {
          let (m, r) = (self.mid(), self.rad());
          let t = Mag::from_exact_num(m).mul_up(r);
 -        let rad = t.add_up(&t).add_up(&r.mul_up(r));

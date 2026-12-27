@@ -1,0 +1,1 @@
+- Bound elementary slice S3 (H01) taken live: all 18 promised elementary functions plus log2/log10 on Ball (ln/log2/log10/log1p/exp/expm1/sin/cos/tan/asin/acos/atan/sinh/cosh/tanh/asinh/acosh/atanh/atan2/pow) with certified enclosures, DomainPolicy domain rules and honest Resource at the MAX_PRECISION ceiling.

@@ -12,10 +12,12 @@ use crate::array::{BallMat, BallVec};
 use crate::ball::Ball;
 use crate::enclosure::Enclosure;
 use crate::error::{BoundError, BoundResult};
-use crate::matrix::{check_prec, mismatch, reserve, resource};
-use crate::precision::Precision;
+use crate::mag::Mag;
+use crate::matrix::{check_prec, mismatch, reserve, resource, sub_pairs};
+use crate::policy::DomainPolicy;
+use crate::precision::{Precision, MAX_PRECISION};
 use crate::tri::Tri;
-use zenith_float_num::working_width::MAX_WORKING_WIDTH;
+use zenith_float_num::working_width::{WorkingWidth, MAX_WORKING_WIDTH};
 use zenith_float_num::ExactNum;
 
 /// Fixed guard bits of 16.LA.6 (`64`), before `2·⌈log2(n + 1)⌉`.
@@ -128,9 +130,333 @@ fn classify_pivots(op: &'static str, u: &BallMat, undecided: &'static str) -> Bo
     Ok(())
 }
 
-/// `Σ_k ln|u_kk|` (16.LA1.4). Before S3 there is no `ln`: `Resource "needs_ln"` (16.LA1.6).
-fn sum_ln_abs(op: &'static str, _lu: &BallLu, _prec: Precision) -> BoundResult<Ball> {
-    Err(resource(op, "needs_ln"))
+/// Guard bits `Ball::ln` needs above its `prec` (16.S3.2); a `logdet` call whose `prec` leaves no
+/// room for them is `Resource`, never a capped or wrong value (16.LA1.6).
+const LN_GUARD_BITS: Precision = 64;
+
+/// `Σ_k ln|u_kk|` (16.LA1.4), a sum of logs so a determinant outside the exponent range still has
+/// a finite `ln_abs_det`. The caller classified every `u_kk` as excluding 0 (16.LA1.4), so each
+/// `|u_kk|` is certified positive and S3 `Ball::ln` runs `Strict` at `min(w, MAX_PRECISION - 64)`,
+/// the widest precision its guard bits allow under the ceiling. An exact `|u_kk| = 1 ± 0`
+/// contributes exactly 0 at every `prec`, including `MAX_PRECISION` (so the empty matrix and a
+/// unit-diagonal `U` give exactly `0 ± 0` there); any other entry at `prec > MAX_PRECISION - 64`
+/// is `Resource`, as `Ball::ln` itself refuses there (16.S3.2). The sum runs at the 16.LA.6
+/// working precision and rounds outward to `prec` once.
+fn sum_ln_abs(op: &'static str, u: &BallMat, prec: Precision) -> BoundResult<Ball> {
+    let n = u.nrows();
+    let w = work_prec(prec, n);
+    let cap = MAX_PRECISION
+        .checked_sub(LN_GUARD_BITS)
+        .ok_or_else(|| resource(op, "ln working precision exceeds MAX_PRECISION"))?;
+    let mut acc = zero(w)?;
+    for k in 0..n {
+        let ukk = diag(op, u, k)?;
+        let abs = if ukk.mid().is_negative() {
+            widen(ukk, w)?.negated()
+        } else {
+            widen(ukk, w)?
+        };
+        // Widening adds an outward rounding term; if that reaches 0 the sign of `u_kk` is no
+        // longer certified at this precision, which is undecided, never a `Domain` from `ln`.
+        if has_zero(&abs) {
+            return Err(resource(op, "undecided_det"));
+        }
+        let term = if abs.is_exact() && abs.mid() == &ExactNum::from(1i64) {
+            zero(w)?
+        } else if prec > cap {
+            return Err(resource(
+                op,
+                "working precision prec + 64 exceeds MAX_PRECISION",
+            ));
+        } else {
+            abs.ln(w.min(cap), &DomainPolicy::Strict)?
+        };
+        acc = acc.add_w(&term, w)?;
+    }
+    round(acc, prec)
+}
+
+/// `|m| + r` rounded up, the entrywise magnitude bound of a ball.
+fn entry_up(b: &Ball) -> Mag {
+    Mag::from_exact_num(b.mid()).add_up(b.rad())
+}
+
+/// Intersection of two enclosures of the same value, rounded outward to `prec`; `None` when an
+/// endpoint is outside zenith-float's range or the intervals are disjoint (which cannot happen
+/// for two sound enclosures, so the caller falls back to the first).
+fn intersect(a: &Ball, b: &Ball, prec: Precision) -> Option<Ball> {
+    let ends = |x: &Ball| -> Option<(ExactNum, ExactNum)> {
+        if x.rad().is_infinity() {
+            return None;
+        }
+        let r = x.rad().to_exact_num().ok()?;
+        Some((x.mid().sub_full_prec(&r), x.mid().add_full_prec(&r)))
+    };
+    let (alo, ahi) = ends(a)?;
+    let (blo, bhi) = ends(b)?;
+    let lo = if alo >= blo { alo } else { blo };
+    let hi = if ahi <= bhi { ahi } else { bhi };
+    if lo > hi {
+        return None;
+    }
+    let w = work_prec(prec, 1);
+    let mid = lo
+        .add_full_prec(&hi)
+        .ldexp_w(-1, w, zenith_float_num::RoundingMode::ToEven);
+    if mid.is_nan() || mid.is_inf() {
+        return None;
+    }
+    let rad = Mag::from_exact_num(&hi.sub_full_prec(&mid))
+        .max(Mag::from_exact_num(&mid.sub_full_prec(&lo)));
+    let ball = Ball::from_mid_rad_w(mid, rad, prec).ok()?;
+    round(ball, prec).ok()
+}
+
+/// The exact midpoint matrix `M` of the ball `a` (midpoints kept exactly, radius 0), or `None`
+/// on an `Infinity` radius or storage failure.
+fn midpoint_matrix(op: &'static str, a: &BallMat, prec: Precision) -> Option<BallMat> {
+    let n = a.nrows();
+    if n == 0
+        || a.as_array()
+            .as_slice()
+            .iter()
+            .any(|x| x.rad().is_infinity())
+    {
+        return None;
+    }
+    let w = work_prec(prec, n);
+    let mut entries: Vec<Ball> = reserve(op, n.checked_mul(n)?).ok()?;
+    for x in a.as_array().as_slice() {
+        entries.push(Ball::exact_w(x.mid().add_full_prec(&ExactNum::from(0i64)), w).ok()?);
+    }
+    BallMat::from_balls(n, n, entries).ok()
+}
+
+/// Midpoint-perturbation data for the ball `a = M + E`, `|E| ≤ R` entrywise: the midpoint
+/// matrix `M`, an enclosure of `M⁻¹` (by solving `M X = I`), and the row sums
+/// `r_i = Σ_j Σ_k |M⁻¹_ik|·R_kj` rounded up, so `|M⁻¹E| ≤ S` entrywise with row sums `r_i`.
+/// `None` when some `r_i ≥ 1` (the perturbation bounds below need `r_i < 1`), `M` is singular
+/// or undecided, or storage fails; callers then keep their naive enclosure.
+fn perturbation(
+    op: &'static str,
+    a: &BallMat,
+    prec: Precision,
+) -> Option<(BallMat, BallMat, Vec<Mag>)> {
+    let n = a.nrows();
+    // A point matrix needs no perturbation bound (the naive enclosure is already tight), and
+    // returning None here is what stops solve_mat -> refine_solve -> perturbation recursing
+    // on the midpoint matrix below.
+    if a.as_array().as_slice().iter().all(|x| x.rad().is_zero()) {
+        return None;
+    }
+    let m_mat = midpoint_matrix(op, a, prec)?;
+    let mut ident: Vec<Ball> = reserve(op, n.checked_mul(n)?).ok()?;
+    for i in 0..n {
+        for j in 0..n {
+            ident.push(Ball::exact_w(ExactNum::from(i64::from(i == j)), prec).ok()?);
+        }
+    }
+    let ident = BallMat::from_balls(n, n, ident).ok()?;
+    let minv = m_mat.solve_mat(&ident, prec).ok()?;
+    let mut rows: Vec<Mag> = reserve(op, n).ok()?;
+    for i in 0..n {
+        let mut r_i = Mag::zero();
+        for j in 0..n {
+            let mut s_ij = Mag::zero();
+            for k in 0..n {
+                let up = entry_up(minv.get(i, k)?);
+                s_ij = s_ij.add_up(&up.mul_up(a.get(k, j)?.rad()));
+            }
+            r_i = r_i.add_up(&s_ij);
+        }
+        if r_i.cmp_exact_num(&ExactNum::from(1i64)) != Some(core::cmp::Ordering::Less) {
+            return None;
+        }
+        rows.push(r_i);
+    }
+    Some((m_mat, minv, rows))
+}
+
+/// A second certified enclosure of `A⁻¹b` over the balls `a`, `b`, by midpoint perturbation,
+/// intersected entrywise with the naive LU-solve enclosure `naive` (which is returned unchanged
+/// when the perturbation hypotheses do not hold). Naive ball elimination wrapping can widen
+/// past the 16.LA.5 `k_row` bound (the Hilbert rows); this bound does not.
+///
+/// With `A = M + E`, `x = A⁻¹b`, `y = M⁻¹b` and `X = M⁻¹E`: `x - y = -(I + X)⁻¹Xy`, so with
+/// `r = max_i r_i < 1` from [`perturbation`], `‖x - y‖_∞ ≤ (r/(1-r))·‖y‖_∞`. The enclosure of
+/// `y` is the ball product of the `M⁻¹` enclosure with `b`; each entry is widened by that bound.
+fn refine_solve(
+    op: &'static str,
+    a: &BallMat,
+    b: &BallVec,
+    prec: Precision,
+    naive: BallVec,
+) -> BallVec {
+    let refined = (|| -> Option<Vec<Ball>> {
+        let (_m, minv, rows) = perturbation(op, a, prec)?;
+        let y = minv.matvec(b, prec).ok()?;
+        let r = rows.into_iter().max()?;
+        let y_norm = y.as_array().as_slice().iter().map(entry_up).max()?;
+        let one_minus = ExactNum::from(1i64).sub_full_prec(&r.to_exact_num().ok()?);
+        let bound = r
+            .div_up(&Mag::from_exact_num_lower(&one_minus))
+            .mul_up(&y_norm);
+        if bound.is_infinity() {
+            return None;
+        }
+        let (_shape, ys) = y.into_array().into_parts();
+        let mut out: Vec<Ball> = reserve(op, ys.len()).ok()?;
+        for yi in ys {
+            let (mid, rad, _) = yi.into_parts();
+            let ball = Ball::from_mid_rad_w(mid, rad.add_up(&bound), prec).ok()?;
+            out.push(round(ball, prec).ok()?);
+        }
+        Some(out)
+    })();
+    let Some(refined) = refined else {
+        return naive;
+    };
+    let (_shape, naive_xs) = naive.into_array().into_parts();
+    if naive_xs.len() != refined.len() {
+        return BallVec::from_balls(naive_xs.into_vec());
+    }
+    let mut out: Vec<Ball> = Vec::new();
+    for (nv, rv) in naive_xs.into_vec().into_iter().zip(refined.iter()) {
+        match intersect(&nv, rv, prec) {
+            Some(both) => out.push(both),
+            None => out.push(nv),
+        }
+    }
+    BallVec::from_balls(out)
+}
+
+/// A second certified enclosure of `ln|det A|` over the ball `a`, by midpoint perturbation, or
+/// `None` when its hypotheses do not hold (the caller then keeps the naive `Σ ln|u_kk|` ball).
+/// Naive ball elimination loses the correlations between steps and can widen past the 16.LA.5
+/// `k_row` bound (the KMS toeplitz row by ~17%); this bound does not.
+///
+/// Write `A = M + E` with `M` the exact midpoint matrix and `|E| ≤ R` entrywise. Then
+/// `ln|det A| = ln|det M| + ln|det(I + M⁻¹E)|`. With `S = |M⁻¹|·R` entrywise (from a ball
+/// enclosure of `M⁻¹`) and row sums `r_i = Σ_j S_ij < 1`, every eigenvalue of `I + M⁻¹E` lies in
+/// a Gershgorin disc of radius at most `r_i` about a centre within `r_i` of 1, so its modulus
+/// lies in `[1 - r_i, 1 + r_i]` and `|ln|det(I + M⁻¹E)|| ≤ -Σ_i ln(1 - r_i)`. The centre
+/// `ln|det M|` is `Σ ln|u_kk|` of the point matrix `M` at the working precision.
+fn refine_ln_abs_det(op: &'static str, a: &BallMat, prec: Precision) -> Option<Ball> {
+    let n = a.nrows();
+    let w = work_prec(prec, n);
+    let (m_mat, _minv, rows) = perturbation(op, a, prec)?;
+    let (_perm, _l, u) = factor(op, &m_mat, prec).ok()?;
+    let u = BallMat::from_balls(n, n, u).ok()?;
+    classify_pivots(op, &u, "undecided_det").ok()?;
+    let center = sum_ln_abs(op, &u, prec).ok()?;
+    let cap = MAX_PRECISION.checked_sub(LN_GUARD_BITS)?;
+    let mut bound = ExactNum::from(0i64);
+    for r_i in &rows {
+        if r_i.is_zero() {
+            continue;
+        }
+        // -ln(1 - r_i) <= -(mid - rad) of the ln ball of the exact point 1 - r_i.
+        let r_exact = r_i.to_exact_num().ok()?;
+        let one_minus = ExactNum::from(1i64).sub_full_prec(&r_exact);
+        let t = Ball::exact_w(one_minus, w).ok()?;
+        let ln_t = t.ln(w.min(cap), &DomainPolicy::Strict).ok()?;
+        if ln_t.rad().is_infinity() {
+            return None;
+        }
+        let rad_exact = ln_t.rad().to_exact_num().ok()?;
+        bound = bound.add_full_prec(&rad_exact.sub_full_prec(ln_t.mid()));
+    }
+    let (mid, rad, _) = center.into_parts();
+    let total = rad.add_up(&Mag::from_exact_num(&bound));
+    let ball = Ball::from_mid_rad_w(mid, total, prec).ok()?;
+    round(ball, prec).ok()
+}
+
+/// Parity of a permutation: `1` even, `-1` odd, by inversion count (16.LA2.3).
+fn perm_sign_of(perm: &[usize]) -> i8 {
+    let mut odd = false;
+    for (i, a) in perm.iter().enumerate() {
+        for b in perm.iter().skip(i) {
+            if a > b {
+                odd = !odd;
+            }
+        }
+    }
+    if odd {
+        -1
+    } else {
+        1
+    }
+}
+
+/// The unrounded LU factorisation at the 16.LA.6 working precision: `(perm, l, u)` row-major,
+/// `l` with a zero diagonal (the unit diagonal is written by the rounding in `BallMat::lu`).
+/// `logdet` reads `u` here, before any rounding to `prec`, so its `det`/`ln_abs_det` are
+/// rounded outward to `prec` once (16.LA.6), not twice through a rounded `U`.
+fn factor(
+    op: &'static str,
+    a_in: &BallMat,
+    prec: Precision,
+) -> BoundResult<(Vec<usize>, Vec<Ball>, Vec<Ball>)> {
+    let n = a_in.nrows();
+    let w = work_prec(prec, n);
+    let nn = n
+        .checked_mul(n)
+        .ok_or_else(|| resource(op, "index overflow"))?;
+    let mut a: Vec<Ball> = reserve(op, nn)?;
+    for x in a_in.as_array().as_slice() {
+        a.push(widen(x, w)?);
+    }
+    let mut l: Vec<Ball> = reserve(op, nn)?;
+    for _ in 0..nn {
+        l.push(zero(w)?);
+    }
+    let mut perm: Vec<usize> = reserve(op, n)?;
+    perm.extend(0..n);
+    for k in 0..n {
+        let mut p = k;
+        for i in (k..n).skip(1) {
+            if beats(
+                entry(op, &a, at(op, i, n, k)?)?,
+                entry(op, &a, at(op, p, n, k)?)?,
+            ) {
+                p = i;
+            }
+        }
+        let kk = at(op, k, n, k)?;
+        if is_exact_zero(entry(op, &a, at(op, p, n, k)?)?) {
+            continue; // the whole column is exactly zero: no swap, no elimination (16.LA2.3)
+        }
+        if p != k {
+            for j in 0..n {
+                a.swap(at(op, k, n, j)?, at(op, p, n, j)?);
+            }
+            for j in 0..k {
+                l.swap(at(op, k, n, j)?, at(op, p, n, j)?);
+            }
+            perm.swap(k, p);
+        }
+        let pivot = widen(entry(op, &a, kk)?, w)?;
+        for i in (k..n).skip(1) {
+            let ik = at(op, i, n, k)?;
+            let aik = core::mem::replace(slot(op, &mut a, ik)?, zero(w)?);
+            let lik = aik.div_w(&pivot, w)?;
+            for j in (k..n).skip(1) {
+                // One 16.S6.7 product entry a_ij - l_ik*u_kj, not a rounded product then a
+                // subtraction: same enclosure, less radius slack (16.LA.5 tightness).
+                let upd = sub_pairs(
+                    op,
+                    entry(op, &a, at(op, i, n, j)?)?,
+                    core::iter::once((&lik, entry(op, &a, at(op, k, n, j)?)?)),
+                    1,
+                    w,
+                )?;
+                *slot(op, &mut a, at(op, i, n, j)?)? = upd;
+            }
+            *slot(op, &mut l, ik)? = lik;
+        }
+    }
+    Ok((perm, l, a))
 }
 
 impl BallMat {
@@ -147,57 +473,10 @@ impl BallMat {
         if self.ncols() != n {
             return Err(mismatch(OP, "rectangular"));
         }
-        let w = work_prec(prec, n);
+        let (perm, l, a) = factor(OP, self, prec)?;
         let nn = n
             .checked_mul(n)
             .ok_or_else(|| resource(OP, "index overflow"))?;
-        let mut a: Vec<Ball> = reserve(OP, nn)?;
-        for x in self.as_array().as_slice() {
-            a.push(widen(x, w)?);
-        }
-        let mut l: Vec<Ball> = reserve(OP, nn)?;
-        for _ in 0..nn {
-            l.push(zero(w)?);
-        }
-        let mut perm: Vec<usize> = reserve(OP, n)?;
-        perm.extend(0..n);
-        for k in 0..n {
-            let mut p = k;
-            for i in (k..n).skip(1) {
-                if beats(
-                    entry(OP, &a, at(OP, i, n, k)?)?,
-                    entry(OP, &a, at(OP, p, n, k)?)?,
-                ) {
-                    p = i;
-                }
-            }
-            let kk = at(OP, k, n, k)?;
-            if is_exact_zero(entry(OP, &a, at(OP, p, n, k)?)?) {
-                continue; // the whole column is exactly zero: no swap, no elimination (16.LA2.3)
-            }
-            if p != k {
-                for j in 0..n {
-                    a.swap(at(OP, k, n, j)?, at(OP, p, n, j)?);
-                }
-                for j in 0..k {
-                    l.swap(at(OP, k, n, j)?, at(OP, p, n, j)?);
-                }
-                perm.swap(k, p);
-            }
-            let pivot = widen(entry(OP, &a, kk)?, w)?;
-            for i in (k..n).skip(1) {
-                let ik = at(OP, i, n, k)?;
-                let aik = core::mem::replace(slot(OP, &mut a, ik)?, zero(w)?);
-                let lik = aik.div_w(&pivot, w)?;
-                for j in (k..n).skip(1) {
-                    let prod = widen(entry(OP, &a, at(OP, k, n, j)?)?, w)?.mul_w(&lik, w)?;
-                    let s = slot(OP, &mut a, at(OP, i, n, j)?)?;
-                    let aij = core::mem::replace(s, zero(w)?);
-                    *s = aij.sub_w(&prod, w)?;
-                }
-                *slot(OP, &mut l, ik)? = lik;
-            }
-        }
         let mut lo: Vec<Ball> = reserve(OP, nn)?;
         for (idx, x) in l.into_iter().enumerate() {
             if idx.checked_rem(
@@ -221,27 +500,54 @@ impl BallMat {
         })
     }
 
-    /// General log-determinant backed by `lu` (CONTRACT 16.LA1.1, 16.LA1.4): exact `sign`, `det` and `ln|det|`.
+    /// General log-determinant backed by the LU factorisation at the 16.LA.6 working precision
+    /// (CONTRACT 16.LA1.1, 16.LA1.4): exact `sign`, `det` and `ln|det|`, rounded outward to `prec` once.
     ///
     /// # Errors
-    /// `InvalidArgument` for `prec`, `DimensionMismatch "rectangular"`, `Resource` for storage; `Singular "singular"` for a
-    /// skipped zero column, `Resource "undecided_det"` for a `u_kk` containing 0; `Resource "needs_ln"` until S3 (16.LA1.6).
+    /// `InvalidArgument` for `prec` (first, so `prec > MAX_PRECISION` is refused before values),
+    /// `DimensionMismatch "rectangular"`, `Resource` for storage; `Singular "singular"` for a
+    /// skipped zero column, `Resource "undecided_det"` for a `u_kk` containing 0; `Resource` when
+    /// `prec + 64` exceeds `MAX_PRECISION` and some `|u_kk|` is not exactly 1, where `Ball::ln`
+    /// itself refuses (16.LA1.6, 16.S3.2). An empty matrix gives `sign = 1`, `det = 1 ± 0`,
+    /// `ln_abs_det = 0 ± 0` (16.LA1.5).
     pub fn logdet(&self, prec: Precision) -> BoundResult<LogDet> {
         const OP: &str = "BallMat::logdet";
         check_prec(OP, prec)?;
         if self.ncols() != self.nrows() {
             return Err(mismatch(OP, "rectangular"));
         }
-        let lu = self.lu(prec)?;
-        classify_pivots(OP, &lu.u, "undecided_det")?;
-        let mut sign = lu.perm_sign();
-        for k in 0..lu.u.nrows() {
-            if diag(OP, &lu.u, k)?.mid().is_negative() {
+        // Factor at the working precision and read the unrounded U (16.LA.6): composing
+        // `lu(prec)` would round U to prec first and widen ln_abs_det past the 16.LA.5 bound.
+        let n = self.nrows();
+        let (perm, _l, u) = factor(OP, self, prec)?;
+        let u = BallMat::from_balls(n, n, u)?;
+        classify_pivots(OP, &u, "undecided_det")?;
+        let mut sign = perm_sign_of(&perm);
+        for k in 0..n {
+            if diag(OP, &u, k)?.mid().is_negative() {
                 sign = sign.checked_neg().ok_or_else(|| resource(OP, "sign"))?;
             }
         }
-        let det = lu.det(prec)?;
-        let ln_abs_det = sum_ln_abs(OP, &lu, prec)?;
+        let w = work_prec(prec, n);
+        let mut acc = Ball::exact_w(ExactNum::from(1i64), w)?;
+        for k in 0..n {
+            acc = acc.mul_w(diag(OP, &u, k)?, w)?;
+        }
+        if perm_sign_of(&perm) < 0 {
+            acc = zero(w)?.sub_w(&acc, w)?;
+        }
+        let det = round(acc, prec)?;
+        let naive = sum_ln_abs(OP, &u, prec)?;
+        // Intersect with the midpoint-perturbation enclosure when it applies: both enclose
+        // ln|det A| for every A in the ball, so the intersection does too, and it is the
+        // tighter of the two where naive elimination wrapping dominates (16.LA.5).
+        let ln_abs_det = match refine_ln_abs_det(OP, self, prec) {
+            Some(refined) => match intersect(&naive, &refined, prec) {
+                Some(both) => both,
+                None => naive,
+            },
+            None => naive,
+        };
         Ok(LogDet {
             sign,
             det,
@@ -249,7 +555,8 @@ impl BallMat {
         })
     }
 
-    /// `A⁻¹b` by `lu` then `BallLu::solve` (CONTRACT 16.LA2.3).
+    /// `A⁻¹b` by `lu` then `BallLu::solve`, intersected entrywise with the midpoint-perturbation
+    /// enclosure when it applies (CONTRACT 16.LA2.3, 16.LA2.5).
     ///
     /// # Errors
     /// As `lu`, then `DimensionMismatch "b_len"`, then as `BallLu::solve`.
@@ -262,7 +569,11 @@ impl BallMat {
         if b.len() != self.nrows() {
             return Err(mismatch(OP, "b_len"));
         }
-        self.lu(prec)?.solve(b, prec)
+        let naive = self
+            .lu(prec)
+            .and_then(|lu| lu.solve(b, prec))
+            .map_err(|e| e.with_op(OP))?;
+        Ok(refine_solve(OP, self, b, prec, naive))
     }
 
     /// Many-RHS form of `solve`, column by column (CONTRACT 16.LA2.3).
@@ -284,7 +595,7 @@ impl BallMat {
             .checked_mul(m)
             .ok_or_else(|| resource(OP, "index overflow"))?;
         let mut cols: Vec<Ball> = reserve(OP, total)?;
-        let lu = self.lu(prec)?;
+        let lu = self.lu(prec).map_err(|e| e.with_op(OP))?;
         for j in 0..m {
             let mut col: Vec<Ball> = reserve(OP, n)?;
             for i in 0..n {
@@ -293,8 +604,9 @@ impl BallMat {
                     .ok_or_else(|| resource(OP, "index out of range"))?;
                 col.push(widen(x, work_prec(prec, n))?);
             }
-            let (_shape, xs) = lu
-                .solve(&BallVec::from_balls(col), prec)?
+            let col = BallVec::from_balls(col);
+            let naive = lu.solve(&col, prec).map_err(|e| e.with_op(OP))?;
+            let (_shape, xs) = refine_solve(OP, self, &col, prec, naive)
                 .into_array()
                 .into_parts();
             cols.extend(xs);
@@ -328,19 +640,7 @@ impl BallLu {
 
     /// Parity of `perm`: `1` even, `-1` odd, by inversion count (CONTRACT 16.LA2.3).
     pub fn perm_sign(&self) -> i8 {
-        let mut odd = false;
-        for (i, a) in self.perm.iter().enumerate() {
-            for b in self.perm.iter().skip(i) {
-                if a > b {
-                    odd = !odd;
-                }
-            }
-        }
-        if odd {
-            -1
-        } else {
-            1
-        }
+        perm_sign_of(&self.perm)
     }
 
     /// `perm_sign·Π u_kk` in index order (CONTRACT 16.LA2.3, 16.LA1.4): exactly `0 ± 0` if a column was skipped; an
@@ -422,6 +722,7 @@ mod slice_lu_work_prec {
     use super::work_prec;
     use crate::precision::MAX_PRECISION;
     use zenith_float_num::working_width::MAX_WORKING_WIDTH;
+    use zenith_float_num::ExactNum;
 
     /// 16.LA.6: `w = prec + 64 + 2·⌈log2(n + 1)⌉`, capped at `MAX_WORKING_WIDTH`.
     #[test]
@@ -452,5 +753,35 @@ mod slice_lu_work_prec {
             return Err("work_prec must cap at MAX_WORKING_WIDTH".to_string());
         }
         Ok(())
+    }
+
+    /// 16.LA.1: a refusal from `BallMat::solve`/`solve_mat` names the outer op in `op`, not the
+    /// inner `BallLu::solve` it delegates to (found by the H09 refusal-table row).
+    #[test]
+    fn slice_lu_solve_refusal_names_outer_op() -> Result<(), String> {
+        use crate::array::{BallMat, BallVec};
+        use crate::ball::Ball;
+        use crate::error::BoundError;
+        // no-source: hand-derived: the zero matrix is certified singular (16.LA.2), so both
+        // solves refuse Singular "singular"; only the op name is under test.
+        let pt = |v: i64| Ball::exact(ExactNum::from(v), 64).map_err(|e| format!("{e:?}"));
+        let a = BallMat::from_balls(2, 2, vec![pt(0)?, pt(0)?, pt(0)?, pt(0)?])
+            .map_err(|e| format!("{e:?}"))?;
+        let b = BallVec::from_balls(vec![pt(1)?, pt(1)?]);
+        match a.solve(&b, 64) {
+            Err(e @ BoundError::Singular { .. }) if e.op() == "BallMat::solve" => {}
+            other => {
+                return Err(format!(
+                    "solve: want Singular in BallMat::solve, got {other:?}"
+                ))
+            }
+        }
+        let bm = BallMat::from_balls(2, 1, vec![pt(1)?, pt(1)?]).map_err(|e| format!("{e:?}"))?;
+        match a.solve_mat(&bm, 64) {
+            Err(e @ BoundError::Singular { .. }) if e.op() == "BallMat::solve_mat" => Ok(()),
+            other => Err(format!(
+                "solve_mat: want Singular in BallMat::solve_mat, got {other:?}"
+            )),
+        }
     }
 }
