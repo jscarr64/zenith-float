@@ -243,9 +243,10 @@ All take `(p, rm, cc)` except `hypot` (no cache needed).
 | `hypergeom_2f1` | `hypergeom_2f1(a,b,c,z)` | Series for \(\lvert z\rvert\le 1/2\); Pfaff for \(z<-1/2\); \(z\to 1-z\) connection (DLMF 15.8.4, log case A&S 15.3.10–11) for \(1/2<z<1\); Gauss at \(z=1\) when \(c-a-b>0\); \(z>1\) → NaN; cancellation measured and re-evaluated with guard bits |
 | `betainc` | `betainc(a,b,x)` | Regularized \(I_x(a,b)\); \(a>0\), \(b>0\), \(x\in[0,1]\); continued fraction (DLMF 8.17.22) |
 | `normal_pdf` / `normal_cdf` | `normal_pdf(x,μ,σ)` | \(\varphi\); \(\Phi=\operatorname{erfc}(-z/\sqrt{2})/2\) (full relative accuracy in the lower tail); \(\sigma>0\). \(\varphi(0,0,1)=1/\sqrt{2\pi}\); \(\Phi(0,0,1)=1/2\) |
-| `gamma_pdf` / `beta_pdf` | yes | Scale \(\beta\); \(B\) via \(\Gamma\). \(\mathrm{gamma\_pdf}(1,1,1)=e^{-1}\) |
-| `poisson_pmf` / `binomial_pmf` | yes | Non-negative integer \(k\); \(\mathrm{poisson}(0,1)=e^{-1}\) |
-| `chi_squared_cdf` / `student_t_pdf` | yes | Regularized lower gamma; \(t\) via \(\Gamma\). \(\chi^2_2(2\ln 20)=19/20\) |
+| `gamma_pdf` / `gamma_cdf` / `beta_pdf` / `beta_cdf` | yes | Gamma scale \(\beta\); CDFs regularized lower gamma (upper tail past \(\alpha+1\)) and \(I_x(\alpha,\beta)\). \(\mathrm{gamma\_pdf}(1,1,1)=e^{-1}\) |
+| `poisson_pmf` / `poisson_cdf` / `binomial_pmf` / `binomial_cdf` | yes | PMF support non-negative integer \(k\); CDFs step functions in real \(x\). \(\mathrm{poisson}(0,1)=e^{-1}\) |
+| `chi_squared_pdf` / `chi_squared_cdf` / `student_t_pdf` / `student_t_cdf` | yes | Regularized lower gamma; \(t\) density via \(\Gamma\), CDF via incomplete beta. \(\chi^2_2(2\ln 20)=19/20\) |
+| `exponential_pdf` / `exponential_cdf` / `uniform_pdf` / `uniform_cdf` | yes | Exponential rate \(\lambda\), CDF via `-expm1(-λx)`; uniform on \(\[a,b\]\) |
 
 ---
 
@@ -295,7 +296,7 @@ Hardware IEEE arithmetic stays forbidden.
 
 **Function leaves (complete list):**
 
-`recip`, `sqrt`, `cbrt`, `root`, `ln`, `log2`, `log10`, `log`, `log1p`, `exp`, `exp2`, `exp10`, `expm1`, `pow`, `rem_pi`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `hypot`, `fma`, `mul_add`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `erf`, `erfc`, `gamma`, `ln_gamma`, `digamma`, `gammainc`, `gammainc_upper`, `ei`, `si`, `ci`, `li`, `fresnel_s`, `fresnel_c`, `ai`, `bi`, `bessel_j`, `bessel_j_nu`, `bessel_y`, `bessel_i`, `bessel_k`, `elliptic_k`, `elliptic_e`, `elliptic_e_inc`, `elliptic_f`, `elliptic_pi`, `elliptic_pi_inc`, `jacobi_am`, `jacobi_sn`, `jacobi_cn`, `jacobi_dn`, `jacobi_cd`, `jacobi_ns`, `jacobi_nc`, `jacobi_nd`, `jacobi_sc`, `jacobi_sd`, `jacobi_cs`, `jacobi_ds`, `jacobi_dc`, `legendre_p`, `legendre_p_assoc`, `hypergeom_2f1`, `betainc`, `normal_pdf`, `normal_cdf`, `gamma_pdf`, `beta_pdf`, `poisson_pmf`, `binomial_pmf`, `chi_squared_cdf`, `student_t_pdf`, `ldexp`, `scalb`, `logb`, `scorer_gi`, `scorer_hi`, `kelvin_ber`, `kelvin_bei`, `kelvin_ker`, `kelvin_kei`, `struve_h`, `anger_j`, `weber_e`, `clausen_cl2`, `clausen_cl3`, `barnes_g`, `riemann_zeta`, `hurwitz_zeta`, `lambert_w0`, `lambert_wm1`, `jacobi_arcsn`, `jacobi_arccn`, `jacobi_arcdn`.
+`recip`, `sqrt`, `cbrt`, `root`, `ln`, `log2`, `log10`, `log`, `log1p`, `exp`, `exp2`, `exp10`, `expm1`, `pow`, `rem_pi`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `hypot`, `fma`, `mul_add`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `erf`, `erfc`, `gamma`, `ln_gamma`, `digamma`, `gammainc`, `gammainc_upper`, `ei`, `si`, `ci`, `li`, `fresnel_s`, `fresnel_c`, `ai`, `bi`, `bessel_j`, `bessel_j_nu`, `bessel_y`, `bessel_i`, `bessel_k`, `elliptic_k`, `elliptic_e`, `elliptic_e_inc`, `elliptic_f`, `elliptic_pi`, `elliptic_pi_inc`, `jacobi_am`, `jacobi_sn`, `jacobi_cn`, `jacobi_dn`, `jacobi_cd`, `jacobi_ns`, `jacobi_nc`, `jacobi_nd`, `jacobi_sc`, `jacobi_sd`, `jacobi_cs`, `jacobi_ds`, `jacobi_dc`, `legendre_p`, `legendre_p_assoc`, `hypergeom_2f1`, `betainc`, `normal_pdf`, `normal_cdf`, `gamma_pdf`, `gamma_cdf`, `beta_pdf`, `beta_cdf`, `poisson_pmf`, `poisson_cdf`, `binomial_pmf`, `binomial_cdf`, `chi_squared_pdf`, `chi_squared_cdf`, `student_t_pdf`, `student_t_cdf`, `exponential_pdf`, `exponential_cdf`, `uniform_pdf`, `uniform_cdf`, `ldexp`, `scalb`, `logb`, `scorer_gi`, `scorer_hi`, `kelvin_ber`, `kelvin_bei`, `kelvin_ker`, `kelvin_kei`, `struve_h`, `anger_j`, `weber_e`, `clausen_cl2`, `clausen_cl3`, `barnes_g`, `riemann_zeta`, `hurwitz_zeta`, `lambert_w0`, `lambert_wm1`, `jacobi_arcsn`, `jacobi_arccn`, `jacobi_arcdn`.
 
 **Named constants in the expression:** `pi`, `e`, `ln_2`, `ln_10`, `sqrt2`, `phi`, `euler_gamma`.
 
