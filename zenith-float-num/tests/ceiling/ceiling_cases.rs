@@ -152,15 +152,18 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::bessel_j_nu", false),
     ("ExactNum::bessel_k", false),
     ("ExactNum::bessel_y", false),
+    ("ExactNum::beta_cdf", false),
     ("ExactNum::beta_pdf", false),
     ("ExactNum::betainc", false),
     ("ExactNum::bi", false),
     ("ExactNum::bi_prime", false),
+    ("ExactNum::binomial_cdf", false),
     ("ExactNum::binomial_pmf", false),
     ("ExactNum::cbrt", false),
     ("ExactNum::chebyshev_t", false),
     ("ExactNum::chebyshev_u", false),
     ("ExactNum::chi_squared_cdf", false),
+    ("ExactNum::chi_squared_pdf", false),
     ("ExactNum::ci", false),
     ("ExactNum::clausen_cl2", false),
     ("ExactNum::clausen_cl3", false),
@@ -189,6 +192,8 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::exp10", false),
     ("ExactNum::exp2", false),
     ("ExactNum::expm1", false),
+    ("ExactNum::exponential_cdf", false),
+    ("ExactNum::exponential_pdf", false),
     ("ExactNum::fma", false),
     ("ExactNum::fresnel_c", false),
     ("ExactNum::fresnel_s", false),
@@ -207,6 +212,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::fused_dot", false),
     ("ExactNum::fused_sum", false),
     ("ExactNum::gamma", false),
+    ("ExactNum::gamma_cdf", false),
     ("ExactNum::gamma_pdf", false),
     ("ExactNum::gammainc", false),
     ("ExactNum::gammainc_upper", false),
@@ -273,6 +279,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::normal_pdf", false),
     ("ExactNum::nth_root", false),
     ("ExactNum::parse", true),
+    ("ExactNum::poisson_cdf", false),
     ("ExactNum::poisson_pmf", false),
     ("ExactNum::polygamma", false),
     ("ExactNum::polylog", false),
@@ -296,6 +303,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::sqr", false),
     ("ExactNum::sqrt", false),
     ("ExactNum::struve_h", false),
+    ("ExactNum::student_t_cdf", false),
     ("ExactNum::student_t_pdf", false),
     ("ExactNum::sub", false),
     ("ExactNum::sub_ref", false),
@@ -304,6 +312,8 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::try_set_precision", false),
     ("ExactNum::two_product", false),
     ("ExactNum::two_sum", false),
+    ("ExactNum::uniform_cdf", false),
+    ("ExactNum::uniform_pdf", false),
     ("ExactNum::weber_e", false),
     ("ExactNumArray::acos", false),
     ("ExactNumArray::acosh", false),
@@ -743,10 +753,14 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::bessel_j_nu" => show(&x0.bessel_j_nu(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::bessel_k" => show(&x0.bessel_k(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::bessel_y" => show(&x0.bessel_y(&x0, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::beta_cdf" => show(&x0.beta_cdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::beta_pdf" => show(&x0.beta_pdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::betainc" => show(&x0.betainc(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::bi" => show(&x0.bi(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::bi_prime" => show(&x0.bi_prime(p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::binomial_cdf" => {
+            show(&x0.binomial_cdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNum::binomial_pmf" => {
             show(&x0.binomial_pmf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
         }
@@ -755,6 +769,9 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::chebyshev_u" => show(&x0.chebyshev_u(3, p, RoundingMode::ToEven)),
         "ExactNum::chi_squared_cdf" => {
             show(&x0.chi_squared_cdf(&x0, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::chi_squared_pdf" => {
+            show(&x0.chi_squared_pdf(&x0, p, RoundingMode::ToEven, &mut cc))
         }
         "ExactNum::ci" => show(&x0.ci(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::clausen_cl2" => show(&x0.clausen_cl2(p, RoundingMode::ToEven, &mut cc)),
@@ -804,6 +821,12 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::exp10" => show(&x0.exp10(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::exp2" => show(&x0.exp2(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::expm1" => show(&x0.expm1(p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::exponential_cdf" => {
+            show(&x0.exponential_cdf(&x0, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::exponential_pdf" => {
+            show(&x0.exponential_pdf(&x0, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNum::fma" => show(&x0.fma(&x0, &x1, p, RoundingMode::ToEven)),
         "ExactNum::fresnel_c" => show(&x0.fresnel_c(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::fresnel_s" => show(&x0.fresnel_s(p, RoundingMode::ToEven, &mut cc)),
@@ -831,6 +854,7 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
             RoundingMode::ToEven,
         )),
         "ExactNum::gamma" => show(&x0.gamma(p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::gamma_cdf" => show(&x0.gamma_cdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::gamma_pdf" => show(&x0.gamma_pdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::gammainc" => show(&x0.gammainc(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::gammainc_upper" => {
@@ -915,6 +939,7 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
             RoundingMode::ToEven,
             &mut cc,
         )),
+        "ExactNum::poisson_cdf" => show(&x0.poisson_cdf(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::poisson_pmf" => show(&x0.poisson_pmf(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::polygamma" => show(&x0.polygamma(3, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::polylog" => show(&x0.polylog(3, p, RoundingMode::ToEven, &mut cc)),
@@ -943,6 +968,7 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::sqr" => show(&x0.sqr(p, RoundingMode::ToEven)),
         "ExactNum::sqrt" => show(&x0.sqrt(p, RoundingMode::ToEven)),
         "ExactNum::struve_h" => show(&x0.struve_h(&x0, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::student_t_cdf" => show(&x0.student_t_cdf(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::student_t_pdf" => show(&x0.student_t_pdf(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::sub" => show(&fx_x0().sub(&x0, p, RoundingMode::ToEven)),
         "ExactNum::sub_ref" => show(&ExactNum::sub_ref(&x0, &x1, p, RoundingMode::ToEven)),
@@ -954,6 +980,12 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         }
         "ExactNum::two_product" => show(&x0.two_product(&x0, p, RoundingMode::ToEven)),
         "ExactNum::two_sum" => show(&fx_x0().two_sum(&x0, p, RoundingMode::ToEven)),
+        "ExactNum::uniform_cdf" => {
+            show(&x0.uniform_cdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::uniform_pdf" => {
+            show(&x0.uniform_pdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNum::weber_e" => show(&x0.weber_e(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::acos" => show(&arr.acos(p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::acosh" => show(&arr.acosh(p, RoundingMode::ToEven, &mut cc)),
