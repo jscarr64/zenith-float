@@ -194,6 +194,8 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::expm1", false),
     ("ExactNum::exponential_cdf", false),
     ("ExactNum::exponential_pdf", false),
+    ("ExactNum::f_cdf", false),
+    ("ExactNum::f_pdf", false),
     ("ExactNum::fma", false),
     ("ExactNum::fresnel_c", false),
     ("ExactNum::fresnel_s", false),
@@ -827,6 +829,8 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::exponential_pdf" => {
             show(&x0.exponential_pdf(&x0, p, RoundingMode::ToEven, &mut cc))
         }
+        "ExactNum::f_cdf" => show(&x0.f_cdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::f_pdf" => show(&x0.f_pdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::fma" => show(&x0.fma(&x0, &x1, p, RoundingMode::ToEven)),
         "ExactNum::fresnel_c" => show(&x0.fresnel_c(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::fresnel_s" => show(&x0.fresnel_s(p, RoundingMode::ToEven, &mut cc)),

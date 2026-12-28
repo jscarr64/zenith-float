@@ -1061,6 +1061,138 @@ impl ExactNum {
         let width = ExactNum::sub_ref_body(b, a, pw, none);
         num.div_body(&width, p, rm)
     }
+
+    /// F-distribution density with `d1` and `d2` degrees of freedom:
+    /// \(\frac{1}{B(d_1/2,d_2/2)}\left(\frac{d_1}{d_2}\right)^{d_1/2}
+    /// x^{d_1/2-1}\left(1+\frac{d_1}{d_2}x\right)^{-(d_1+d_2)/2}\).
+    ///
+    /// `self` is \(x\). Support `x ≥ 0`: `x < 0` (or `+∞`) is `0`. At `x = 0` the
+    /// density is `+∞` for `d1 < 2`, `1` for `d1 = 2`, and `0` for `d1 > 2`.
+    /// `d1 ≤ 0`, `d2 ≤ 0`, or a non-finite degree of freedom is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `pow` / `gamma` at `p + WORD_BIT_SIZE`, one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn f_pdf(&self, d1: &Self, d2: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.f_pdf_body(d1, d2, p, rm, cc)
+    }
+
+    /// Body of [`Self::f_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn f_pdf_body(
+        &self,
+        d1: &Self,
+        d2: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || d1.is_nan() || d2.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(d1) || !finite_pos(d2) {
+            return dist_nan();
+        }
+        if below_zero(self) || self.is_inf() {
+            return zero_at(p);
+        }
+        if self.is_zero() {
+            return match d1.compare(&ExactNum::from_u8_body(2, p)) {
+                Some(-1) => crate::INF_POS,
+                Some(0) => one_at(p),
+                _ => zero_at(p),
+            };
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let two = ExactNum::from_u8_body(2, pw);
+        let half_d1 = ExactNum::div_ref_body(d1, &two, pw, none);
+        let half_d2 = ExactNum::div_ref_body(d2, &two, pw, none);
+        let half_sum = ExactNum::add_ref_body(&half_d1, &half_d2, pw, none);
+        let ratio = ExactNum::div_ref_body(d1, d2, pw, none);
+        let expo = one_at(pw).neg().add_body(&half_d1, pw, none);
+        let base = one_at(pw).add_body(&ExactNum::mul_ref_body(&ratio, self, pw, none), pw, none);
+        let num = ratio.pow_body(&half_d1, pw, none, cc).mul_body(
+            &self.pow_body(&expo, pw, none, cc),
+            pw,
+            none,
+        );
+        let bfn = half_d1
+            .gamma_body(pw, none, cc)
+            .mul_body(&half_d2.gamma_body(pw, none, cc), pw, none)
+            .div_body(&half_sum.gamma_body(pw, none, cc), pw, none);
+        let den = bfn.mul_body(&base.pow_body(&half_sum, pw, none, cc), pw, none);
+        num.div_body(&den, p, rm)
+    }
+
+    /// F-distribution CDF with `d1` and `d2` degrees of freedom: the regularized
+    /// incomplete beta \(I_z(d_1/2,d_2/2)\) at \(z=d_1x/(d_1x+d_2)\).
+    ///
+    /// `self` is \(x\). Support `x ≥ 0`: `x < 0` is `0`, `x = +∞` is `1`, `x = 0` is `0`.
+    /// `d1 ≤ 0`, `d2 ≤ 0`, or a non-finite degree of freedom is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: existing regularized `betainc` at `p + WORD_BIT_SIZE`; past
+    ///   `d1*x > d2` the complement argument `d2/(d1*x+d2)` is formed directly and
+    ///   subtracted from `1`, so the small upper tail is the computed quantity.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no (composite of `betainc`).
+    pub fn f_cdf(&self, d1: &Self, d2: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.f_cdf_body(d1, d2, p, rm, cc)
+    }
+
+    /// Body of [`Self::f_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn f_cdf_body(
+        &self,
+        d1: &Self,
+        d2: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || d1.is_nan() || d2.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(d1) || !finite_pos(d2) {
+            return dist_nan();
+        }
+        if below_zero(self) {
+            return zero_at(p);
+        }
+        if self.is_inf() {
+            return one_at(p);
+        }
+        if self.is_zero() {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let two = ExactNum::from_u8_body(2, pw);
+        let half_d1 = ExactNum::div_ref_body(d1, &two, pw, none);
+        let half_d2 = ExactNum::div_ref_body(d2, &two, pw, none);
+        let d1x = ExactNum::mul_ref_body(d1, self, pw, none);
+        let denom = ExactNum::add_ref_body(&d1x, d2, pw, none);
+        if d1x.compare(d2) == Some(1) {
+            let w = ExactNum::div_ref_body(d2, &denom, pw, none);
+            let tail = half_d2.betainc_body(&half_d1, &w, pw, none, cc);
+            one_at(pw).sub_body(&tail, p, rm)
+        } else {
+            let z = ExactNum::div_ref_body(&d1x, &denom, pw, none);
+            half_d1
+                .betainc_body(&half_d2, &z, pw, none, cc)
+                .set_prec_val(p, rm)
+        }
+    }
 }
 
 fn binom_mul(n: &ExactNum, k: &ExactNum, pw: usize) -> ExactNum {
@@ -1472,6 +1604,78 @@ mod tests {
         assert!(two
             .uniform_cdf(&one, &crate::INF_POS, p, rm, &mut cc)
             .is_nan());
+        Ok(())
+    }
+
+    #[test]
+    fn f_distribution() -> Result<(), crate::Error> {
+        let p = 256;
+        let rm = RoundingMode::ToEven;
+        let mut cc = Consts::new()?;
+        let zero = ExactNum::from_u8(0, p);
+        let one = ExactNum::from_u8(1, p);
+        let two = ExactNum::from_u8(2, p);
+        let three = ExactNum::from_u8(3, p);
+        let four = ExactNum::from_u8(4, p);
+        let five = ExactNum::from_u8(5, p);
+        let m1 = ExactNum::from_i8(-1, p);
+        let half = ExactNum::div_ref(&one, &two, p, rm);
+        let quarter = ExactNum::div_ref(&one, &four, p, rm);
+        // F(2, 2): pdf(1) = 1/4, CDF(1) = 1/2. F(1, 1): pdf(1) = 1/(2*pi), CDF(1) = 1/2.
+        assert!(near(
+            &one.f_pdf(&two, &two, p, rm, &mut cc),
+            &quarter,
+            p,
+            200
+        ));
+        assert!(near(&one.f_cdf(&two, &two, p, rm, &mut cc), &half, p, 200));
+        let want = ExactNum::div_ref(&one, &ExactNum::mul_ref(&two, &cc.pi(p, rm), p, rm), p, rm);
+        assert!(near(&one.f_pdf(&one, &one, p, rm, &mut cc), &want, p, 200));
+        assert!(near(&one.f_cdf(&one, &one, p, rm, &mut cc), &half, p, 200));
+        // Beta relation: CDF(x; d1, d2) = I_z(d1/2, d2/2), z = d1*x/(d1*x+d2) = 6/11 here.
+        let z = ExactNum::div_ref(&ExactNum::from_u8(6, p), &ExactNum::from_u8(11, p), p, rm);
+        let a = ExactNum::div_ref(&three, &two, p, rm);
+        let b = ExactNum::div_ref(&five, &two, p, rm);
+        assert!(near(
+            &two.f_cdf(&three, &five, p, rm, &mut cc),
+            &z.beta_cdf(&a, &b, p, rm, &mut cc),
+            p,
+            200
+        ));
+        // Reciprocal symmetry: F_cdf(x; d1, d2) + F_cdf(1/x; d2, d1) = 1.
+        let lo = two.f_cdf(&three, &five, p, rm, &mut cc);
+        let hi = half.f_cdf(&five, &three, p, rm, &mut cc);
+        assert!(near(&lo.add(&hi, p, rm), &one, p, 200));
+        // Student-t relation: F_cdf(x; 1, nu) = 2 * t_cdf(sqrt(x); nu) - 1.
+        let t = two.sqrt(p, rm).student_t_cdf(&five, p, rm, &mut cc);
+        let want = ExactNum::sub_ref(&ExactNum::mul_ref(&two, &t, p, rm), &one, p, rm);
+        assert!(near(&two.f_cdf(&one, &five, p, rm, &mut cc), &want, p, 200));
+        // Endpoints and the x = 0 density by d1 against 2.
+        assert!(zero.f_pdf(&one, &five, p, rm, &mut cc).is_inf());
+        assert_eq!(
+            zero.f_pdf(&two, &five, p, rm, &mut cc).compare(&one),
+            Some(0)
+        );
+        assert!(zero.f_pdf(&four, &five, p, rm, &mut cc).is_zero());
+        assert!(zero.f_cdf(&three, &five, p, rm, &mut cc).is_zero());
+        assert!(m1.f_pdf(&three, &five, p, rm, &mut cc).is_zero());
+        assert!(m1.f_cdf(&three, &five, p, rm, &mut cc).is_zero());
+        assert!(crate::INF_POS
+            .f_pdf(&three, &five, p, rm, &mut cc)
+            .is_zero());
+        assert_eq!(
+            crate::INF_POS
+                .f_cdf(&three, &five, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        // Invalid parameters stay NaN, even with x outside the support; NaN stays NaN.
+        assert!(m1.f_pdf(&zero, &five, p, rm, &mut cc).is_nan());
+        assert!(m1.f_cdf(&three, &m1, p, rm, &mut cc).is_nan());
+        assert!(one.f_pdf(&crate::INF_POS, &five, p, rm, &mut cc).is_nan());
+        assert!(one.f_cdf(&three, &crate::INF_POS, p, rm, &mut cc).is_nan());
+        assert!(NAN.f_pdf(&three, &five, p, rm, &mut cc).is_nan());
+        assert!(NAN.f_cdf(&three, &five, p, rm, &mut cc).is_nan());
         Ok(())
     }
 }
