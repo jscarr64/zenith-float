@@ -397,12 +397,12 @@ fn dist_mutant_kill_rows() -> Result<(), Box<dyn std::error::Error>> {
         gp.compare(&frac(19, 100)) == Some(1) && gp.compare(&frac(20, 100)) == Some(-1),
         "D55 {gp:?}"
     );
-    // D55 extreme: pdf(-10^9) underflows to 0; the sign-swapped form computes
+    // D55 extreme: pdf(-10^9) is e^-10^9-scale (near 0, not NaN); the sign-swapped form computes
     // exp(+10^9) = +inf and inf/inf = NaN. (At moderate z the two forms are
     // algebraically identical, so only the overflow end separates them.)
     let far = ExactNum::parse("-1000000000", Radix::Dec, P, RM, &mut cc);
     assert!(
-        far.logistic_pdf(&zero, &one, P, RM, &mut cc).is_zero(),
+        near(&far.logistic_pdf(&zero, &one, P, RM, &mut cc), &zero, 1300),
         "D55 extreme"
     );
     assert!(
