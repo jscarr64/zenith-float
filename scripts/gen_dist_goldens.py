@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent oracle goldens for the dist kernels (Slices A-B + the eight present kernels).
+"""Independent oracle goldens for the dist kernels (Slices A-C + the eight present kernels).
 
 mpmath at 80 digits, formulas written from the definitions, independent of the Rust
 kernels: discrete CDFs are direct PMF sums, and the continuous CDFs are cross-checked
@@ -11,7 +11,7 @@ Rows are (op, p, x, a, b, reference) with 50 significant digits; `b` is "" for
 one-parameter kernels. Paste into zenith-float-num/tests/dist_mpmath.rs CASES.
 """
 
-from mpmath import mp, mpf, exp, sqrt, pi, gamma, gammainc, betainc, beta, factorial, binomial, quad, inf, floor
+from mpmath import mp, mpf, exp, sqrt, pi, gamma, gammainc, betainc, beta, factorial, binomial, quad, inf, floor, log, atan, fabs
 
 mp.dps = 80
 
@@ -81,6 +81,51 @@ def f_pdf(x, d1, d2):
 def f_cdf(x, d1, d2):
     return betainc(d1 / 2, d2 / 2, 0, d1 * x / (d1 * x + d2), regularized=True)
 
+def weibull_pdf(x, k, lam):
+    return (k / lam) * (x / lam) ** (k - 1) * exp(-(x / lam) ** k)
+
+def weibull_cdf(x, k, lam):
+    return 1 - exp(-(x / lam) ** k)
+
+def lognormal_pdf(x, mu, s):
+    return exp(-(log(x) - mu) ** 2 / (2 * s ** 2)) / (x * s * sqrt(2 * pi))
+
+def lognormal_cdf(x, mu, s):
+    return mp.ncdf(log(x), mu, s)
+
+def cauchy_pdf(x, x0, g):
+    return 1 / (pi * g * (1 + ((x - x0) / g) ** 2))
+
+def cauchy_cdf(x, x0, g):
+    return mpf(1) / 2 + atan((x - x0) / g) / pi
+
+def laplace_pdf(x, mu, b):
+    return exp(-fabs(x - mu) / b) / (2 * b)
+
+def laplace_cdf(x, mu, b):
+    if x < mu:
+        return exp((x - mu) / b) / 2
+    return 1 - exp(-(x - mu) / b) / 2
+
+def logistic_pdf(x, mu, s):
+    z = (x - mu) / s
+    return exp(-z) / (s * (1 + exp(-z)) ** 2)
+
+def logistic_cdf(x, mu, s):
+    return 1 / (1 + exp(-(x - mu) / s))
+
+def pareto_pdf(x, xm, a):
+    return a * xm ** a / x ** (a + 1)
+
+def pareto_cdf(x, xm, a):
+    return 1 - (xm / x) ** a
+
+def rayleigh_pdf(x, s):
+    return (x / s ** 2) * exp(-x ** 2 / (2 * s ** 2))
+
+def rayleigh_cdf(x, s):
+    return 1 - exp(-x ** 2 / (2 * s ** 2))
+
 OPS = {
     "normal_pdf": normal_pdf, "normal_cdf": normal_cdf,
     "gamma_pdf": gamma_pdf, "gamma_cdf": gamma_cdf,
@@ -92,6 +137,13 @@ OPS = {
     "exponential_pdf": exp_pdf, "exponential_cdf": exp_cdf,
     "uniform_pdf": uniform_pdf, "uniform_cdf": uniform_cdf,
     "f_pdf": f_pdf, "f_cdf": f_cdf,
+    "weibull_pdf": weibull_pdf, "weibull_cdf": weibull_cdf,
+    "lognormal_pdf": lognormal_pdf, "lognormal_cdf": lognormal_cdf,
+    "cauchy_pdf": cauchy_pdf, "cauchy_cdf": cauchy_cdf,
+    "laplace_pdf": laplace_pdf, "laplace_cdf": laplace_cdf,
+    "logistic_pdf": logistic_pdf, "logistic_cdf": logistic_cdf,
+    "pareto_pdf": pareto_pdf, "pareto_cdf": pareto_cdf,
+    "rayleigh_pdf": rayleigh_pdf, "rayleigh_cdf": rayleigh_cdf,
 }
 
 # CDF rows cross-checked by quadrature of the density over the smaller tail:
@@ -101,6 +153,10 @@ QUAD_CHECK = {
     "beta_cdf": ("beta_pdf", 0, 1), "chi_squared_cdf": ("chi_squared_pdf", 0, inf),
     "student_t_cdf": ("student_t_pdf", -inf, inf), "exponential_cdf": ("exponential_pdf", 0, inf),
     "f_cdf": ("f_pdf", 0, inf),
+    "weibull_cdf": ("weibull_pdf", 0, inf), "lognormal_cdf": ("lognormal_pdf", 0, inf),
+    "cauchy_cdf": ("cauchy_pdf", -inf, inf), "laplace_cdf": ("laplace_pdf", -inf, inf),
+    "logistic_cdf": ("logistic_pdf", -inf, inf), "pareto_cdf": ("pareto_pdf", None, inf),
+    "rayleigh_cdf": ("rayleigh_pdf", 0, inf),
 }
 
 CASES = [
@@ -160,6 +216,41 @@ CASES = [
     ("f_cdf", "0.25", "1", "5"), ("f_cdf", "4", "10", "5"),
     ("f_cdf", "0.25", "3", "0.5"), ("f_cdf", "0.5", "30", "30"),
     ("f_cdf", "1000", "2", "2"), ("f_cdf", "0.001953125", "2", "2"),
+    ("weibull_pdf", "1", "1", "2"), ("weibull_pdf", "2", "2", "1"),
+    ("weibull_pdf", "0.5", "0.5", "3"), ("weibull_pdf", "5", "3", "2"),
+    ("weibull_pdf", "0.01", "1.5", "0.25"),
+    ("weibull_cdf", "1", "1", "2"), ("weibull_cdf", "2", "2", "1"),
+    ("weibull_cdf", "0.001", "0.5", "1"), ("weibull_cdf", "10", "3", "2"),
+    ("weibull_cdf", "0.25", "5", "1"),
+    ("lognormal_pdf", "1", "0", "1"), ("lognormal_pdf", "2.5", "0.5", "0.25"),
+    ("lognormal_pdf", "0.1", "-1", "2"), ("lognormal_pdf", "20", "1", "0.5"),
+    ("lognormal_cdf", "1", "0", "1"), ("lognormal_cdf", "2.718281828", "0", "1"),
+    ("lognormal_cdf", "0.01", "0", "0.5"), ("lognormal_cdf", "100", "1", "2"),
+    ("lognormal_cdf", "0.5", "-0.5", "0.3"),
+    ("cauchy_pdf", "0", "0", "1"), ("cauchy_pdf", "1", "0", "1"),
+    ("cauchy_pdf", "-3.5", "1", "0.5"), ("cauchy_pdf", "100", "0", "2"),
+    ("cauchy_cdf", "0", "0", "1"), ("cauchy_cdf", "1", "0", "1"),
+    ("cauchy_cdf", "-10", "0", "1"), ("cauchy_cdf", "1000", "2", "3"),
+    ("cauchy_cdf", "-0.25", "0.5", "0.25"),
+    ("laplace_pdf", "0", "0", "1"), ("laplace_pdf", "1", "0", "1"),
+    ("laplace_pdf", "-2.5", "1", "0.5"), ("laplace_pdf", "10", "0", "2"),
+    ("laplace_cdf", "0", "0", "1"), ("laplace_cdf", "-1", "0", "1"),
+    ("laplace_cdf", "3", "1", "2"), ("laplace_cdf", "-20", "0", "1"),
+    ("laplace_cdf", "0.125", "0", "0.25"),
+    ("logistic_pdf", "0", "0", "1"), ("logistic_pdf", "1", "0", "1"),
+    ("logistic_pdf", "-4", "2", "0.5"), ("logistic_pdf", "15", "0", "1"),
+    ("logistic_cdf", "0", "0", "1"), ("logistic_cdf", "1", "0", "1"),
+    ("logistic_cdf", "-10", "0", "1"), ("logistic_cdf", "20", "5", "2"),
+    ("logistic_cdf", "-0.5", "-1", "0.25"),
+    ("pareto_pdf", "1", "1", "2"), ("pareto_pdf", "2", "1", "2"),
+    ("pareto_pdf", "3.5", "2", "0.5"), ("pareto_pdf", "100", "1", "3"),
+    ("pareto_cdf", "2", "1", "2"), ("pareto_cdf", "1.0078125", "1", "1"),
+    ("pareto_cdf", "10", "2", "0.5"), ("pareto_cdf", "1000", "1", "2"),
+    ("pareto_cdf", "2.5", "2.5", "5"),
+    ("rayleigh_pdf", "1", "1", ""), ("rayleigh_pdf", "2", "0.5", ""),
+    ("rayleigh_pdf", "0.1", "3", ""), ("rayleigh_pdf", "5", "1", ""),
+    ("rayleigh_cdf", "1", "1", ""), ("rayleigh_cdf", "0.01", "1", ""),
+    ("rayleigh_cdf", "3", "0.5", ""), ("rayleigh_cdf", "2.5", "2", ""),
 ]
 
 def main():
@@ -168,6 +259,8 @@ def main():
         val = OPS[op](*args)
         if op in QUAD_CHECK:
             pdf_op, lo, hi = QUAD_CHECK[op]
+            if lo is None:  # Pareto: support starts at xm
+                lo = args[1]
             rest = args[1:]
             if val <= mpf(1) / 2:
                 q = quad(lambda t: OPS[pdf_op](t, *rest), [lo, args[0]])

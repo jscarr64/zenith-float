@@ -165,7 +165,11 @@ MUTANTS = [
         }
         if self.is_zero() {
             return zero_at(p);
-        }""",
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let two = ExactNum::from_u8_body(2, pw);
+        let half_d1 = ExactNum::div_ref_body(d1, &two, pw, none);""",
      """        if below_zero(self) {
             return one_at(p);
         }
@@ -174,24 +178,39 @@ MUTANTS = [
         }
         if self.is_zero() {
             return zero_at(p);
-        }"""),
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let two = ExactNum::from_u8_body(2, pw);
+        let half_d1 = ExactNum::div_ref_body(d1, &two, pw, none);"""),
     ("D29", """        if self.is_inf() {
             return one_at(p);
         }
         if self.is_zero() {
             return zero_at(p);
-        }""",
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let two = ExactNum::from_u8_body(2, pw);
+        let half_d1 = ExactNum::div_ref_body(d1, &two, pw, none);""",
      """        if self.is_inf() {
             return zero_at(p);
         }
         if self.is_zero() {
             return zero_at(p);
-        }"""),
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let two = ExactNum::from_u8_body(2, pw);
+        let half_d1 = ExactNum::div_ref_body(d1, &two, pw, none);"""),
     ("D30", "let ratio = ExactNum::div_ref_body(d1, d2, pw, none);",
      "let ratio = ExactNum::div_ref_body(d2, d1, pw, none);"),
     ("D31", "half_d1\n                .betainc_body(&half_d2, &z, pw, none, cc)",
      "half_d2\n                .betainc_body(&half_d1, &z, pw, none, cc)"),
-    ("D32", "one_at(pw).sub_body(&tail, p, rm)", "tail.set_prec_val(p, rm)"),
+    ("D32", """            let tail = half_d2.betainc_body(&half_d1, &w, pw, none, cc);
+            one_at(pw).sub_body(&tail, p, rm)""",
+     """            let tail = half_d2.betainc_body(&half_d1, &w, pw, none, cc);
+            tail.set_prec_val(p, rm)"""),
     ("D33", "let expo = one_at(pw).neg().add_body(&half_d1, pw, none);",
      "let expo = zero_at(pw).add_body(&half_d1, pw, none);"),
     ("D34", "let z = ExactNum::div_ref_body(&d1x, &denom, pw, none);",
@@ -222,6 +241,214 @@ MUTANTS = [
      """        if below_zero(self) || self.is_inf() {"""),
     ("D38", "let base = one_at(pw).add_body(&ExactNum::mul_ref_body(&ratio, self, pw, none), pw, none);",
      "let base = zero_at(pw).add_body(&ExactNum::mul_ref_body(&ratio, self, pw, none), pw, none);"),
+    ("D39", """        if below_zero(self) || self.is_inf() {
+            return zero_at(p);
+        }
+        if self.is_zero() {
+            return match k.compare(&one_at(p)) {""",
+     """        if below_zero(self) || self.is_inf() {
+            return one_at(p);
+        }
+        if self.is_zero() {
+            return match k.compare(&one_at(p)) {"""),
+    ("D40", "let km1 = ExactNum::sub_ref_body(k, &one_at(pw), pw, none);",
+     "let km1 = ExactNum::add_ref_body(k, &one_at(pw), pw, none);"),
+    ("D41", """        if below_zero(self) {
+            return zero_at(p);
+        }
+        if self.is_inf() {
+            return one_at(p);
+        }
+        if self.is_zero() {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let t = ExactNum::div_ref_body(self, lambda, pw, none);""",
+     """        if below_zero(self) {
+            return one_at(p);
+        }
+        if self.is_inf() {
+            return one_at(p);
+        }
+        if self.is_zero() {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let t = ExactNum::div_ref_body(self, lambda, pw, none);"""),
+    ("D42", """        t.pow_body(k, pw, none, cc)
+            .neg()
+            .expm1_body(pw, none, cc)""",
+     """        t.pow_body(k, pw, none, cc)
+            .expm1_body(pw, none, cc)"""),
+    ("D43", """        if below_zero(self) || self.is_zero() || self.is_inf() {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let two = ExactNum::from_u8_body(2, pw);
+        let z = self.ln_body(pw, none, cc)""",
+     """        if below_zero(self) || self.is_inf() {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let two = ExactNum::from_u8_body(2, pw);
+        let z = self.ln_body(pw, none, cc)"""),
+    ("D44", """        let den = ExactNum::mul_ref_body(
+            self,
+            &ExactNum::mul_ref_body(sigma, &root_two_pi, pw, none),""",
+     """        let den = ExactNum::mul_ref_body(
+            &one_at(pw),
+            &ExactNum::mul_ref_body(sigma, &root_two_pi, pw, none),"""),
+    ("D45", """        if below_zero(self) || self.is_zero() {
+            return zero_at(p);
+        }
+        if self.is_inf() {
+            return one_at(p);
+        }
+        let pw = work_p(p);
+        let lx = self.ln_body(pw, RoundingMode::None, cc);""",
+     """        if below_zero(self) || self.is_zero() {
+            return one_at(p);
+        }
+        if self.is_inf() {
+            return one_at(p);
+        }
+        let pw = work_p(p);
+        let lx = self.ln_body(pw, RoundingMode::None, cc);"""),
+    ("D46", "lx.normal_cdf_body(mu, sigma, p, rm, cc)", "lx.normal_cdf_body(sigma, mu, p, rm, cc)"),
+    ("D47", """        if self.is_inf() {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let z = ExactNum::sub_ref_body(self, x0, pw, none).div_body(gamma, pw, none);""",
+     """        if self.is_inf() {
+            return one_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let z = ExactNum::sub_ref_body(self, x0, pw, none).div_body(gamma, pw, none);"""),
+    ("D48", "&one_at(pw).add_body(&z.sqr_body(pw, none), pw, none)",
+     "&zero_at(pw).add_body(&z.sqr_body(pw, none), pw, none)"),
+    ("D49", """            let tail = one_at(pw)
+                .div_body(&z, pw, none)
+                .atan_body(pw, none, cc)
+                .div_body(&pi, pw, none);
+            one_at(pw).sub_body(&tail, p, rm)""",
+     """            let tail = one_at(pw)
+                .div_body(&z, pw, none)
+                .atan_body(pw, none, cc)
+                .div_body(&pi, pw, none);
+            tail.set_prec_val(p, rm)"""),
+    ("D50", """            one_at(pw)
+                .neg()
+                .div_body(&z, pw, none)""",
+     """            one_at(pw).div_body(&z, pw, none)"""),
+    ("D51", """        let d = ExactNum::sub_ref_body(self, mu, pw, none)
+            .abs_ref()
+            .div_body(b, pw, none);""",
+     """        let d = ExactNum::sub_ref_body(self, mu, pw, none).div_body(b, pw, none);"""),
+    ("D52", "num.div_body(&ExactNum::from_u8_body(2, pw).mul_body(b, pw, none), p, rm)",
+     "num.div_body(&ExactNum::from_u8_body(1, pw).mul_body(b, pw, none), p, rm)"),
+    ("D53", """        if below_zero(&z) {
+            z.exp_body(pw, none, cc).div_body(&two, p, rm)""",
+     """        if below_zero(&z) {
+            z.neg().exp_body(pw, none, cc).div_body(&two, p, rm)"""),
+    ("D54", """            let tail = z.neg().exp_body(pw, none, cc).div_body(&two, pw, none);
+            one_at(pw).sub_body(&tail, p, rm)""",
+     """            let tail = z.neg().exp_body(pw, none, cc).div_body(&two, pw, none);
+            tail.set_prec_val(p, rm)"""),
+    ("D55", """        let e = if below_zero(&z) {
+            z.exp_body(pw, none, cc)
+        } else {
+            z.neg().exp_body(pw, none, cc)
+        };""",
+     """        let e = if below_zero(&z) {
+            z.neg().exp_body(pw, none, cc)
+        } else {
+            z.exp_body(pw, none, cc)
+        };"""),
+    ("D56", "&one_at(pw).add_body(&e, pw, none).sqr_body(pw, none)",
+     "&one_at(pw).add_body(&e, pw, none)"),
+    ("D57", """            let den = one_at(pw).add_body(&e, pw, none);
+            e.div_body(&den, p, rm)""",
+     """            let den = one_at(pw).add_body(&e, pw, none);
+            one_at(pw).div_body(&den, p, rm)"""),
+    ("D58", """            let e = z.neg().exp_body(pw, none, cc);
+            one_at(pw).div_body(&one_at(pw).add_body(&e, pw, none), p, rm)""",
+     """            let e = z.neg().exp_body(pw, none, cc);
+            let den = one_at(pw).add_body(&e, pw, none);
+            e.div_body(&den, p, rm)"""),
+    ("D59", """        if self.is_inf() || self.compare(xm) == Some(-1) {
+            return zero_at(p);
+        }""",
+     """        if self.is_inf() || self.compare(xm) == Some(-1) {
+            return one_at(p);
+        }"""),
+    ("D60", "let ap1 = ExactNum::add_ref_body(alpha, &one_at(pw), pw, none);",
+     "let ap1 = ExactNum::add_ref_body(alpha, &zero_at(pw), pw, none);"),
+    ("D61", """        if self.compare(xm) == Some(-1) {
+            return zero_at(p);
+        }
+        if self.compare(xm) == Some(0) {""",
+     """        if self.compare(xm) == Some(-1) {
+            return one_at(p);
+        }
+        if self.compare(xm) == Some(0) {"""),
+    ("D62", "u.log1p_body(pw, none, cc)", "u.ln_body(pw, none, cc)"),
+    ("D63", """        if below_zero(self) || self.is_inf() || self.is_zero() {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let sig2 = sigma.sqr_body(pw, none);""",
+     """        if below_zero(self) || self.is_inf() || self.is_zero() {
+            return one_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let sig2 = sigma.sqr_body(pw, none);"""),
+    ("D64", "let head = ExactNum::div_ref_body(self, &sig2, pw, none);",
+     "let head = ExactNum::div_ref_body(self, sigma, pw, none);"),
+    ("D65", """        if below_zero(self) {
+            return zero_at(p);
+        }
+        if self.is_inf() {
+            return one_at(p);
+        }
+        if self.is_zero() {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let sig2 = sigma.sqr_body(pw, none);""",
+     """        if below_zero(self) {
+            return one_at(p);
+        }
+        if self.is_inf() {
+            return one_at(p);
+        }
+        if self.is_zero() {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let sig2 = sigma.sqr_body(pw, none);"""),
+    ("D66", """        let t = self.sqr_body(pw, none).div_body(
+            &ExactNum::from_u8_body(2, pw).mul_body(&sig2, pw, none),
+            pw,
+            none,
+        );
+        t.neg().expm1_body(pw, none, cc)""",
+     """        let t = self.sqr_body(pw, none).div_body(
+            &ExactNum::from_u8_body(1, pw).mul_body(&sig2, pw, none),
+            pw,
+            none,
+        );
+        t.neg().expm1_body(pw, none, cc)"""),
 ]
 
 def main():
