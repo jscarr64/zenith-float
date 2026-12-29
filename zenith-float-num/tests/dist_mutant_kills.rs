@@ -397,6 +397,15 @@ fn dist_mutant_kill_rows() -> Result<(), Box<dyn std::error::Error>> {
         gp.compare(&frac(19, 100)) == Some(1) && gp.compare(&frac(20, 100)) == Some(-1),
         "D55 {gp:?}"
     );
+    // D55 extreme: pdf(-1000) is e^-1000-scale, not NaN from exp(+1000) overflow.
+    assert!(
+        near(
+            &frac(-1000, 1).logistic_pdf(&zero, &one, P, RM, &mut cc),
+            &zero,
+            1300
+        ),
+        "D55 extreme"
+    );
     assert!(
         near(
             &zero.logistic_pdf(&zero, &one, P, RM, &mut cc),

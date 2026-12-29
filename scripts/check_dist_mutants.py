@@ -165,7 +165,11 @@ MUTANTS = [
         }
         if self.is_zero() {
             return zero_at(p);
-        }""",
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let two = ExactNum::from_u8_body(2, pw);
+        let half_d1 = ExactNum::div_ref_body(d1, &two, pw, none);""",
      """        if below_zero(self) {
             return one_at(p);
         }
@@ -174,24 +178,39 @@ MUTANTS = [
         }
         if self.is_zero() {
             return zero_at(p);
-        }"""),
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let two = ExactNum::from_u8_body(2, pw);
+        let half_d1 = ExactNum::div_ref_body(d1, &two, pw, none);"""),
     ("D29", """        if self.is_inf() {
             return one_at(p);
         }
         if self.is_zero() {
             return zero_at(p);
-        }""",
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let two = ExactNum::from_u8_body(2, pw);
+        let half_d1 = ExactNum::div_ref_body(d1, &two, pw, none);""",
      """        if self.is_inf() {
             return zero_at(p);
         }
         if self.is_zero() {
             return zero_at(p);
-        }"""),
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let two = ExactNum::from_u8_body(2, pw);
+        let half_d1 = ExactNum::div_ref_body(d1, &two, pw, none);"""),
     ("D30", "let ratio = ExactNum::div_ref_body(d1, d2, pw, none);",
      "let ratio = ExactNum::div_ref_body(d2, d1, pw, none);"),
     ("D31", "half_d1\n                .betainc_body(&half_d2, &z, pw, none, cc)",
      "half_d2\n                .betainc_body(&half_d1, &z, pw, none, cc)"),
-    ("D32", "one_at(pw).sub_body(&tail, p, rm)", "tail.set_prec_val(p, rm)"),
+    ("D32", """            let tail = half_d2.betainc_body(&half_d1, &w, pw, none, cc);
+            one_at(pw).sub_body(&tail, p, rm)""",
+     """            let tail = half_d2.betainc_body(&half_d1, &w, pw, none, cc);
+            tail.set_prec_val(p, rm)"""),
     ("D33", "let expo = one_at(pw).neg().add_body(&half_d1, pw, none);",
      "let expo = zero_at(pw).add_body(&half_d1, pw, none);"),
     ("D34", "let z = ExactNum::div_ref_body(&d1x, &denom, pw, none);",
