@@ -1999,6 +1999,407 @@ impl ExactNum {
         );
         t.neg().expm1_body(pw, none, cc).neg().set_prec_val(p, rm)
     }
+    /// Geometric PMF \(\mathrm{prob}(1-\mathrm{prob})^k\): the number of failures
+    /// before the first success (the `negative_binomial_pmf` case \(r = 1\)).
+    ///
+    /// `self` is \(k\). Support is the integers `k ≥ 0`: any other `k` is `0`.
+    /// `prob` outside `[0, 1]` is `NaN`; `prob = 0` gives `0` at every finite `k`,
+    /// `prob = 1` is the degenerate mass at `0`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `prob * exp(k * log1p(-prob))` at `p + WORD_BIT_SIZE`, so small
+    ///   `prob` keeps full relative accuracy; one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn geometric_pmf(&self, prob: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.geometric_pmf_body(prob, p, rm, cc)
+    }
+
+    /// Body of [`Self::geometric_pmf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn geometric_pmf_body(
+        &self,
+        prob: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || prob.is_nan() {
+            return NAN;
+        }
+        if below_zero(prob) || gt_one(prob, p) {
+            return dist_nan();
+        }
+        if !nn_int(self) {
+            return zero_at(p);
+        }
+        if prob.is_zero() {
+            return zero_at(p);
+        }
+        if prob.compare(&one_at(p)) == Some(0) {
+            return if self.is_zero() { one_at(p) } else { zero_at(p) };
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let lq = prob.neg_ref().log1p_body(pw, none, cc);
+        let tail = ExactNum::mul_ref_body(self, &lq, pw, none).exp_body(pw, none, cc);
+        ExactNum::mul_ref_body(prob, &tail, p, rm)
+    }
+
+    /// Geometric CDF \(P(X \le x) = 1-(1-\mathrm{prob})^{\lfloor x\rfloor+1}\) for
+    /// failures before the first success.
+    ///
+    /// `x < 0` is `0`, `x = +∞` is `1`. `prob` outside `[0, 1]` is `NaN`;
+    /// `prob = 0` gives `0` at every finite `x`, `prob = 1` gives `1` for `x ≥ 0`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `-expm1((floor(x)+1) * log1p(-prob))` at `p + WORD_BIT_SIZE`, so
+    ///   small CDF values keep full relative accuracy; one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn geometric_cdf(&self, prob: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.geometric_cdf_body(prob, p, rm, cc)
+    }
+
+    /// Body of [`Self::geometric_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn geometric_cdf_body(
+        &self,
+        prob: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || prob.is_nan() {
+            return NAN;
+        }
+        if below_zero(prob) || gt_one(prob, p) {
+            return dist_nan();
+        }
+        if below_zero(self) {
+            return zero_at(p);
+        }
+        if self.is_inf() {
+            return one_at(p);
+        }
+        if prob.is_zero() {
+            return zero_at(p);
+        }
+        if prob.compare(&one_at(p)) == Some(0) {
+            return one_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let kp1 = one_at(pw).add_body(&self.floor_ref(), pw, none);
+        let lq = prob.neg_ref().log1p_body(pw, none, cc);
+        kp1.mul_body(&lq, pw, none)
+            .expm1_body(pw, none, cc)
+            .neg()
+            .set_prec_val(p, rm)
+    }
+
+    /// Negative-binomial PMF \(\binom{k+r-1}{k} \mathrm{prob}^r
+    /// (1-\mathrm{prob})^k\): the number of failures before the \(r\)-th success.
+    /// \(r\) may be any positive real (the generalized form).
+    ///
+    /// `self` is \(k\). Support is the integers `k ≥ 0`: any other `k` is `0`.
+    /// `r ≤ 0`, a non-finite `r`, or `prob` outside `[0, 1]` is `NaN`;
+    /// `prob = 0` gives `0` at every finite `k`, `prob = 1` is the mass at `0`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `exp(ln_gamma(k+r) - ln_gamma(r) - ln_gamma(k+1) + r*ln(prob)
+    ///   + k*log1p(-prob))` at `p + WORD_BIT_SIZE`; one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn negative_binomial_pmf(
+        &self,
+        r: &Self,
+        prob: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.negative_binomial_pmf_body(r, prob, p, rm, cc)
+    }
+
+    /// Body of [`Self::negative_binomial_pmf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn negative_binomial_pmf_body(
+        &self,
+        r: &Self,
+        prob: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || r.is_nan() || prob.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(r) || below_zero(prob) || gt_one(prob, p) {
+            return dist_nan();
+        }
+        if !nn_int(self) {
+            return zero_at(p);
+        }
+        if prob.is_zero() {
+            return zero_at(p);
+        }
+        if prob.compare(&one_at(p)) == Some(0) {
+            return if self.is_zero() { one_at(p) } else { zero_at(p) };
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let kpr = ExactNum::add_ref_body(self, r, pw, none);
+        let kp1 = one_at(pw).add_body(self, pw, none);
+        let lg = kpr
+            .ln_gamma_body(pw, none, cc)
+            .sub_body(&r.ln_gamma_body(pw, none, cc), pw, none)
+            .sub_body(&kp1.ln_gamma_body(pw, none, cc), pw, none);
+        let lp = ExactNum::mul_ref_body(r, &prob.ln_body(pw, none, cc), pw, none);
+        let lq = ExactNum::mul_ref_body(self, &prob.neg_ref().log1p_body(pw, none, cc), pw, none);
+        lg.add_body(&lp, pw, none)
+            .add_body(&lq, pw, none)
+            .exp_body(pw, none, cc)
+            .set_prec_val(p, rm)
+    }
+
+    /// Negative-binomial CDF \(P(X \le x) = I_{\mathrm{prob}}(r, \lfloor x\rfloor+1)\):
+    /// failures before the \(r\)-th success, \(r > 0\) real.
+    ///
+    /// `x < 0` is `0`, `x = +∞` is `1`. `r ≤ 0`, a non-finite `r`, or `prob`
+    /// outside `[0, 1]` is `NaN`; `prob = 0` gives `0` at every finite `x`,
+    /// `prob = 1` gives `1` for `x ≥ 0`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: existing regularized `betainc` at `p + WORD_BIT_SIZE`, one
+    ///   final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no (composite of `betainc`).
+    pub fn negative_binomial_cdf(
+        &self,
+        r: &Self,
+        prob: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.negative_binomial_cdf_body(r, prob, p, rm, cc)
+    }
+
+    /// Body of [`Self::negative_binomial_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn negative_binomial_cdf_body(
+        &self,
+        r: &Self,
+        prob: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || r.is_nan() || prob.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(r) || below_zero(prob) || gt_one(prob, p) {
+            return dist_nan();
+        }
+        if below_zero(self) {
+            return zero_at(p);
+        }
+        if self.is_inf() {
+            return one_at(p);
+        }
+        if prob.is_zero() {
+            return zero_at(p);
+        }
+        if prob.compare(&one_at(p)) == Some(0) {
+            return one_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let kp1 = one_at(pw).add_body(&self.floor_ref(), pw, none);
+        r.betainc_body(&kp1, prob, pw, none, cc).set_prec_val(p, rm)
+    }
+
+    /// Hypergeometric PMF \(\binom{K}{k}\binom{N-K}{n-k}/\binom{N}{n}\): successes
+    /// in `draws` draws without replacement from a `population` holding `successes`
+    /// success items.
+    ///
+    /// `self` is \(k\). Support is the integers
+    /// `max(0, draws-(population-successes)) ≤ k ≤ min(draws, successes)`: any other
+    /// `k` is `0`. A non-integer or negative parameter, `successes > population`, or
+    /// `draws > population` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: multiplicative binomial coefficients at `p + WORD_BIT_SIZE`.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn hypergeometric_pmf(
+        &self,
+        draws: &Self,
+        successes: &Self,
+        population: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.hypergeometric_pmf_body(draws, successes, population, p, rm, cc)
+    }
+
+    /// Body of [`Self::hypergeometric_pmf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn hypergeometric_pmf_body(
+        &self,
+        draws: &Self,
+        successes: &Self,
+        population: &Self,
+        p: usize,
+        rm: RoundingMode,
+        _cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || draws.is_nan() || successes.is_nan() || population.is_nan() {
+            return NAN;
+        }
+        if !nn_int(draws)
+            || !nn_int(successes)
+            || !nn_int(population)
+            || matches!(successes.compare(population), Some(c) if c > 0)
+            || matches!(draws.compare(population), Some(c) if c > 0)
+        {
+            return dist_nan();
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let failures = ExactNum::sub_ref_body(population, successes, pw, none);
+        let lo_raw = ExactNum::sub_ref_body(draws, &failures, pw, none);
+        let lo = if below_zero(&lo_raw) { zero_at(pw) } else { lo_raw };
+        let hi = if matches!(draws.compare(successes), Some(c) if c < 0) {
+            draws
+        } else {
+            successes
+        };
+        if !nn_int(self)
+            || matches!(self.compare(&lo), Some(c) if c < 0)
+            || matches!(self.compare(hi), Some(c) if c > 0)
+        {
+            return zero_at(p);
+        }
+        let nmk = ExactNum::sub_ref_body(draws, self, pw, none);
+        binom_mul(successes, self, pw)
+            .mul_body(&binom_mul(&failures, &nmk, pw), pw, none)
+            .div_body(&binom_mul(population, draws, pw), p, rm)
+    }
+
+    /// Hypergeometric CDF \(P(X \le x)\): successes in `draws` draws without
+    /// replacement from a `population` holding `successes` success items; the mass
+    /// at integers up to \(\lfloor x\rfloor\).
+    ///
+    /// Below the support is `0`, at or above the support top is `1`. A non-integer
+    /// or negative parameter, `successes > population`, or `draws > population`
+    /// is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: PMF recurrence \(P(k+1)/P(k) = (K-k)(n-k)/((k+1)(N-K-n+k+1))\)
+    ///   summed from the support bottom at `p + WORD_BIT_SIZE`; one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn hypergeometric_cdf(
+        &self,
+        draws: &Self,
+        successes: &Self,
+        population: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.hypergeometric_cdf_body(draws, successes, population, p, rm, cc)
+    }
+
+    /// Body of [`Self::hypergeometric_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn hypergeometric_cdf_body(
+        &self,
+        draws: &Self,
+        successes: &Self,
+        population: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || draws.is_nan() || successes.is_nan() || population.is_nan() {
+            return NAN;
+        }
+        if !nn_int(draws)
+            || !nn_int(successes)
+            || !nn_int(population)
+            || matches!(successes.compare(population), Some(c) if c > 0)
+            || matches!(draws.compare(population), Some(c) if c > 0)
+        {
+            return dist_nan();
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let failures = ExactNum::sub_ref_body(population, successes, pw, none);
+        let lo_raw = ExactNum::sub_ref_body(draws, &failures, pw, none);
+        let lo = if below_zero(&lo_raw) { zero_at(pw) } else { lo_raw };
+        let hi = if matches!(draws.compare(successes), Some(c) if c < 0) {
+            draws
+        } else {
+            successes
+        };
+        if below_zero(self) {
+            return zero_at(p);
+        }
+        let k_top = self.floor_ref();
+        if matches!(k_top.compare(&lo), Some(c) if c < 0) {
+            return zero_at(p);
+        }
+        if matches!(k_top.compare(hi), Some(c) if c >= 0) {
+            return one_at(p);
+        }
+        let one = one_at(pw);
+        let mut term = lo.hypergeometric_pmf_body(draws, successes, population, pw, none, cc);
+        let mut sum = zero_at(pw).add_body(&term, pw, none);
+        let mut k = lo;
+        while matches!(k.compare(&k_top), Some(c) if c < 0) {
+            let num = ExactNum::sub_ref_body(successes, &k, pw, none).mul_body(
+                &ExactNum::sub_ref_body(draws, &k, pw, none),
+                pw,
+                none,
+            );
+            let den_tail = ExactNum::sub_ref_body(&failures, draws, pw, none)
+                .add_body(&k, pw, none)
+                .add_body(&one, pw, none);
+            let den = ExactNum::add_ref_body(&k, &one, pw, none).mul_body(&den_tail, pw, none);
+            term = term.mul_body(&num, pw, none).div_body(&den, pw, none);
+            sum = sum.add_body(&term, pw, none);
+            k = k.add_body(&one, pw, none);
+        }
+        sum.set_prec_val(p, rm)
+    }
 }
 
 fn binom_mul(n: &ExactNum, k: &ExactNum, pw: usize) -> ExactNum {
@@ -2750,6 +3151,235 @@ mod tests {
         );
         assert!(m1.rayleigh_pdf(&zero, p, rm, &mut cc).is_nan());
         assert!(NAN.rayleigh_cdf(&one, p, rm, &mut cc).is_nan());
+        Ok(())
+    }
+
+    #[test]
+    fn discrete_distributions() -> Result<(), crate::Error> {
+        let p = 256;
+        let rm = RoundingMode::ToEven;
+        let mut cc = Consts::new()?;
+        let zero = ExactNum::from_u8(0, p);
+        let one = ExactNum::from_u8(1, p);
+        let two = ExactNum::from_u8(2, p);
+        let three = ExactNum::from_u8(3, p);
+        let four = ExactNum::from_u8(4, p);
+        let five = ExactNum::from_u8(5, p);
+        let ten = ExactNum::from_u8(10, p);
+        let m1 = ExactNum::from_i8(-1, p);
+        let half = ExactNum::div_ref(&one, &two, p, rm);
+        let quarter = ExactNum::div_ref(&one, &four, p, rm);
+        let eighth = ExactNum::div_ref(&one, &ExactNum::from_u8(8, p), p, rm);
+        // Geometric(prob=1/2), failures before first success: pmf(k) = 2^-(k+1),
+        // CDF(0) = 1/2, CDF(2) = 7/8; CDF floors its argument.
+        assert!(near(
+            &zero.geometric_pmf(&half, p, rm, &mut cc),
+            &half,
+            p,
+            200
+        ));
+        assert!(near(
+            &two.geometric_pmf(&half, p, rm, &mut cc),
+            &eighth,
+            p,
+            200
+        ));
+        assert!(near(
+            &zero.geometric_cdf(&half, p, rm, &mut cc),
+            &half,
+            p,
+            200
+        ));
+        let seven_eighths =
+            ExactNum::div_ref(&ExactNum::from_u8(7, p), &ExactNum::from_u8(8, p), p, rm);
+        assert!(near(
+            &two.geometric_cdf(&half, p, rm, &mut cc),
+            &seven_eighths,
+            p,
+            200
+        ));
+        assert!(near(
+            &ExactNum::div_ref(&five, &two, p, rm).geometric_cdf(&half, p, rm, &mut cc),
+            &seven_eighths,
+            p,
+            200
+        ));
+        assert!(m1.geometric_pmf(&half, p, rm, &mut cc).is_zero());
+        assert!(m1.geometric_cdf(&half, p, rm, &mut cc).is_zero());
+        assert!(half.geometric_pmf(&half, p, rm, &mut cc).is_zero());
+        assert!(zero.geometric_pmf(&zero, p, rm, &mut cc).is_zero());
+        assert!(zero.geometric_cdf(&zero, p, rm, &mut cc).is_zero());
+        assert_eq!(
+            zero.geometric_pmf(&one, p, rm, &mut cc).compare(&one),
+            Some(0)
+        );
+        assert!(one.geometric_pmf(&one, p, rm, &mut cc).is_zero());
+        assert_eq!(
+            zero.geometric_cdf(&one, p, rm, &mut cc).compare(&one),
+            Some(0)
+        );
+        assert_eq!(
+            crate::INF_POS
+                .geometric_cdf(&zero, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        assert!(m1.geometric_pmf(&two, p, rm, &mut cc).is_nan());
+        assert!(one.geometric_cdf(&m1, p, rm, &mut cc).is_nan());
+        assert!(NAN.geometric_pmf(&half, p, rm, &mut cc).is_nan());
+        // Negative binomial(r=2, prob=1/2): pmf(k) = (k+1) 2^-(k+2); pmf(0) = 1/4,
+        // pmf(2) = 3/16, CDF(0) = 1/4, CDF(2) = 11/16. r = 1 is geometric.
+        assert!(near(
+            &zero.negative_binomial_pmf(&two, &half, p, rm, &mut cc),
+            &quarter,
+            p,
+            200
+        ));
+        let three_sixteenths = ExactNum::div_ref(&three, &ExactNum::from_u8(16, p), p, rm);
+        assert!(near(
+            &two.negative_binomial_pmf(&two, &half, p, rm, &mut cc),
+            &three_sixteenths,
+            p,
+            200
+        ));
+        assert!(near(
+            &zero.negative_binomial_cdf(&two, &half, p, rm, &mut cc),
+            &quarter,
+            p,
+            200
+        ));
+        let eleven_sixteenths =
+            ExactNum::div_ref(&ExactNum::from_u8(11, p), &ExactNum::from_u8(16, p), p, rm);
+        assert!(near(
+            &two.negative_binomial_cdf(&two, &half, p, rm, &mut cc),
+            &eleven_sixteenths,
+            p,
+            200
+        ));
+        assert!(near(
+            &three.negative_binomial_pmf(&one, &quarter, p, rm, &mut cc),
+            &three.geometric_pmf(&quarter, p, rm, &mut cc),
+            p,
+            200
+        ));
+        assert!(near(
+            &three.negative_binomial_cdf(&one, &quarter, p, rm, &mut cc),
+            &three.geometric_cdf(&quarter, p, rm, &mut cc),
+            p,
+            200
+        ));
+        assert!(m1
+            .negative_binomial_pmf(&two, &half, p, rm, &mut cc)
+            .is_zero());
+        assert!(m1
+            .negative_binomial_cdf(&two, &half, p, rm, &mut cc)
+            .is_zero());
+        assert!(zero
+            .negative_binomial_pmf(&two, &zero, p, rm, &mut cc)
+            .is_zero());
+        assert_eq!(
+            zero.negative_binomial_pmf(&two, &one, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        assert_eq!(
+            crate::INF_POS
+                .negative_binomial_cdf(&two, &zero, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        assert!(m1
+            .negative_binomial_pmf(&zero, &half, p, rm, &mut cc)
+            .is_nan());
+        assert!(one
+            .negative_binomial_cdf(&crate::INF_POS, &half, p, rm, &mut cc)
+            .is_nan());
+        assert!(one
+            .negative_binomial_pmf(&two, &two, p, rm, &mut cc)
+            .is_nan());
+        // Hypergeometric(draws=2, successes=3, population=5):
+        // pmf(0) = 1/10, pmf(1) = 3/5, pmf(2) = 3/10; CDF(1) = 7/10.
+        let tenth = ExactNum::div_ref(&one, &ten, p, rm);
+        assert!(near(
+            &zero.hypergeometric_pmf(&two, &three, &five, p, rm, &mut cc),
+            &tenth,
+            p,
+            200
+        ));
+        let three_fifths = ExactNum::div_ref(&three, &five, p, rm);
+        assert!(near(
+            &one.hypergeometric_pmf(&two, &three, &five, p, rm, &mut cc),
+            &three_fifths,
+            p,
+            200
+        ));
+        let three_tenths = ExactNum::div_ref(&three, &ten, p, rm);
+        assert!(near(
+            &two.hypergeometric_pmf(&two, &three, &five, p, rm, &mut cc),
+            &three_tenths,
+            p,
+            200
+        ));
+        let seven_tenths = ExactNum::div_ref(&ExactNum::from_u8(7, p), &ten, p, rm);
+        assert!(near(
+            &one.hypergeometric_cdf(&two, &three, &five, p, rm, &mut cc),
+            &seven_tenths,
+            p,
+            200
+        ));
+        assert!(three
+            .hypergeometric_pmf(&two, &three, &five, p, rm, &mut cc)
+            .is_zero());
+        assert!(m1
+            .hypergeometric_pmf(&two, &three, &five, p, rm, &mut cc)
+            .is_zero());
+        assert!(m1
+            .hypergeometric_cdf(&two, &three, &five, p, rm, &mut cc)
+            .is_zero());
+        assert_eq!(
+            two.hypergeometric_cdf(&two, &three, &five, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        assert_eq!(
+            crate::INF_POS
+                .hypergeometric_cdf(&two, &three, &five, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        // Forced support bottom: draws=4, successes=3, population=5 forces k >= 2;
+        // pmf(2) = 3/5, pmf(3) = 2/5, CDF(1) = 0.
+        assert!(near(
+            &two.hypergeometric_pmf(&four, &three, &five, p, rm, &mut cc),
+            &three_fifths,
+            p,
+            200
+        ));
+        assert!(one
+            .hypergeometric_pmf(&four, &three, &five, p, rm, &mut cc)
+            .is_zero());
+        assert!(one
+            .hypergeometric_cdf(&four, &three, &five, p, rm, &mut cc)
+            .is_zero());
+        assert!(near(
+            &two.hypergeometric_cdf(&four, &three, &five, p, rm, &mut cc),
+            &three_fifths,
+            p,
+            200
+        ));
+        // Invalid parameters win over out-of-support k.
+        assert!(m1
+            .hypergeometric_pmf(&two, &ten, &five, p, rm, &mut cc)
+            .is_nan());
+        assert!(one
+            .hypergeometric_cdf(&ten, &three, &five, p, rm, &mut cc)
+            .is_nan());
+        assert!(one
+            .hypergeometric_pmf(&half, &three, &five, p, rm, &mut cc)
+            .is_nan());
+        assert!(NAN
+            .hypergeometric_cdf(&two, &three, &five, p, rm, &mut cc)
+            .is_nan());
         Ok(())
     }
 }

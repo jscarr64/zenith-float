@@ -244,6 +244,7 @@ compile_error!("zenith-float requires a 64-bit target (target_pointer_width = 64
 ///  - `exponential_pdf(x, lambda)`, `exponential_cdf(x, lambda)` (rate \(\lambda\)), `uniform_pdf(x, a, b)`, `uniform_cdf(x, a, b)`.
 ///  - `f_pdf(x, d1, d2)`, `f_cdf(x, d1, d2)`: F distribution density and CDF.
 ///  - `weibull_pdf(x, k, lambda)`, `weibull_cdf(x, k, lambda)`, `lognormal_pdf(x, mu, sigma)`, `lognormal_cdf(x, mu, sigma)`, `cauchy_pdf(x, x0, gamma)`, `cauchy_cdf(x, x0, gamma)`, `laplace_pdf(x, mu, b)`, `laplace_cdf(x, mu, b)`, `logistic_pdf(x, mu, s)`, `logistic_cdf(x, mu, s)`, `pareto_pdf(x, xm, alpha)`, `pareto_cdf(x, xm, alpha)`, `rayleigh_pdf(x, sigma)`, `rayleigh_cdf(x, sigma)`: elementary distribution densities and CDFs.
+///  - `geometric_pmf(k, prob)`, `geometric_cdf(x, prob)`, `negative_binomial_pmf(k, r, prob)`, `negative_binomial_cdf(x, r, prob)`, `hypergeometric_pmf(k, draws, successes, population)`, `hypergeometric_cdf(x, draws, successes, population)`: discrete distribution PMFs and CDFs (failures before the first / r-th success; draws without replacement).
 ///  - `ldexp(x, n)`, `scalb(x, n)`: `x · 2^n` (`n` is an integer literal or expression).
 ///  - `logb(x)`: `floor(log2(|x|))` as a float.
 ///  - `sinh(x)`: hyperbolic sine of `x`.

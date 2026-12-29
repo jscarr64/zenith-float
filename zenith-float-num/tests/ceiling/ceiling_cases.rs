@@ -222,6 +222,8 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::gammainc_upper", false),
     ("ExactNum::gegenbauer", false),
     ("ExactNum::gen_laguerre", false),
+    ("ExactNum::geometric_cdf", false),
+    ("ExactNum::geometric_pmf", false),
     ("ExactNum::hermite_h", false),
     ("ExactNum::hermite_he", false),
     ("ExactNum::hurwitz_zeta", false),
@@ -229,6 +231,8 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::hypergeom_1f1", false),
     ("ExactNum::hypergeom_2f1", false),
     ("ExactNum::hypergeom_pfq", false),
+    ("ExactNum::hypergeometric_cdf", false),
+    ("ExactNum::hypergeometric_pmf", false),
     ("ExactNum::hypot", false),
     ("ExactNum::jacobi_am", false),
     ("ExactNum::jacobi_arccn", false),
@@ -283,6 +287,8 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::mul", false),
     ("ExactNum::mul_add", false),
     ("ExactNum::mul_ref", false),
+    ("ExactNum::negative_binomial_cdf", false),
+    ("ExactNum::negative_binomial_pmf", false),
     ("ExactNum::new", false),
     ("ExactNum::next_after", false),
     ("ExactNum::normal_cdf", false),
@@ -1034,6 +1040,20 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         }
         "ExactNum::weibull_pdf" => {
             show(&x0.weibull_pdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::geometric_cdf" => show(&x0.geometric_cdf(&x0, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::geometric_pmf" => show(&x0.geometric_pmf(&x0, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::hypergeometric_cdf" => {
+            show(&x0.hypergeometric_cdf(&x0, &x1, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::hypergeometric_pmf" => {
+            show(&x0.hypergeometric_pmf(&x0, &x1, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::negative_binomial_cdf" => {
+            show(&x0.negative_binomial_cdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::negative_binomial_pmf" => {
+            show(&x0.negative_binomial_pmf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
         }
         "ExactNumArray::acos" => show(&arr.acos(p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::acosh" => show(&arr.acosh(p, RoundingMode::ToEven, &mut cc)),
