@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent oracle goldens for the dist kernels (Slices A-C + the eight present kernels).
+"""Independent oracle goldens for the dist kernels (Slices A-D + the eight present kernels).
 
 mpmath at 80 digits, formulas written from the definitions, independent of the Rust
 kernels: discrete CDFs are direct PMF sums, and the continuous CDFs are cross-checked
@@ -126,6 +126,36 @@ def rayleigh_pdf(x, s):
 def rayleigh_cdf(x, s):
     return 1 - exp(-x ** 2 / (2 * s ** 2))
 
+def geometric_pmf(k, pr):
+    return pr * (1 - pr) ** k
+
+def geometric_cdf(x, pr):
+    k = int(floor(x))
+    total = mp.fsum([geometric_pmf(i, pr) for i in range(k + 1)])
+    closed = 1 - (1 - pr) ** (k + 1)
+    assert abs(total - closed) < mpf(10) ** -60
+    return total
+
+def negative_binomial_pmf(k, r, pr):
+    return gamma(k + r) / (gamma(r) * factorial(k)) * pr ** r * (1 - pr) ** k
+
+def negative_binomial_cdf(x, r, pr):
+    k = int(floor(x))
+    total = mp.fsum([negative_binomial_pmf(i, r, pr) for i in range(k + 1)])
+    closed = betainc(r, k + 1, 0, pr, regularized=True)
+    assert abs(total - closed) < mpf(10) ** -60
+    return total
+
+def hypergeometric_pmf(k, n, big_k, big_n):
+    return binomial(big_k, k) * binomial(big_n - big_k, n - k) / binomial(big_n, n)
+
+def hypergeometric_cdf(x, n, big_k, big_n):
+    lo = max(0, int(n) - (int(big_n) - int(big_k)))
+    hi = min(int(n), int(big_k))
+    total_all = mp.fsum([hypergeometric_pmf(i, n, big_k, big_n) for i in range(lo, hi + 1)])
+    assert abs(total_all - 1) < mpf(10) ** -60
+    return mp.fsum([hypergeometric_pmf(i, n, big_k, big_n) for i in range(lo, int(floor(x)) + 1)])
+
 OPS = {
     "normal_pdf": normal_pdf, "normal_cdf": normal_cdf,
     "gamma_pdf": gamma_pdf, "gamma_cdf": gamma_cdf,
@@ -144,6 +174,11 @@ OPS = {
     "logistic_pdf": logistic_pdf, "logistic_cdf": logistic_cdf,
     "pareto_pdf": pareto_pdf, "pareto_cdf": pareto_cdf,
     "rayleigh_pdf": rayleigh_pdf, "rayleigh_cdf": rayleigh_cdf,
+    "geometric_pmf": geometric_pmf, "geometric_cdf": geometric_cdf,
+    "negative_binomial_pmf": negative_binomial_pmf,
+    "negative_binomial_cdf": negative_binomial_cdf,
+    "hypergeometric_pmf": hypergeometric_pmf,
+    "hypergeometric_cdf": hypergeometric_cdf,
 }
 
 # CDF rows cross-checked by quadrature of the density over the smaller tail:
@@ -251,11 +286,39 @@ CASES = [
     ("rayleigh_pdf", "0.1", "3", ""), ("rayleigh_pdf", "5", "1", ""),
     ("rayleigh_cdf", "1", "1", ""), ("rayleigh_cdf", "0.01", "1", ""),
     ("rayleigh_cdf", "3", "0.5", ""), ("rayleigh_cdf", "2.5", "2", ""),
+    ("geometric_pmf", "0", "0.5", ""), ("geometric_pmf", "2", "0.5", ""),
+    ("geometric_pmf", "10", "0.1", ""), ("geometric_pmf", "0", "0.01", ""),
+    ("geometric_pmf", "100", "0.01", ""),
+    ("geometric_cdf", "0", "0.5", ""), ("geometric_cdf", "2", "0.5", ""),
+    ("geometric_cdf", "10", "0.1", ""), ("geometric_cdf", "100", "0.01", ""),
+    ("geometric_cdf", "2", "0.99", ""),
+    ("negative_binomial_pmf", "0", "2", "0.5"),
+    ("negative_binomial_pmf", "2", "2", "0.5"),
+    ("negative_binomial_pmf", "10", "5", "0.3"),
+    ("negative_binomial_pmf", "0", "0.5", "0.25"),
+    ("negative_binomial_pmf", "50", "10", "0.5"),
+    ("negative_binomial_cdf", "0", "2", "0.5"),
+    ("negative_binomial_cdf", "2", "2", "0.5"),
+    ("negative_binomial_cdf", "20", "5", "0.3"),
+    ("negative_binomial_cdf", "2", "10", "0.5"),
+    ("negative_binomial_cdf", "100", "10", "0.5"),
+    ("hypergeometric_pmf", "1", "2", "3", "5"),
+    ("hypergeometric_pmf", "5", "10", "20", "50"),
+    ("hypergeometric_pmf", "0", "10", "5", "100"),
+    ("hypergeometric_pmf", "10", "20", "30", "100"),
+    ("hypergeometric_pmf", "2", "4", "3", "5"),
+    ("hypergeometric_cdf", "1", "2", "3", "5"),
+    ("hypergeometric_cdf", "5", "10", "20", "50"),
+    ("hypergeometric_cdf", "2", "10", "5", "100"),
+    ("hypergeometric_cdf", "15", "20", "30", "100"),
+    ("hypergeometric_cdf", "2", "4", "3", "5"),
 ]
 
 def main():
-    for i, (op, xs, a_s, b_s) in enumerate(CASES):
-        args = [mpf(xs), mpf(a_s)] + ([mpf(b_s)] if b_s else [])
+    for i, case in enumerate(CASES):
+        op, xs, a_s, b_s = case[:4]
+        c_s = case[4] if len(case) > 4 else ""
+        args = [mpf(xs), mpf(a_s)] + ([mpf(b_s)] if b_s else []) + ([mpf(c_s)] if c_s else [])
         val = OPS[op](*args)
         if op in QUAD_CHECK:
             pdf_op, lo, hi = QUAD_CHECK[op]
@@ -269,7 +332,10 @@ def main():
             if abs(q - val) > mpf(10) ** -30 * max(1, abs(val)):
                 raise SystemExit(f"quad cross-check failed: {op}{tuple(args)} {val} vs {q}")
         p = 256 if i % 2 == 0 else 128
-        print(f'    ("{op}", {p}, "{xs}", "{a_s}", "{b_s}", "{mp.nstr(val, 50, strip_zeros=False)}"),')
+        if c_s:
+            print(f'    ("{op}", {p}, "{xs}", "{a_s}", "{b_s}", "{c_s}", "{mp.nstr(val, 50, strip_zeros=False)}"),')
+        else:
+            print(f'    ("{op}", {p}, "{xs}", "{a_s}", "{b_s}", "{mp.nstr(val, 50, strip_zeros=False)}"),')
 
 if __name__ == "__main__":
     main()
