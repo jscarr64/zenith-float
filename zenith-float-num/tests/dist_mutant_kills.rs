@@ -1,4 +1,4 @@
-//! Mutation kill rows for the dist domain contract and Slice A-C kernels.
+//! Mutation kill rows for the dist domain contract and Slice A-D kernels.
 //!
 //! Manifest (bound-layer column style: fn_path, mutant_id, mutation, suite).
 //! `scripts/check_dist_mutants.py` applies each mutation to dist.rs, runs the
@@ -71,6 +71,22 @@
 //! zenith-float-num/src/dist.rs:rayleigh_pdf_body     D64 head x/sigma^2 -> x/sigma dist_mutant_kills
 //! zenith-float-num/src/dist.rs:rayleigh_cdf_body     D65 below-support 0 -> 1  dist_mutant_kills
 //! zenith-float-num/src/dist.rs:rayleigh_cdf_body     D66 exponent den 2s^2 -> s^2 dist_mutant_kills
+//! zenith-float-num/src/dist.rs:geometric_pmf_body    D67 tail exponent k -> 1  dist_mutant_kills
+//! zenith-float-num/src/dist.rs:geometric_pmf_body    D68 drop prob factor      dist_mutant_kills
+//! zenith-float-num/src/dist.rs:geometric_cdf_body    D69 floor(x)+1 -> floor(x) dist_mutant_kills
+//! zenith-float-num/src/dist.rs:geometric_cdf_body    D70 drop expm1 sign       dist_mutant_kills
+//! zenith-float-num/src/dist.rs:negative_binomial_pmf_body D71 ln_gamma(r) sign dist_mutant_kills
+//! zenith-float-num/src/dist.rs:negative_binomial_pmf_body D72 r*ln(prob) -> k*ln(prob) dist_mutant_kills
+//! zenith-float-num/src/dist.rs:negative_binomial_cdf_body D73 swap betainc a/b dist_mutant_kills
+//! zenith-float-num/src/dist.rs:negative_binomial_cdf_body D74 floor(x)+1 -> floor(x) dist_mutant_kills
+//! zenith-float-num/src/dist.rs:hypergeometric_pmf_body D75 binom(K,k) -> binom(n,k) dist_mutant_kills
+//! zenith-float-num/src/dist.rs:hypergeometric_pmf_body D76 binom(N,n) -> binom(N,K) dist_mutant_kills
+//! zenith-float-num/src/dist.rs:hypergeometric_cdf_body D77 recurrence K-k -> n-k dist_mutant_kills
+//! zenith-float-num/src/dist.rs:hypergeometric_cdf_body D78 recurrence den shift dist_mutant_kills
+//! zenith-float-num/src/dist.rs:geometric_pmf_body    D79 prob=1 mass swapped   dist_mutant_kills
+//! zenith-float-num/src/dist.rs:hypergeometric_pmf_body D80 drop k > hi support dist_mutant_kills
+//! zenith-float-num/src/dist.rs:hypergeometric_cdf_body D81 above-support 1 -> 0 dist_mutant_kills
+//! zenith-float-num/src/dist.rs:negative_binomial_pmf_body D82 drop r check    dist_mutant_kills
 
 use zenith_float_num::{Consts, ExactNum, Radix, RoundingMode, INF_POS};
 
@@ -459,6 +475,97 @@ fn dist_mutant_kill_rows() -> Result<(), Box<dyn std::error::Error>> {
             200
         ),
         "D66"
+    );
+
+    // D67-D70, D79: geometric(prob=1/2) pmf(2) = 1/8, pmf(0) = 1/2, CDF(0) = 1/2,
+    // CDF(2) = 7/8; prob = 1 is the mass at 0.
+    assert!(
+        near(&two.geometric_pmf(&half, P, RM, &mut cc), &frac(1, 8), 200),
+        "D67"
+    );
+    assert_eq!(
+        zero.geometric_pmf(&half, P, RM, &mut cc).compare(&half),
+        Some(0),
+        "D68"
+    );
+    assert!(
+        near(&zero.geometric_cdf(&half, P, RM, &mut cc), &half, 200),
+        "D69"
+    );
+    assert!(
+        near(&two.geometric_cdf(&half, P, RM, &mut cc), &frac(7, 8), 200),
+        "D70"
+    );
+    assert!(is_one(&zero.geometric_pmf(&one, P, RM, &mut cc)), "D79");
+    assert!(one.geometric_pmf(&one, P, RM, &mut cc).is_zero(), "D79");
+
+    // D71-D74, D82: negative binomial(r=2, prob=1/2) pmf(2) = 3/16, pmf(0) = 1/4,
+    // CDF(2) = 11/16, CDF(0) = 1/4; r = 0 is NaN even off support.
+    assert!(
+        near(
+            &two.negative_binomial_pmf(&two, &half, P, RM, &mut cc),
+            &frac(3, 16),
+            200
+        ),
+        "D71"
+    );
+    assert!(
+        near(
+            &zero.negative_binomial_pmf(&two, &half, P, RM, &mut cc),
+            &frac(1, 4),
+            200
+        ),
+        "D72"
+    );
+    assert!(
+        near(
+            &two.negative_binomial_cdf(&two, &half, P, RM, &mut cc),
+            &frac(11, 16),
+            200
+        ),
+        "D73"
+    );
+    assert!(
+        near(
+            &zero.negative_binomial_cdf(&two, &half, P, RM, &mut cc),
+            &frac(1, 4),
+            200
+        ),
+        "D74"
+    );
+    assert!(
+        m1.negative_binomial_pmf(&zero, &half, P, RM, &mut cc)
+            .is_nan(),
+        "D82"
+    );
+
+    // D75-D78, D80-D81: hypergeometric(draws=2, successes=3, population=5)
+    // pmf(1) = 3/5, CDF(1) = 7/10, pmf(3) = 0, CDF(2) = 1.
+    assert!(
+        near(
+            &one.hypergeometric_pmf(&two, &three, &five, P, RM, &mut cc),
+            &frac(3, 5),
+            200
+        ),
+        "D75/D76"
+    );
+    assert!(
+        near(
+            &one.hypergeometric_cdf(&two, &three, &five, P, RM, &mut cc),
+            &frac(7, 10),
+            200
+        ),
+        "D77/D78"
+    );
+    assert!(
+        three
+            .hypergeometric_pmf(&two, &three, &five, P, RM, &mut cc)
+            .is_zero(),
+        "D80"
+    );
+    assert!(
+        is_one(&two.hypergeometric_cdf(&two, &three, &five, P, RM, &mut cc)),
+        "D81"
     );
     Ok(())
 }
