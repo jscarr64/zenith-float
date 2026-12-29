@@ -1,4 +1,4 @@
-//! Mutation kill rows for the dist domain contract and Slice A-B kernels.
+//! Mutation kill rows for the dist domain contract and Slice A-C kernels.
 //!
 //! Manifest (bound-layer column style: fn_path, mutant_id, mutation, suite).
 //! `scripts/check_dist_mutants.py` applies each mutation to dist.rs, runs the
@@ -43,6 +43,34 @@
 //! zenith-float-num/src/dist.rs:f_cdf_body            D36 drop parameter check  dist_mutant_kills
 //! zenith-float-num/src/dist.rs:f_pdf_body            D37 drop parameter check  dist_mutant_kills
 //! zenith-float-num/src/dist.rs:f_pdf_body            D38 base 1+ratio*x -> ratio*x dist_mutant_kills
+//! zenith-float-num/src/dist.rs:weibull_pdf_body      D39 support 0 -> 1        dist_mutant_kills
+//! zenith-float-num/src/dist.rs:weibull_pdf_body      D40 exponent k-1 -> k+1   dist_mutant_kills
+//! zenith-float-num/src/dist.rs:weibull_cdf_body      D41 below-support 0 -> 1  dist_mutant_kills
+//! zenith-float-num/src/dist.rs:weibull_cdf_body      D42 drop expm1 sign       dist_mutant_kills
+//! zenith-float-num/src/dist.rs:lognormal_pdf_body    D43 drop x = 0 support    dist_mutant_kills
+//! zenith-float-num/src/dist.rs:lognormal_pdf_body    D44 drop x factor         dist_mutant_kills
+//! zenith-float-num/src/dist.rs:lognormal_cdf_body    D45 below-support 0 -> 1  dist_mutant_kills
+//! zenith-float-num/src/dist.rs:lognormal_cdf_body    D46 swap mu/sigma         dist_mutant_kills
+//! zenith-float-num/src/dist.rs:cauchy_pdf_body       D47 inf density 0 -> 1    dist_mutant_kills
+//! zenith-float-num/src/dist.rs:cauchy_pdf_body       D48 den 1+z^2 -> z^2      dist_mutant_kills
+//! zenith-float-num/src/dist.rs:cauchy_cdf_body       D49 upper tail not complemented dist_mutant_kills
+//! zenith-float-num/src/dist.rs:cauchy_cdf_body       D50 lower tail sign       dist_mutant_kills
+//! zenith-float-num/src/dist.rs:laplace_pdf_body      D51 drop abs              dist_mutant_kills
+//! zenith-float-num/src/dist.rs:laplace_pdf_body      D52 den 2b -> b           dist_mutant_kills
+//! zenith-float-num/src/dist.rs:laplace_cdf_body      D53 lower tail sign       dist_mutant_kills
+//! zenith-float-num/src/dist.rs:laplace_cdf_body      D54 upper tail not complemented dist_mutant_kills
+//! zenith-float-num/src/dist.rs:logistic_pdf_body     D55 swap exponent signs   dist_mutant_kills
+//! zenith-float-num/src/dist.rs:logistic_pdf_body     D56 drop den square       dist_mutant_kills
+//! zenith-float-num/src/dist.rs:logistic_cdf_body     D57 lower form -> upper   dist_mutant_kills
+//! zenith-float-num/src/dist.rs:logistic_cdf_body     D58 upper form -> lower   dist_mutant_kills
+//! zenith-float-num/src/dist.rs:pareto_pdf_body       D59 support 0 -> 1        dist_mutant_kills
+//! zenith-float-num/src/dist.rs:pareto_pdf_body       D60 exponent a+1 -> a     dist_mutant_kills
+//! zenith-float-num/src/dist.rs:pareto_cdf_body       D61 below-support 0 -> 1  dist_mutant_kills
+//! zenith-float-num/src/dist.rs:pareto_cdf_body       D62 log1p -> ln           dist_mutant_kills
+//! zenith-float-num/src/dist.rs:rayleigh_pdf_body     D63 support 0 -> 1        dist_mutant_kills
+//! zenith-float-num/src/dist.rs:rayleigh_pdf_body     D64 head x/sigma^2 -> x/sigma dist_mutant_kills
+//! zenith-float-num/src/dist.rs:rayleigh_cdf_body     D65 below-support 0 -> 1  dist_mutant_kills
+//! zenith-float-num/src/dist.rs:rayleigh_cdf_body     D66 exponent den 2s^2 -> s^2 dist_mutant_kills
 
 use zenith_float_num::{Consts, ExactNum, Radix, RoundingMode, INF_POS};
 
@@ -265,6 +293,164 @@ fn dist_mutant_kill_rows() -> Result<(), Box<dyn std::error::Error>> {
     assert!(
         fc3.compare(&frac(9999, 10000)) == Some(1) && fc3.compare(&one) == Some(-1),
         "D32 {fc3:?}"
+    );
+
+    // D39-D66: elementary kernels. Support ends are the true 0 / 1.
+    assert!(m1.weibull_pdf(&two, &one, P, RM, &mut cc).is_zero(), "D39");
+    assert!(m1.weibull_cdf(&two, &one, P, RM, &mut cc).is_zero(), "D41");
+    assert!(
+        zero.lognormal_pdf(&zero, &one, P, RM, &mut cc).is_zero(),
+        "D43"
+    );
+    assert!(
+        zero.lognormal_cdf(&zero, &one, P, RM, &mut cc).is_zero(),
+        "D45"
+    );
+    assert!(
+        INF_POS.cauchy_pdf(&zero, &one, P, RM, &mut cc).is_zero(),
+        "D47"
+    );
+    assert!(half.pareto_pdf(&one, &two, P, RM, &mut cc).is_zero(), "D59");
+    assert!(half.pareto_cdf(&one, &two, P, RM, &mut cc).is_zero(), "D61");
+    assert!(m1.rayleigh_pdf(&one, P, RM, &mut cc).is_zero(), "D63");
+    assert!(m1.rayleigh_cdf(&one, P, RM, &mut cc).is_zero(), "D65");
+
+    // D40/D42: Weibull(2, 1) pdf(1) = 2/e, CDF(1) = 1 - e^-1.
+    assert!(
+        near(
+            &one.weibull_pdf(&two, &one, P, RM, &mut cc),
+            &ExactNum::mul_ref(&two, &em1, P, RM),
+            200
+        ),
+        "D40"
+    );
+    assert!(
+        near(
+            &one.weibull_cdf(&two, &one, P, RM, &mut cc),
+            &ExactNum::sub_ref(&one, &em1, P, RM),
+            200
+        ),
+        "D42"
+    );
+
+    // D44/D46: log-normal(0, 1) pdf(e) = e^-3/2/sqrt(2 pi) in (0.08, 0.09);
+    // CDF(1) = 1/2 (mu/sigma swap gives Phi(0) at sigma=1, mu=0 only if swapped
+    // values coincide, so use mu=1, sigma=2: CDF(e) = Phi(0) = 1/2).
+    let e = one.exp(P, RM, &mut cc);
+    let lp = e.lognormal_pdf(&zero, &one, P, RM, &mut cc);
+    assert!(
+        lp.compare(&frac(8, 100)) == Some(1) && lp.compare(&frac(9, 100)) == Some(-1),
+        "D44 {lp:?}"
+    );
+    assert!(
+        near(&e.lognormal_cdf(&one, &two, P, RM, &mut cc), &half, 200),
+        "D46"
+    );
+
+    // D48-D50: Cauchy(0, 1) pdf(0) = 1/pi in (0.31, 0.32), CDF(10) in (0.96, 0.97),
+    // CDF(-10) in (0.03, 0.04).
+    let cp = zero.cauchy_pdf(&zero, &one, P, RM, &mut cc);
+    assert!(
+        cp.compare(&frac(31, 100)) == Some(1) && cp.compare(&frac(32, 100)) == Some(-1),
+        "D48 {cp:?}"
+    );
+    let ccdf = n(10).cauchy_cdf(&zero, &one, P, RM, &mut cc);
+    assert!(
+        ccdf.compare(&frac(96, 100)) == Some(1) && ccdf.compare(&frac(97, 100)) == Some(-1),
+        "D49 {ccdf:?}"
+    );
+    let ccdf_lo = n(-10).cauchy_cdf(&zero, &one, P, RM, &mut cc);
+    assert!(
+        ccdf_lo.compare(&frac(3, 100)) == Some(1) && ccdf_lo.compare(&frac(4, 100)) == Some(-1),
+        "D50 {ccdf_lo:?}"
+    );
+
+    // D51-D54: Laplace(0, 1) pdf(-1) = e^-1/2, pdf(0) = 1/2, CDF(-1) = e^-1/2,
+    // CDF(1) = 1 - e^-1/2.
+    let half_em1 = ExactNum::mul_ref(&half, &em1, P, RM);
+    assert!(
+        near(&m1.laplace_pdf(&zero, &one, P, RM, &mut cc), &half_em1, 200),
+        "D51"
+    );
+    assert_eq!(
+        zero.laplace_pdf(&zero, &one, P, RM, &mut cc).compare(&half),
+        Some(0),
+        "D52"
+    );
+    assert!(
+        near(&m1.laplace_cdf(&zero, &one, P, RM, &mut cc), &half_em1, 200),
+        "D53"
+    );
+    assert!(
+        near(
+            &one.laplace_cdf(&zero, &one, P, RM, &mut cc),
+            &ExactNum::sub_ref(&one, &half_em1, P, RM),
+            200
+        ),
+        "D54"
+    );
+
+    // D55-D58: logistic(0, 1) pdf(-1) = pdf(1) in (0.19, 0.20), pdf(0) = 1/4,
+    // CDF(-1) in (0.26, 0.27), CDF(1) in (0.73, 0.74).
+    let gp = m1.logistic_pdf(&zero, &one, P, RM, &mut cc);
+    assert!(
+        gp.compare(&frac(19, 100)) == Some(1) && gp.compare(&frac(20, 100)) == Some(-1),
+        "D55 {gp:?}"
+    );
+    assert!(
+        near(
+            &zero.logistic_pdf(&zero, &one, P, RM, &mut cc),
+            &frac(1, 4),
+            200
+        ),
+        "D56"
+    );
+    let gc_lo = m1.logistic_cdf(&zero, &one, P, RM, &mut cc);
+    assert!(
+        gc_lo.compare(&frac(26, 100)) == Some(1) && gc_lo.compare(&frac(27, 100)) == Some(-1),
+        "D57 {gc_lo:?}"
+    );
+    let gc_hi = one.logistic_cdf(&zero, &one, P, RM, &mut cc);
+    assert!(
+        gc_hi.compare(&frac(73, 100)) == Some(1) && gc_hi.compare(&frac(74, 100)) == Some(-1),
+        "D58 {gc_hi:?}"
+    );
+
+    // D60/D62: Pareto(1, 2) pdf(2) = 1/4, CDF(2) = 3/4.
+    assert!(
+        near(
+            &two.pareto_pdf(&one, &two, P, RM, &mut cc),
+            &frac(1, 4),
+            200
+        ),
+        "D60"
+    );
+    assert!(
+        near(
+            &two.pareto_cdf(&one, &two, P, RM, &mut cc),
+            &frac(3, 4),
+            200
+        ),
+        "D62"
+    );
+
+    // D64/D66: Rayleigh(2) pdf(2) = e^-1/2, CDF(2) = 1 - e^-1/2.
+    let emhalf = frac(-1, 2).exp(P, RM, &mut cc);
+    assert!(
+        near(
+            &two.rayleigh_pdf(&two, P, RM, &mut cc),
+            &ExactNum::mul_ref(&half, &emhalf, P, RM),
+            200
+        ),
+        "D64"
+    );
+    assert!(
+        near(
+            &two.rayleigh_cdf(&two, P, RM, &mut cc),
+            &ExactNum::sub_ref(&one, &emhalf, P, RM),
+            200
+        ),
+        "D66"
     );
     Ok(())
 }
