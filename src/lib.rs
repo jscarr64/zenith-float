@@ -242,6 +242,7 @@ compile_error!("zenith-float requires a 64-bit target (target_pointer_width = 64
 ///  - `poisson_pmf(k, lambda)`, `poisson_cdf(x, lambda)`, `binomial_pmf(k, n, prob)`, `binomial_cdf(x, n, prob)`: discrete PMFs and CDFs.
 ///  - `chi_squared_pdf(x, k)`, `chi_squared_cdf(x, k)`, `student_t_pdf(x, nu)`, `student_t_cdf(x, nu)`: chi-squared and Student-\(t\) densities and CDFs.
 ///  - `exponential_pdf(x, lambda)`, `exponential_cdf(x, lambda)` (rate \(\lambda\)), `uniform_pdf(x, a, b)`, `uniform_cdf(x, a, b)`.
+///  - `f_pdf(x, d1, d2)`, `f_cdf(x, d1, d2)`: F distribution density and CDF.
 ///  - `ldexp(x, n)`, `scalb(x, n)`: `x · 2^n` (`n` is an integer literal or expression).
 ///  - `logb(x)`: `floor(log2(|x|))` as a float.
 ///  - `sinh(x)`: hyperbolic sine of `x`.

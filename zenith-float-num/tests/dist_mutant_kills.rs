@@ -1,4 +1,4 @@
-//! Mutation kill rows for the dist domain contract and Slice A kernels.
+//! Mutation kill rows for the dist domain contract and Slice A-B kernels.
 //!
 //! Manifest (bound-layer column style: fn_path, mutant_id, mutation, suite).
 //! `scripts/check_dist_mutants.py` applies each mutation to dist.rs, runs the
@@ -31,6 +31,18 @@
 //! zenith-float-num/src/dist.rs:beta_cdf_body         D24 above-support 1 -> 0  dist_mutant_kills
 //! zenith-float-num/src/dist.rs:uniform_cdf_body      D25 at/above b 1 -> 0     dist_mutant_kills
 //! zenith-float-num/src/dist.rs:gamma_cdf_body        D26 drop parameter check  dist_mutant_kills
+//! zenith-float-num/src/dist.rs:f_pdf_body            D27 support 0 -> 1        dist_mutant_kills
+//! zenith-float-num/src/dist.rs:f_cdf_body            D28 below-support 0 -> 1  dist_mutant_kills
+//! zenith-float-num/src/dist.rs:f_cdf_body            D29 above-support 1 -> 0  dist_mutant_kills
+//! zenith-float-num/src/dist.rs:f_pdf_body            D30 ratio d1/d2 -> d2/d1  dist_mutant_kills
+//! zenith-float-num/src/dist.rs:f_cdf_body            D31 swap betainc a/b      dist_mutant_kills
+//! zenith-float-num/src/dist.rs:f_cdf_body            D32 upper tail not complemented dist_mutant_kills
+//! zenith-float-num/src/dist.rs:f_pdf_body            D33 exponent d1/2-1 -> d1/2 dist_mutant_kills
+//! zenith-float-num/src/dist.rs:f_cdf_body            D34 z numerator d1x -> x  dist_mutant_kills
+//! zenith-float-num/src/dist.rs:f_pdf_body            D35 -0 counts as below 0  dist_mutant_kills
+//! zenith-float-num/src/dist.rs:f_cdf_body            D36 drop parameter check  dist_mutant_kills
+//! zenith-float-num/src/dist.rs:f_pdf_body            D37 drop parameter check  dist_mutant_kills
+//! zenith-float-num/src/dist.rs:f_pdf_body            D38 base 1+ratio*x -> ratio*x dist_mutant_kills
 
 use zenith_float_num::{Consts, ExactNum, Radix, RoundingMode, INF_POS};
 
@@ -199,6 +211,60 @@ fn dist_mutant_kill_rows() -> Result<(), Box<dyn std::error::Error>> {
         zero.chi_squared_pdf(&two, P, RM, &mut cc).compare(&half),
         Some(0),
         "D19"
+    );
+
+    // D27-D29: F support ends are the true 0 / 1.
+    assert!(m1.f_pdf(&three, &five, P, RM, &mut cc).is_zero(), "D27");
+    assert!(
+        INF_POS.f_pdf(&three, &five, P, RM, &mut cc).is_zero(),
+        "D27"
+    );
+    assert!(m1.f_cdf(&three, &five, P, RM, &mut cc).is_zero(), "D28");
+    assert!(is_one(&INF_POS.f_cdf(&three, &five, P, RM, &mut cc)), "D29");
+
+    // D35: -0 is zero, inside the support: f_pdf(-0; 2, 5) = 1, f_cdf(-0; 2, 5) = 0.
+    assert!(is_one(&neg_zero.f_pdf(&two, &five, P, RM, &mut cc)), "D35");
+    assert!(neg_zero.f_cdf(&two, &five, P, RM, &mut cc).is_zero(), "D35");
+
+    // D36/D37: invalid parameters stay NaN even outside the support.
+    assert!(m1.f_cdf(&three, &m1, P, RM, &mut cc).is_nan(), "D36");
+    assert!(one.f_cdf(&zero, &five, P, RM, &mut cc).is_nan(), "D36");
+    assert!(m1.f_pdf(&zero, &five, P, RM, &mut cc).is_nan(), "D37");
+    assert!(one.f_pdf(&three, &zero, P, RM, &mut cc).is_nan(), "D37");
+
+    // D30/D33/D38: F(5, 10) pdf(5/2) = 0.09359... in (0.09, 0.10);
+    // F(1, 5) pdf(1/4) = 0.65583... in (0.65, 0.66) pins the x exponent.
+    let ten = n(10);
+    let fp = frac(5, 2).f_pdf(&five, &ten, P, RM, &mut cc);
+    assert!(
+        fp.compare(&frac(9, 100)) == Some(1) && fp.compare(&frac(10, 100)) == Some(-1),
+        "D30/D38 {fp:?}"
+    );
+    let fp2 = frac(1, 4).f_pdf(&one, &five, P, RM, &mut cc);
+    assert!(
+        fp2.compare(&frac(65, 100)) == Some(1) && fp2.compare(&frac(66, 100)) == Some(-1),
+        "D33 {fp2:?}"
+    );
+
+    // D31/D34: F(1, 5) CDF(1/4) = 0.36170... in (0.36, 0.37);
+    // F(5, 10) CDF(5/2) = 0.89799... in (0.89, 0.91).
+    let fc = frac(1, 4).f_cdf(&one, &five, P, RM, &mut cc);
+    assert!(
+        fc.compare(&frac(36, 100)) == Some(1) && fc.compare(&frac(37, 100)) == Some(-1),
+        "D31 {fc:?}"
+    );
+    let fc2 = frac(5, 2).f_cdf(&five, &ten, P, RM, &mut cc);
+    assert!(
+        fc2.compare(&frac(89, 100)) == Some(1) && fc2.compare(&frac(91, 100)) == Some(-1),
+        "D34 {fc2:?}"
+    );
+
+    // D32: upper tail is complemented: F(5, 10) CDF(128) = 0.99999999008...,
+    // above 0.9999 but below 1.
+    let fc3 = frac(128, 1).f_cdf(&five, &ten, P, RM, &mut cc);
+    assert!(
+        fc3.compare(&frac(9999, 10000)) == Some(1) && fc3.compare(&one) == Some(-1),
+        "D32 {fc3:?}"
     );
     Ok(())
 }

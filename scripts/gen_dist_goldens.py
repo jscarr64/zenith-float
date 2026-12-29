@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent oracle goldens for the dist kernels (Slice A + the eight present kernels).
+"""Independent oracle goldens for the dist kernels (Slices A-B + the eight present kernels).
 
 mpmath at 80 digits, formulas written from the definitions, independent of the Rust
 kernels: discrete CDFs are direct PMF sums, and the continuous CDFs are cross-checked
@@ -75,6 +75,12 @@ def uniform_pdf(x, a, b):
 def uniform_cdf(x, a, b):
     return (x - a) / (b - a)
 
+def f_pdf(x, d1, d2):
+    return sqrt(((d1 * x) ** d1 * d2 ** d2) / (d1 * x + d2) ** (d1 + d2)) / (x * beta(d1 / 2, d2 / 2))
+
+def f_cdf(x, d1, d2):
+    return betainc(d1 / 2, d2 / 2, 0, d1 * x / (d1 * x + d2), regularized=True)
+
 OPS = {
     "normal_pdf": normal_pdf, "normal_cdf": normal_cdf,
     "gamma_pdf": gamma_pdf, "gamma_cdf": gamma_cdf,
@@ -85,6 +91,7 @@ OPS = {
     "student_t_pdf": t_pdf, "student_t_cdf": t_cdf,
     "exponential_pdf": exp_pdf, "exponential_cdf": exp_cdf,
     "uniform_pdf": uniform_pdf, "uniform_cdf": uniform_cdf,
+    "f_pdf": f_pdf, "f_cdf": f_cdf,
 }
 
 # CDF rows cross-checked by quadrature of the density over the smaller tail:
@@ -93,6 +100,7 @@ QUAD_CHECK = {
     "normal_cdf": ("normal_pdf", -inf, inf), "gamma_cdf": ("gamma_pdf", 0, inf),
     "beta_cdf": ("beta_pdf", 0, 1), "chi_squared_cdf": ("chi_squared_pdf", 0, inf),
     "student_t_cdf": ("student_t_pdf", -inf, inf), "exponential_cdf": ("exponential_pdf", 0, inf),
+    "f_cdf": ("f_pdf", 0, inf),
 }
 
 CASES = [
@@ -143,6 +151,15 @@ CASES = [
     ("uniform_pdf", "-0.5", "-1", "2"),
     ("uniform_cdf", "2", "1", "3"), ("uniform_cdf", "1.5", "1", "3"),
     ("uniform_cdf", "-0.5", "-1", "2"),
+    ("f_pdf", "1", "2", "2"), ("f_pdf", "2.5", "5", "10"),
+    ("f_pdf", "0.25", "1", "5"), ("f_pdf", "4", "10", "5"),
+    ("f_pdf", "0.0078125", "3", "7"), ("f_pdf", "128", "5", "10"),
+    ("f_pdf", "1.5", "0.5", "0.5"), ("f_pdf", "10", "30", "30"),
+    ("f_cdf", "1", "2", "2"), ("f_cdf", "2.5", "5", "10"),
+    ("f_cdf", "0.0078125", "3", "7"), ("f_cdf", "128", "5", "10"),
+    ("f_cdf", "0.25", "1", "5"), ("f_cdf", "4", "10", "5"),
+    ("f_cdf", "0.25", "3", "0.5"), ("f_cdf", "0.5", "30", "30"),
+    ("f_cdf", "1000", "2", "2"), ("f_cdf", "0.001953125", "2", "2"),
 ]
 
 def main():

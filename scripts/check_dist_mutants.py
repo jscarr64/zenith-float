@@ -147,6 +147,81 @@ MUTANTS = [
         let pw = work_p(p);
         let none = RoundingMode::None;
         let t ="""),
+    ("D27", """        if below_zero(self) || self.is_inf() {
+            return zero_at(p);
+        }
+        if self.is_zero() {
+            return match d1.compare""",
+     """        if below_zero(self) || self.is_inf() {
+            return one_at(p);
+        }
+        if self.is_zero() {
+            return match d1.compare"""),
+    ("D28", """        if below_zero(self) {
+            return zero_at(p);
+        }
+        if self.is_inf() {
+            return one_at(p);
+        }
+        if self.is_zero() {
+            return zero_at(p);
+        }""",
+     """        if below_zero(self) {
+            return one_at(p);
+        }
+        if self.is_inf() {
+            return one_at(p);
+        }
+        if self.is_zero() {
+            return zero_at(p);
+        }"""),
+    ("D29", """        if self.is_inf() {
+            return one_at(p);
+        }
+        if self.is_zero() {
+            return zero_at(p);
+        }""",
+     """        if self.is_inf() {
+            return zero_at(p);
+        }
+        if self.is_zero() {
+            return zero_at(p);
+        }"""),
+    ("D30", "let ratio = ExactNum::div_ref_body(d1, d2, pw, none);",
+     "let ratio = ExactNum::div_ref_body(d2, d1, pw, none);"),
+    ("D31", "half_d1\n                .betainc_body(&half_d2, &z, pw, none, cc)",
+     "half_d2\n                .betainc_body(&half_d1, &z, pw, none, cc)"),
+    ("D32", "one_at(pw).sub_body(&tail, p, rm)", "tail.set_prec_val(p, rm)"),
+    ("D33", "let expo = one_at(pw).neg().add_body(&half_d1, pw, none);",
+     "let expo = zero_at(pw).add_body(&half_d1, pw, none);"),
+    ("D34", "let z = ExactNum::div_ref_body(&d1x, &denom, pw, none);",
+     "let z = ExactNum::div_ref_body(self, &denom, pw, none);"),
+    ("D35", """        if below_zero(self) || self.is_inf() {
+            return zero_at(p);
+        }
+        if self.is_zero() {
+            return match d1.compare""",
+     """        if self.is_negative() || self.is_inf() {
+            return zero_at(p);
+        }
+        if self.is_zero() {
+            return match d1.compare"""),
+    ("D36", """        if !finite_pos(d1) || !finite_pos(d2) {
+            return dist_nan();
+        }
+        if below_zero(self) {
+            return zero_at(p);
+        }""",
+     """        if below_zero(self) {
+            return zero_at(p);
+        }"""),
+    ("D37", """        if !finite_pos(d1) || !finite_pos(d2) {
+            return dist_nan();
+        }
+        if below_zero(self) || self.is_inf() {""",
+     """        if below_zero(self) || self.is_inf() {"""),
+    ("D38", "let base = one_at(pw).add_body(&ExactNum::mul_ref_body(&ratio, self, pw, none), pw, none);",
+     "let base = zero_at(pw).add_body(&ExactNum::mul_ref_body(&ratio, self, pw, none), pw, none);"),
 ]
 
 def main():
