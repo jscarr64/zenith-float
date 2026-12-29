@@ -1193,6 +1193,812 @@ impl ExactNum {
                 .set_prec_val(p, rm)
         }
     }
+    /// Weibull density with shape `k` and scale `lambda`:
+    /// \((k/\lambda)(x/\lambda)^{k-1}e^{-(x/\lambda)^k}\).
+    ///
+    /// `self` is \(x\). Support `x ≥ 0`: `x < 0` (or `+∞`) is `0`. At `x = 0` the
+    /// density is `+∞` for `k < 1`, `1/lambda` for `k = 1`, and `0` for `k > 1`.
+    /// `k ≤ 0`, `lambda ≤ 0`, or a non-finite parameter is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `pow` / `exp` at `p + WORD_BIT_SIZE`, one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn weibull_pdf(
+        &self,
+        k: &Self,
+        lambda: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.weibull_pdf_body(k, lambda, p, rm, cc)
+    }
+
+    /// Body of [`Self::weibull_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn weibull_pdf_body(
+        &self,
+        k: &Self,
+        lambda: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || k.is_nan() || lambda.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(k) || !finite_pos(lambda) {
+            return dist_nan();
+        }
+        if below_zero(self) || self.is_inf() {
+            return zero_at(p);
+        }
+        if self.is_zero() {
+            return match k.compare(&one_at(p)) {
+                Some(-1) => crate::INF_POS,
+                Some(0) => one_at(p).div_body(lambda, p, rm),
+                _ => zero_at(p),
+            };
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let t = ExactNum::div_ref_body(self, lambda, pw, none);
+        let km1 = ExactNum::sub_ref_body(k, &one_at(pw), pw, none);
+        let head = ExactNum::div_ref_body(k, lambda, pw, none).mul_body(
+            &t.pow_body(&km1, pw, none, cc),
+            pw,
+            none,
+        );
+        let tail = t.pow_body(k, pw, none, cc).neg().exp_body(pw, none, cc);
+        head.mul_body(&tail, p, rm)
+    }
+
+    /// Weibull CDF with shape `k` and scale `lambda`: \(1-e^{-(x/\lambda)^k}\).
+    ///
+    /// `self` is \(x\). Support `x ≥ 0`: `x < 0` is `0`, `x = +∞` is `1`, `x = 0` is `0`.
+    /// `k ≤ 0`, `lambda ≤ 0`, or a non-finite parameter is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `-expm1(-(x/lambda)^k)` at `p + WORD_BIT_SIZE`, so small CDF values
+    ///   keep full relative accuracy; one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn weibull_cdf(
+        &self,
+        k: &Self,
+        lambda: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.weibull_cdf_body(k, lambda, p, rm, cc)
+    }
+
+    /// Body of [`Self::weibull_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn weibull_cdf_body(
+        &self,
+        k: &Self,
+        lambda: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || k.is_nan() || lambda.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(k) || !finite_pos(lambda) {
+            return dist_nan();
+        }
+        if below_zero(self) {
+            return zero_at(p);
+        }
+        if self.is_inf() {
+            return one_at(p);
+        }
+        if self.is_zero() {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let t = ExactNum::div_ref_body(self, lambda, pw, none);
+        t.pow_body(k, pw, none, cc)
+            .neg()
+            .expm1_body(pw, none, cc)
+            .neg()
+            .set_prec_val(p, rm)
+    }
+
+    /// Log-normal density: \(\exp(-(\ln x-\mu)^2/(2\sigma^2))/(x\sigma\sqrt{2\pi})\).
+    ///
+    /// `self` is \(x\). Support `x > 0`: `x ≤ 0` (or `+∞`) is `0`. A non-finite `mu`,
+    /// `sigma ≤ 0`, or a non-finite `sigma` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `ln` / `exp` / `sqrt` / `π` at `p + WORD_BIT_SIZE`, one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn lognormal_pdf(
+        &self,
+        mu: &Self,
+        sigma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.lognormal_pdf_body(mu, sigma, p, rm, cc)
+    }
+
+    /// Body of [`Self::lognormal_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn lognormal_pdf_body(
+        &self,
+        mu: &Self,
+        sigma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || mu.is_nan() || sigma.is_nan() {
+            return NAN;
+        }
+        if mu.is_inf() || !finite_pos(sigma) {
+            return dist_nan();
+        }
+        if below_zero(self) || self.is_zero() || self.is_inf() {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let two = ExactNum::from_u8_body(2, pw);
+        let z = self.ln_body(pw, none, cc).sub_body(mu, pw, none);
+        let expo = z
+            .sqr_body(pw, none)
+            .div_body(&two.mul_body(&sigma.sqr_body(pw, none), pw, none), pw, none)
+            .neg();
+        let num = expo.exp_body(pw, none, cc);
+        let root_two_pi = ExactNum::from_u8_body(2, pw)
+            .mul_body(&cc.pi_body(pw, none), pw, none)
+            .sqrt_body(pw, none);
+        let den = ExactNum::mul_ref_body(
+            self,
+            &ExactNum::mul_ref_body(sigma, &root_two_pi, pw, none),
+            pw,
+            none,
+        );
+        num.div_body(&den, p, rm)
+    }
+
+    /// Log-normal CDF: \(\Phi((\ln x-\mu)/\sigma)\).
+    ///
+    /// `self` is \(x\). Support `x > 0`: `x ≤ 0` is `0`, `x = +∞` is `1`. A non-finite
+    /// `mu`, `sigma ≤ 0`, or a non-finite `sigma` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `ln` at `p + WORD_BIT_SIZE`, then the existing `normal_cdf` body
+    ///   (erfc form, full relative accuracy in the lower tail).
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no (composite of `ln` and `erfc`).
+    pub fn lognormal_cdf(
+        &self,
+        mu: &Self,
+        sigma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.lognormal_cdf_body(mu, sigma, p, rm, cc)
+    }
+
+    /// Body of [`Self::lognormal_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn lognormal_cdf_body(
+        &self,
+        mu: &Self,
+        sigma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || mu.is_nan() || sigma.is_nan() {
+            return NAN;
+        }
+        if mu.is_inf() || !finite_pos(sigma) {
+            return dist_nan();
+        }
+        if below_zero(self) || self.is_zero() {
+            return zero_at(p);
+        }
+        if self.is_inf() {
+            return one_at(p);
+        }
+        let pw = work_p(p);
+        let lx = self.ln_body(pw, RoundingMode::None, cc);
+        lx.normal_cdf_body(mu, sigma, p, rm, cc)
+    }
+
+    /// Cauchy density with location `x0` and scale `gamma`:
+    /// \(1/(\pi\gamma(1+((x-x_0)/\gamma)^2))\).
+    ///
+    /// `self` is \(x\). Support all reals: `x = ±∞` is `0`. A non-finite `x0`,
+    /// `gamma ≤ 0`, or a non-finite `gamma` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `π` at `p + WORD_BIT_SIZE`, one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn cauchy_pdf(
+        &self,
+        x0: &Self,
+        gamma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.cauchy_pdf_body(x0, gamma, p, rm, cc)
+    }
+
+    /// Body of [`Self::cauchy_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn cauchy_pdf_body(
+        &self,
+        x0: &Self,
+        gamma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || x0.is_nan() || gamma.is_nan() {
+            return NAN;
+        }
+        if x0.is_inf() || !finite_pos(gamma) {
+            return dist_nan();
+        }
+        if self.is_inf() {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let z = ExactNum::sub_ref_body(self, x0, pw, none).div_body(gamma, pw, none);
+        let den = cc.pi_body(pw, none).mul_body(gamma, pw, none).mul_body(
+            &one_at(pw).add_body(&z.sqr_body(pw, none), pw, none),
+            pw,
+            none,
+        );
+        one_at(pw).div_body(&den, p, rm)
+    }
+
+    /// Cauchy CDF with location `x0` and scale `gamma`:
+    /// \(1/2+\arctan((x-x_0)/\gamma)/\pi\).
+    ///
+    /// `self` is \(x\). Support all reals: `x = -∞` is `0`, `x = +∞` is `1`. A
+    /// non-finite `x0`, `gamma ≤ 0`, or a non-finite `gamma` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `atan` at `p + WORD_BIT_SIZE`; past `|z| > 1` the reciprocal
+    ///   argument is used, so the small tail is the computed quantity and neither
+    ///   tail cancels against `1/2`.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no (composite of `atan`).
+    pub fn cauchy_cdf(
+        &self,
+        x0: &Self,
+        gamma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.cauchy_cdf_body(x0, gamma, p, rm, cc)
+    }
+
+    /// Body of [`Self::cauchy_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn cauchy_cdf_body(
+        &self,
+        x0: &Self,
+        gamma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || x0.is_nan() || gamma.is_nan() {
+            return NAN;
+        }
+        if x0.is_inf() || !finite_pos(gamma) {
+            return dist_nan();
+        }
+        if self.is_inf() {
+            return if below_zero(self) { zero_at(p) } else { one_at(p) };
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let z = ExactNum::sub_ref_body(self, x0, pw, none).div_body(gamma, pw, none);
+        let pi = cc.pi_body(pw, none);
+        if z.compare(&one_at(pw)) == Some(1) {
+            let tail = one_at(pw)
+                .div_body(&z, pw, none)
+                .atan_body(pw, none, cc)
+                .div_body(&pi, pw, none);
+            one_at(pw).sub_body(&tail, p, rm)
+        } else if z.compare(&one_at(pw).neg()) == Some(-1) {
+            one_at(pw)
+                .neg()
+                .div_body(&z, pw, none)
+                .atan_body(pw, none, cc)
+                .div_body(&pi, p, rm)
+        } else {
+            let half = one_at(pw).div_body(&ExactNum::from_u8_body(2, pw), pw, none);
+            half.add_body(&z.atan_body(pw, none, cc).div_body(&pi, pw, none), p, rm)
+        }
+    }
+
+    /// Laplace density with location `mu` and scale `b`:
+    /// \(e^{-|x-\mu|/b}/(2b)\).
+    ///
+    /// `self` is \(x\). Support all reals: `x = ±∞` is `0`. A non-finite `mu`,
+    /// `b ≤ 0`, or a non-finite `b` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `exp` at `p + WORD_BIT_SIZE`, one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn laplace_pdf(
+        &self,
+        mu: &Self,
+        b: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.laplace_pdf_body(mu, b, p, rm, cc)
+    }
+
+    /// Body of [`Self::laplace_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn laplace_pdf_body(
+        &self,
+        mu: &Self,
+        b: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || mu.is_nan() || b.is_nan() {
+            return NAN;
+        }
+        if mu.is_inf() || !finite_pos(b) {
+            return dist_nan();
+        }
+        if self.is_inf() {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let d = ExactNum::sub_ref_body(self, mu, pw, none)
+            .abs_ref()
+            .div_body(b, pw, none);
+        let num = d.neg().exp_body(pw, none, cc);
+        num.div_body(&ExactNum::from_u8_body(2, pw).mul_body(b, pw, none), p, rm)
+    }
+
+    /// Laplace CDF with location `mu` and scale `b`: \(e^{(x-\mu)/b}/2\) below
+    /// `mu`, \(1-e^{-(x-\mu)/b}/2\) at and above it.
+    ///
+    /// `self` is \(x\). Support all reals: `x = -∞` is `0`, `x = +∞` is `1`. A
+    /// non-finite `mu`, `b ≤ 0`, or a non-finite `b` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `exp` at `p + WORD_BIT_SIZE`; the lower tail is the computed
+    ///   quantity, never a difference against `1/2`.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn laplace_cdf(
+        &self,
+        mu: &Self,
+        b: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.laplace_cdf_body(mu, b, p, rm, cc)
+    }
+
+    /// Body of [`Self::laplace_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn laplace_cdf_body(
+        &self,
+        mu: &Self,
+        b: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || mu.is_nan() || b.is_nan() {
+            return NAN;
+        }
+        if mu.is_inf() || !finite_pos(b) {
+            return dist_nan();
+        }
+        if self.is_inf() {
+            return if below_zero(self) { zero_at(p) } else { one_at(p) };
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let two = ExactNum::from_u8_body(2, pw);
+        let z = ExactNum::sub_ref_body(self, mu, pw, none).div_body(b, pw, none);
+        if below_zero(&z) {
+            z.exp_body(pw, none, cc).div_body(&two, p, rm)
+        } else {
+            let tail = z.neg().exp_body(pw, none, cc).div_body(&two, pw, none);
+            one_at(pw).sub_body(&tail, p, rm)
+        }
+    }
+
+    /// Logistic density with location `mu` and scale `s`:
+    /// \(e^{-z}/(s(1+e^{-z})^2)\), \(z=(x-\mu)/s\).
+    ///
+    /// `self` is \(x\). Support all reals: `x = ±∞` is `0`. A non-finite `mu`,
+    /// `s ≤ 0`, or a non-finite `s` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `exp` at `p + WORD_BIT_SIZE`; the exponent sign is chosen by the
+    ///   sign of `z`, so the exponential argument is never positive.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn logistic_pdf(
+        &self,
+        mu: &Self,
+        s: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.logistic_pdf_body(mu, s, p, rm, cc)
+    }
+
+    /// Body of [`Self::logistic_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn logistic_pdf_body(
+        &self,
+        mu: &Self,
+        s: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || mu.is_nan() || s.is_nan() {
+            return NAN;
+        }
+        if mu.is_inf() || !finite_pos(s) {
+            return dist_nan();
+        }
+        if self.is_inf() {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let z = ExactNum::sub_ref_body(self, mu, pw, none).div_body(s, pw, none);
+        let e = if below_zero(&z) {
+            z.exp_body(pw, none, cc)
+        } else {
+            z.neg().exp_body(pw, none, cc)
+        };
+        let den = ExactNum::mul_ref_body(
+            s,
+            &one_at(pw).add_body(&e, pw, none).sqr_body(pw, none),
+            pw,
+            none,
+        );
+        e.div_body(&den, p, rm)
+    }
+
+    /// Logistic CDF with location `mu` and scale `s`: \(1/(1+e^{-z})\),
+    /// \(z=(x-\mu)/s\).
+    ///
+    /// `self` is \(x\). Support all reals: `x = -∞` is `0`, `x = +∞` is `1`. A
+    /// non-finite `mu`, `s ≤ 0`, or a non-finite `s` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `exp` at `p + WORD_BIT_SIZE`; below `mu` the form
+    ///   \(e^z/(1+e^z)\) computes the small tail directly.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn logistic_cdf(
+        &self,
+        mu: &Self,
+        s: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.logistic_cdf_body(mu, s, p, rm, cc)
+    }
+
+    /// Body of [`Self::logistic_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn logistic_cdf_body(
+        &self,
+        mu: &Self,
+        s: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || mu.is_nan() || s.is_nan() {
+            return NAN;
+        }
+        if mu.is_inf() || !finite_pos(s) {
+            return dist_nan();
+        }
+        if self.is_inf() {
+            return if below_zero(self) { zero_at(p) } else { one_at(p) };
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let z = ExactNum::sub_ref_body(self, mu, pw, none).div_body(s, pw, none);
+        if below_zero(&z) {
+            let e = z.exp_body(pw, none, cc);
+            let den = one_at(pw).add_body(&e, pw, none);
+            e.div_body(&den, p, rm)
+        } else {
+            let e = z.neg().exp_body(pw, none, cc);
+            one_at(pw).div_body(&one_at(pw).add_body(&e, pw, none), p, rm)
+        }
+    }
+
+    /// Pareto (type I) density with scale `xm` and shape `alpha`:
+    /// \(\alpha x_m^\alpha/x^{\alpha+1}\).
+    ///
+    /// `self` is \(x\). Support `x ≥ xm`: `x < xm` (or `+∞`) is `0`. `xm ≤ 0`,
+    /// `alpha ≤ 0`, or a non-finite parameter is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `pow` at `p + WORD_BIT_SIZE`, one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn pareto_pdf(
+        &self,
+        xm: &Self,
+        alpha: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.pareto_pdf_body(xm, alpha, p, rm, cc)
+    }
+
+    /// Body of [`Self::pareto_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn pareto_pdf_body(
+        &self,
+        xm: &Self,
+        alpha: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || xm.is_nan() || alpha.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(xm) || !finite_pos(alpha) {
+            return dist_nan();
+        }
+        if self.is_inf() || self.compare(xm) == Some(-1) {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let ap1 = ExactNum::add_ref_body(alpha, &one_at(pw), pw, none);
+        let num = ExactNum::mul_ref_body(alpha, &xm.pow_body(alpha, pw, none, cc), pw, none);
+        num.div_body(&self.pow_body(&ap1, pw, none, cc), p, rm)
+    }
+
+    /// Pareto (type I) CDF with scale `xm` and shape `alpha`:
+    /// \(1-(x_m/x)^\alpha\).
+    ///
+    /// `self` is \(x\). Support `x ≥ xm`: `x < xm` is `0`, `x = +∞` is `1`.
+    /// `xm ≤ 0`, `alpha ≤ 0`, or a non-finite parameter is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `-expm1(-alpha * log1p((x - xm)/xm))` at `p + WORD_BIT_SIZE`, so
+    ///   CDF values just above `xm` keep full relative accuracy.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn pareto_cdf(
+        &self,
+        xm: &Self,
+        alpha: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.pareto_cdf_body(xm, alpha, p, rm, cc)
+    }
+
+    /// Body of [`Self::pareto_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn pareto_cdf_body(
+        &self,
+        xm: &Self,
+        alpha: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || xm.is_nan() || alpha.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(xm) || !finite_pos(alpha) {
+            return dist_nan();
+        }
+        if self.is_inf() {
+            return one_at(p);
+        }
+        if self.compare(xm) == Some(-1) {
+            return zero_at(p);
+        }
+        if self.compare(xm) == Some(0) {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let u = ExactNum::sub_ref_body(self, xm, pw, none).div_body(xm, pw, none);
+        let t = ExactNum::mul_ref_body(alpha, &u.log1p_body(pw, none, cc), pw, none);
+        t.neg().expm1_body(pw, none, cc).neg().set_prec_val(p, rm)
+    }
+
+    /// Rayleigh density with scale `sigma`:
+    /// \((x/\sigma^2)e^{-x^2/(2\sigma^2)}\).
+    ///
+    /// `self` is \(x\). Support `x ≥ 0`: `x < 0` (or `+∞`) is `0`, `x = 0` is `0`.
+    /// `sigma ≤ 0` or a non-finite `sigma` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `exp` at `p + WORD_BIT_SIZE`, one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn rayleigh_pdf(&self, sigma: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.rayleigh_pdf_body(sigma, p, rm, cc)
+    }
+
+    /// Body of [`Self::rayleigh_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn rayleigh_pdf_body(
+        &self,
+        sigma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || sigma.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(sigma) {
+            return dist_nan();
+        }
+        if below_zero(self) || self.is_inf() || self.is_zero() {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let sig2 = sigma.sqr_body(pw, none);
+        let expo = self
+            .sqr_body(pw, none)
+            .div_body(
+                &ExactNum::from_u8_body(2, pw).mul_body(&sig2, pw, none),
+                pw,
+                none,
+            )
+            .neg();
+        let head = ExactNum::div_ref_body(self, &sig2, pw, none);
+        head.mul_body(&expo.exp_body(pw, none, cc), p, rm)
+    }
+
+    /// Rayleigh CDF with scale `sigma`: \(1-e^{-x^2/(2\sigma^2)}\).
+    ///
+    /// `self` is \(x\). Support `x ≥ 0`: `x < 0` is `0`, `x = +∞` is `1`, `x = 0` is `0`.
+    /// `sigma ≤ 0` or a non-finite `sigma` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `-expm1(-x^2/(2 sigma^2))` at `p + WORD_BIT_SIZE`, so small CDF
+    ///   values keep full relative accuracy; one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn rayleigh_cdf(&self, sigma: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.rayleigh_cdf_body(sigma, p, rm, cc)
+    }
+
+    /// Body of [`Self::rayleigh_cdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn rayleigh_cdf_body(
+        &self,
+        sigma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || sigma.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(sigma) {
+            return dist_nan();
+        }
+        if below_zero(self) {
+            return zero_at(p);
+        }
+        if self.is_inf() {
+            return one_at(p);
+        }
+        if self.is_zero() {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let sig2 = sigma.sqr_body(pw, none);
+        let t = self.sqr_body(pw, none).div_body(
+            &ExactNum::from_u8_body(2, pw).mul_body(&sig2, pw, none),
+            pw,
+            none,
+        );
+        t.neg().expm1_body(pw, none, cc).neg().set_prec_val(p, rm)
+    }
 }
 
 fn binom_mul(n: &ExactNum, k: &ExactNum, pw: usize) -> ExactNum {
@@ -1676,6 +2482,274 @@ mod tests {
         assert!(one.f_cdf(&three, &crate::INF_POS, p, rm, &mut cc).is_nan());
         assert!(NAN.f_pdf(&three, &five, p, rm, &mut cc).is_nan());
         assert!(NAN.f_cdf(&three, &five, p, rm, &mut cc).is_nan());
+        Ok(())
+    }
+
+    #[test]
+    fn elementary_distributions() -> Result<(), crate::Error> {
+        let p = 256;
+        let rm = RoundingMode::ToEven;
+        let mut cc = Consts::new()?;
+        let zero = ExactNum::from_u8(0, p);
+        let one = ExactNum::from_u8(1, p);
+        let two = ExactNum::from_u8(2, p);
+        let three = ExactNum::from_u8(3, p);
+        let four = ExactNum::from_u8(4, p);
+        let five = ExactNum::from_u8(5, p);
+        let m1 = ExactNum::from_i8(-1, p);
+        let half = ExactNum::div_ref(&one, &two, p, rm);
+        let quarter = ExactNum::div_ref(&one, &four, p, rm);
+        let em1 = m1.exp(p, rm, &mut cc);
+        // Weibull(k=1, lambda=2) is Exp(rate 1/2): pdf(0) = 1/2, CDF(2) = 1 - e^-1.
+        assert!(near(
+            &zero.weibull_pdf(&one, &two, p, rm, &mut cc),
+            &half,
+            p,
+            200
+        ));
+        assert!(near(
+            &two.weibull_cdf(&one, &two, p, rm, &mut cc),
+            &ExactNum::sub_ref(&one, &em1, p, rm),
+            p,
+            200
+        ));
+        // Weibull(k=2, lambda=1): pdf(1) = 2/e, CDF(1) = 1 - e^-1; x=0 density by k vs 1.
+        assert!(near(
+            &one.weibull_pdf(&two, &one, p, rm, &mut cc),
+            &ExactNum::mul_ref(&two, &em1, p, rm),
+            p,
+            200
+        ));
+        assert!(zero.weibull_pdf(&half, &one, p, rm, &mut cc).is_inf());
+        assert!(zero.weibull_pdf(&two, &one, p, rm, &mut cc).is_zero());
+        assert!(m1.weibull_pdf(&two, &one, p, rm, &mut cc).is_zero());
+        assert!(m1.weibull_cdf(&two, &one, p, rm, &mut cc).is_zero());
+        assert!(crate::INF_POS
+            .weibull_pdf(&two, &one, p, rm, &mut cc)
+            .is_zero());
+        assert_eq!(
+            crate::INF_POS
+                .weibull_cdf(&two, &one, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        assert!(m1.weibull_pdf(&zero, &one, p, rm, &mut cc).is_nan());
+        assert!(one
+            .weibull_cdf(&two, &crate::INF_POS, p, rm, &mut cc)
+            .is_nan());
+        // Log-normal(mu=0, sigma=1): pdf(1) = 1/sqrt(2 pi), CDF(1) = 1/2, CDF(e) = Phi(1).
+        let want = ExactNum::div_ref(
+            &one,
+            &ExactNum::mul_ref(&two, &cc.pi(p, rm), p, rm).sqrt(p, rm),
+            p,
+            rm,
+        );
+        assert!(near(
+            &one.lognormal_pdf(&zero, &one, p, rm, &mut cc),
+            &want,
+            p,
+            200
+        ));
+        assert!(near(
+            &one.lognormal_cdf(&zero, &one, p, rm, &mut cc),
+            &half,
+            p,
+            200
+        ));
+        let e = one.exp(p, rm, &mut cc);
+        assert!(near(
+            &e.lognormal_cdf(&zero, &one, p, rm, &mut cc),
+            &one.normal_cdf(&zero, &one, p, rm, &mut cc),
+            p,
+            200
+        ));
+        assert!(zero.lognormal_pdf(&zero, &one, p, rm, &mut cc).is_zero());
+        assert!(zero.lognormal_cdf(&zero, &one, p, rm, &mut cc).is_zero());
+        assert!(m1.lognormal_cdf(&zero, &one, p, rm, &mut cc).is_zero());
+        assert_eq!(
+            crate::INF_POS
+                .lognormal_cdf(&zero, &one, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        assert!(m1
+            .lognormal_pdf(&crate::INF_POS, &one, p, rm, &mut cc)
+            .is_nan());
+        assert!(one.lognormal_cdf(&zero, &zero, p, rm, &mut cc).is_nan());
+        // Cauchy(x0=0, gamma=1): pdf(0) = 1/pi, CDF(0) = 1/2, CDF(1) = 3/4, CDF(-1) = 1/4.
+        let inv_pi = ExactNum::div_ref(&one, &cc.pi(p, rm), p, rm);
+        assert!(near(
+            &zero.cauchy_pdf(&zero, &one, p, rm, &mut cc),
+            &inv_pi,
+            p,
+            200
+        ));
+        assert!(near(
+            &zero.cauchy_cdf(&zero, &one, p, rm, &mut cc),
+            &half,
+            p,
+            200
+        ));
+        let three_quarter = ExactNum::div_ref(&three, &four, p, rm);
+        assert!(near(
+            &one.cauchy_cdf(&zero, &one, p, rm, &mut cc),
+            &three_quarter,
+            p,
+            200
+        ));
+        assert!(near(
+            &m1.cauchy_cdf(&zero, &one, p, rm, &mut cc),
+            &quarter,
+            p,
+            200
+        ));
+        // Symmetry: CDF(x) + CDF(-x) = 1 in the reciprocal-argument region.
+        let lo = ExactNum::from_i8(-10, p).cauchy_cdf(&zero, &one, p, rm, &mut cc);
+        let hi = ExactNum::from_u8(10, p).cauchy_cdf(&zero, &one, p, rm, &mut cc);
+        assert!(near(&lo.add(&hi, p, rm), &one, p, 200));
+        assert!(crate::INF_POS
+            .cauchy_pdf(&zero, &one, p, rm, &mut cc)
+            .is_zero());
+        assert!(crate::INF_NEG
+            .cauchy_cdf(&zero, &one, p, rm, &mut cc)
+            .is_zero());
+        assert_eq!(
+            crate::INF_POS
+                .cauchy_cdf(&zero, &one, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        assert!(one.cauchy_pdf(&zero, &zero, p, rm, &mut cc).is_nan());
+        assert!(one
+            .cauchy_cdf(&crate::INF_NEG, &one, p, rm, &mut cc)
+            .is_nan());
+        // Laplace(mu=0, b=1): pdf(0) = 1/2, CDF(0) = 1/2, CDF(-1) = e^-1/2, CDF(1) = 1 - e^-1/2.
+        assert!(near(
+            &zero.laplace_pdf(&zero, &one, p, rm, &mut cc),
+            &half,
+            p,
+            200
+        ));
+        assert!(near(
+            &zero.laplace_cdf(&zero, &one, p, rm, &mut cc),
+            &half,
+            p,
+            200
+        ));
+        let half_em1 = ExactNum::mul_ref(&half, &em1, p, rm);
+        assert!(near(
+            &m1.laplace_cdf(&zero, &one, p, rm, &mut cc),
+            &half_em1,
+            p,
+            200
+        ));
+        assert!(near(
+            &one.laplace_cdf(&zero, &one, p, rm, &mut cc),
+            &ExactNum::sub_ref(&one, &half_em1, p, rm),
+            p,
+            200
+        ));
+        assert!(crate::INF_NEG
+            .laplace_cdf(&zero, &one, p, rm, &mut cc)
+            .is_zero());
+        assert!(one.laplace_pdf(&zero, &m1, p, rm, &mut cc).is_nan());
+        // Logistic(mu=0, s=1): pdf(0) = 1/4, CDF(0) = 1/2, CDF(1) = 1/(1+e^-1).
+        assert!(near(
+            &zero.logistic_pdf(&zero, &one, p, rm, &mut cc),
+            &quarter,
+            p,
+            200
+        ));
+        assert!(near(
+            &zero.logistic_cdf(&zero, &one, p, rm, &mut cc),
+            &half,
+            p,
+            200
+        ));
+        let want = ExactNum::div_ref(&one, &ExactNum::add_ref(&one, &em1, p, rm), p, rm);
+        assert!(near(
+            &one.logistic_cdf(&zero, &one, p, rm, &mut cc),
+            &want,
+            p,
+            200
+        ));
+        let lo = ExactNum::from_i8(-30, p).logistic_cdf(&zero, &one, p, rm, &mut cc);
+        let hi = ExactNum::from_u8(30, p).logistic_cdf(&zero, &one, p, rm, &mut cc);
+        assert!(near(&lo.add(&hi, p, rm), &one, p, 200));
+        assert!(crate::INF_POS
+            .logistic_pdf(&zero, &one, p, rm, &mut cc)
+            .is_zero());
+        assert!(crate::INF_NEG
+            .logistic_cdf(&zero, &one, p, rm, &mut cc)
+            .is_zero());
+        assert!(one.logistic_cdf(&zero, &zero, p, rm, &mut cc).is_nan());
+        // Pareto(xm=1, alpha=2): pdf(1) = 2, pdf(2) = 1/4, CDF(1) = 0, CDF(2) = 3/4.
+        assert!(near(
+            &one.pareto_pdf(&one, &two, p, rm, &mut cc),
+            &two,
+            p,
+            200
+        ));
+        assert!(near(
+            &two.pareto_pdf(&one, &two, p, rm, &mut cc),
+            &quarter,
+            p,
+            200
+        ));
+        assert!(one.pareto_cdf(&one, &two, p, rm, &mut cc).is_zero());
+        assert!(near(
+            &two.pareto_cdf(&one, &two, p, rm, &mut cc),
+            &three_quarter,
+            p,
+            200
+        ));
+        assert!(half.pareto_pdf(&one, &two, p, rm, &mut cc).is_zero());
+        assert!(half.pareto_cdf(&one, &two, p, rm, &mut cc).is_zero());
+        assert!(m1.pareto_cdf(&one, &two, p, rm, &mut cc).is_zero());
+        assert_eq!(
+            crate::INF_POS
+                .pareto_cdf(&one, &two, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        assert!(half.pareto_pdf(&zero, &two, p, rm, &mut cc).is_nan());
+        assert!(two
+            .pareto_cdf(&one, &crate::INF_POS, p, rm, &mut cc)
+            .is_nan());
+        // Rayleigh(sigma=1): pdf(1) = e^-1/2, CDF(1) = 1 - e^-1/2; Weibull(k=2,
+        // lambda=sqrt(2)) is Rayleigh(sigma=1).
+        let emhalf = half.neg().exp(p, rm, &mut cc);
+        assert!(near(
+            &one.rayleigh_pdf(&one, p, rm, &mut cc),
+            &emhalf,
+            p,
+            200
+        ));
+        assert!(near(
+            &one.rayleigh_cdf(&one, p, rm, &mut cc),
+            &ExactNum::sub_ref(&one, &emhalf, p, rm),
+            p,
+            200
+        ));
+        let sqrt2 = two.sqrt(p, rm);
+        assert!(near(
+            &three.rayleigh_cdf(&one, p, rm, &mut cc),
+            &three.weibull_cdf(&two, &sqrt2, p, rm, &mut cc),
+            p,
+            200
+        ));
+        assert!(zero.rayleigh_pdf(&one, p, rm, &mut cc).is_zero());
+        assert!(zero.rayleigh_cdf(&one, p, rm, &mut cc).is_zero());
+        assert!(m1.rayleigh_pdf(&one, p, rm, &mut cc).is_zero());
+        assert!(m1.rayleigh_cdf(&five, p, rm, &mut cc).is_zero());
+        assert_eq!(
+            crate::INF_POS
+                .rayleigh_cdf(&one, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        assert!(m1.rayleigh_pdf(&zero, p, rm, &mut cc).is_nan());
+        assert!(NAN.rayleigh_cdf(&one, p, rm, &mut cc).is_nan());
         Ok(())
     }
 }

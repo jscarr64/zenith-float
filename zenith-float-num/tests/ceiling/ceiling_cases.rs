@@ -159,6 +159,8 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::bi_prime", false),
     ("ExactNum::binomial_cdf", false),
     ("ExactNum::binomial_pmf", false),
+    ("ExactNum::cauchy_cdf", false),
+    ("ExactNum::cauchy_pdf", false),
     ("ExactNum::cbrt", false),
     ("ExactNum::chebyshev_t", false),
     ("ExactNum::chebyshev_u", false),
@@ -256,6 +258,8 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::laguerre", false),
     ("ExactNum::lambert_w0", false),
     ("ExactNum::lambert_wm1", false),
+    ("ExactNum::laplace_cdf", false),
+    ("ExactNum::laplace_pdf", false),
     ("ExactNum::ldexp", false),
     ("ExactNum::ldexp_ref", false),
     ("ExactNum::legendre_p", false),
@@ -267,6 +271,10 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::log1p", false),
     ("ExactNum::log2", false),
     ("ExactNum::logb", false),
+    ("ExactNum::logistic_cdf", false),
+    ("ExactNum::logistic_pdf", false),
+    ("ExactNum::lognormal_cdf", false),
+    ("ExactNum::lognormal_pdf", false),
     ("ExactNum::max_value", false),
     ("ExactNum::min_positive", false),
     ("ExactNum::min_positive_normal", false),
@@ -281,6 +289,8 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::normal_pdf", false),
     ("ExactNum::nth_root", false),
     ("ExactNum::parse", true),
+    ("ExactNum::pareto_cdf", false),
+    ("ExactNum::pareto_pdf", false),
     ("ExactNum::poisson_cdf", false),
     ("ExactNum::poisson_pmf", false),
     ("ExactNum::polygamma", false),
@@ -290,6 +300,8 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::pow2", false),
     ("ExactNum::powi", false),
     ("ExactNum::powsi", false),
+    ("ExactNum::rayleigh_cdf", false),
+    ("ExactNum::rayleigh_pdf", false),
     ("ExactNum::reciprocal", false),
     ("ExactNum::rem_pi", false),
     ("ExactNum::riemann_zeta", false),
@@ -317,6 +329,8 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::uniform_cdf", false),
     ("ExactNum::uniform_pdf", false),
     ("ExactNum::weber_e", false),
+    ("ExactNum::weibull_cdf", false),
+    ("ExactNum::weibull_pdf", false),
     ("ExactNumArray::acos", false),
     ("ExactNumArray::acosh", false),
     ("ExactNumArray::ai", false),
@@ -766,6 +780,8 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::binomial_pmf" => {
             show(&x0.binomial_pmf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
         }
+        "ExactNum::cauchy_cdf" => show(&x0.cauchy_cdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::cauchy_pdf" => show(&x0.cauchy_pdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::cbrt" => show(&x0.cbrt(p, RoundingMode::ToEven)),
         "ExactNum::chebyshev_t" => show(&x0.chebyshev_t(3, p, RoundingMode::ToEven)),
         "ExactNum::chebyshev_u" => show(&x0.chebyshev_u(3, p, RoundingMode::ToEven)),
@@ -912,6 +928,12 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::laguerre" => show(&x0.laguerre(3, p, RoundingMode::ToEven)),
         "ExactNum::lambert_w0" => show(&x0.lambert_w0(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::lambert_wm1" => show(&x0.lambert_wm1(p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::laplace_cdf" => {
+            show(&x0.laplace_cdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::laplace_pdf" => {
+            show(&x0.laplace_pdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNum::ldexp" => show(&fx_x0().ldexp(1, p, RoundingMode::ToEven)),
         "ExactNum::ldexp_ref" => show(&x0.ldexp_ref(1, p, RoundingMode::ToEven)),
         "ExactNum::legendre_p" => show(&x0.legendre_p(3, p, RoundingMode::ToEven)),
@@ -923,6 +945,18 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::log1p" => show(&x0.log1p(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::log2" => show(&x0.log2(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::logb" => show(&x0.logb(p, RoundingMode::ToEven)),
+        "ExactNum::logistic_cdf" => {
+            show(&x0.logistic_cdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::logistic_pdf" => {
+            show(&x0.logistic_pdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::lognormal_cdf" => {
+            show(&x0.lognormal_cdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::lognormal_pdf" => {
+            show(&x0.lognormal_pdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNum::max_value" => show(&ExactNum::max_value(p)),
         "ExactNum::min_positive" => show(&ExactNum::min_positive(p)),
         "ExactNum::min_positive_normal" => show(&ExactNum::min_positive_normal(p)),
@@ -936,6 +970,8 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::normal_cdf" => show(&x0.normal_cdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::normal_pdf" => show(&x0.normal_pdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::nth_root" => show(&x0.nth_root(3, p, RoundingMode::ToEven)),
+        "ExactNum::pareto_cdf" => show(&x0.pareto_cdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::pareto_pdf" => show(&x0.pareto_pdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::parse" => show(&ExactNum::parse(
             "1.5",
             Radix::Dec,
@@ -957,6 +993,8 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::pow2" => show(&ExactNum::pow2(1, p)),
         "ExactNum::powi" => show(&x0.powi(3, p, RoundingMode::ToEven)),
         "ExactNum::powsi" => show(&x0.powsi(1, p, RoundingMode::ToEven)),
+        "ExactNum::rayleigh_cdf" => show(&x0.rayleigh_cdf(&x0, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::rayleigh_pdf" => show(&x0.rayleigh_pdf(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::reciprocal" => show(&x0.reciprocal(p, RoundingMode::ToEven)),
         "ExactNum::rem_pi" => show(&x0.rem_pi(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::riemann_zeta" => show(&x0.riemann_zeta(p, RoundingMode::ToEven, &mut cc)),
@@ -991,6 +1029,12 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
             show(&x0.uniform_pdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
         }
         "ExactNum::weber_e" => show(&x0.weber_e(&x0, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::weibull_cdf" => {
+            show(&x0.weibull_cdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::weibull_pdf" => {
+            show(&x0.weibull_pdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNumArray::acos" => show(&arr.acos(p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::acosh" => show(&arr.acosh(p, RoundingMode::ToEven, &mut cc)),
         "ExactNumArray::ai" => show(&arr.ai(p, RoundingMode::ToEven, &mut cc)),
