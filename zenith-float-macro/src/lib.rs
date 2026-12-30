@@ -411,7 +411,7 @@ fn traverse_call(
     err: &mut Vec<usize>,
     cc: &mut Consts,
 ) -> Result<TokenStream, Error> {
-    let errmes = "unexpected function name. Only \"recip\", \"sqrt\", \"cbrt\", \"root\", \"ln\", \"log2\", \"log10\", \"log\", \"log1p\", \"exp\", \"exp2\", \"exp10\", \"expm1\", \"pow\", \"rem_pi\", \"sin\", \"cos\", \"tan\", \"asin\", \"acos\", \"atan\", \"atan2\", \"hypot\", \"fma\", \"mul_add\", \"sinh\", \"cosh\", \"tanh\", \"asinh\", \"acosh\", \"atanh\", \"erf\", \"erfc\", \"gamma\", \"ln_gamma\", \"digamma\", \"gammainc\", \"gammainc_upper\", \"ei\", \"si\", \"ci\", \"li\", \"fresnel_s\", \"fresnel_c\", \"ai\", \"bi\", \"bessel_j\", \"bessel_j_nu\", \"bessel_y\", \"bessel_i\", \"bessel_k\", \"elliptic_k\", \"elliptic_e\", \"elliptic_e_inc\", \"elliptic_f\", \"elliptic_pi\", \"elliptic_pi_inc\", \"jacobi_am\", \"jacobi_sn\", \"jacobi_cn\", \"jacobi_dn\", \"jacobi_cd\", \"jacobi_ns\", \"jacobi_nc\", \"jacobi_nd\", \"jacobi_sc\", \"jacobi_sd\", \"jacobi_cs\", \"jacobi_ds\", \"jacobi_dc\", \"legendre_p\", \"legendre_p_assoc\", \"hypergeom_2f1\", \"betainc\", \"normal_pdf\", \"normal_cdf\", \"gamma_pdf\", \"gamma_cdf\", \"beta_pdf\", \"beta_cdf\", \"poisson_pmf\", \"poisson_cdf\", \"binomial_pmf\", \"binomial_cdf\", \"chi_squared_cdf\", \"chi_squared_pdf\", \"student_t_pdf\", \"student_t_cdf\", \"exponential_pdf\", \"exponential_cdf\", \"uniform_pdf\", \"uniform_cdf\", \"f_pdf\", \"f_cdf\", \"weibull_pdf\", \"weibull_cdf\", \"lognormal_pdf\", \"lognormal_cdf\", \"cauchy_pdf\", \"cauchy_cdf\", \"laplace_pdf\", \"laplace_cdf\", \"logistic_pdf\", \"logistic_cdf\", \"pareto_pdf\", \"pareto_cdf\", \"rayleigh_pdf\", \"rayleigh_cdf\", \"ldexp\", \"scalb\", \"logb\", \"scorer_gi\", \"scorer_hi\", \"kelvin_ber\", \"kelvin_bei\", \"kelvin_ker\", \"kelvin_kei\", \"struve_h\", \"anger_j\", \"weber_e\", \"clausen_cl2\", \"clausen_cl3\", \"barnes_g\", \"riemann_zeta\", \"hurwitz_zeta\", \"lambert_w0\", \"lambert_wm1\", \"jacobi_arcsn\", \"jacobi_arccn\", \"jacobi_arcdn\" are allowed.";
+    let errmes = "unexpected function name. Only \"recip\", \"sqrt\", \"cbrt\", \"root\", \"ln\", \"log2\", \"log10\", \"log\", \"log1p\", \"exp\", \"exp2\", \"exp10\", \"expm1\", \"pow\", \"rem_pi\", \"sin\", \"cos\", \"tan\", \"asin\", \"acos\", \"atan\", \"atan2\", \"hypot\", \"fma\", \"mul_add\", \"sinh\", \"cosh\", \"tanh\", \"asinh\", \"acosh\", \"atanh\", \"erf\", \"erfc\", \"gamma\", \"ln_gamma\", \"digamma\", \"gammainc\", \"gammainc_upper\", \"ei\", \"si\", \"ci\", \"li\", \"fresnel_s\", \"fresnel_c\", \"ai\", \"bi\", \"bessel_j\", \"bessel_j_nu\", \"bessel_y\", \"bessel_i\", \"bessel_k\", \"elliptic_k\", \"elliptic_e\", \"elliptic_e_inc\", \"elliptic_f\", \"elliptic_pi\", \"elliptic_pi_inc\", \"jacobi_am\", \"jacobi_sn\", \"jacobi_cn\", \"jacobi_dn\", \"jacobi_cd\", \"jacobi_ns\", \"jacobi_nc\", \"jacobi_nd\", \"jacobi_sc\", \"jacobi_sd\", \"jacobi_cs\", \"jacobi_ds\", \"jacobi_dc\", \"legendre_p\", \"legendre_p_assoc\", \"hypergeom_2f1\", \"betainc\", \"normal_pdf\", \"normal_cdf\", \"gamma_pdf\", \"gamma_cdf\", \"beta_pdf\", \"beta_cdf\", \"poisson_pmf\", \"poisson_cdf\", \"binomial_pmf\", \"binomial_cdf\", \"chi_squared_cdf\", \"chi_squared_pdf\", \"student_t_pdf\", \"student_t_cdf\", \"exponential_pdf\", \"exponential_cdf\", \"uniform_pdf\", \"uniform_cdf\", \"f_pdf\", \"f_cdf\", \"weibull_pdf\", \"weibull_cdf\", \"lognormal_pdf\", \"lognormal_cdf\", \"cauchy_pdf\", \"cauchy_cdf\", \"laplace_pdf\", \"laplace_cdf\", \"logistic_pdf\", \"logistic_cdf\", \"pareto_pdf\", \"pareto_cdf\", \"rayleigh_pdf\", \"rayleigh_cdf\", \"geometric_pmf\", \"geometric_cdf\", \"negative_binomial_pmf\", \"negative_binomial_cdf\", \"hypergeometric_pmf\", \"hypergeometric_cdf\", \"ldexp\", \"scalb\", \"logb\", \"scorer_gi\", \"scorer_hi\", \"kelvin_ber\", \"kelvin_bei\", \"kelvin_ker\", \"kelvin_kei\", \"struve_h\", \"anger_j\", \"weber_e\", \"clausen_cl2\", \"clausen_cl3\", \"barnes_g\", \"riemann_zeta\", \"hurwitz_zeta\", \"lambert_w0\", \"lambert_wm1\", \"jacobi_arcsn\", \"jacobi_arccn\", \"jacobi_arcdn\" are allowed.";
 
     if let Expr::Path(fun) = expr.func.as_ref() {
         if let Some(fname) = fun.path.get_ident() {
@@ -1175,6 +1175,52 @@ fn traverse_call(
                     err,
                     cc,
                     true,
+                ),
+                "geometric_pmf" => two_arg_fun(
+                    quote!(zenith_float::ExactNum::geometric_pmf),
+                    expr,
+                    EXPONENT_BIT_SIZE + 1,
+                    err,
+                    cc,
+                    true,
+                ),
+                "geometric_cdf" => two_arg_fun(
+                    quote!(zenith_float::ExactNum::geometric_cdf),
+                    expr,
+                    EXPONENT_BIT_SIZE + 1,
+                    err,
+                    cc,
+                    true,
+                ),
+                "negative_binomial_pmf" => three_arg_fun(
+                    quote!(zenith_float::ExactNum::negative_binomial_pmf),
+                    expr,
+                    EXPONENT_BIT_SIZE + 1,
+                    err,
+                    cc,
+                    true,
+                ),
+                "negative_binomial_cdf" => three_arg_fun(
+                    quote!(zenith_float::ExactNum::negative_binomial_cdf),
+                    expr,
+                    EXPONENT_BIT_SIZE + 1,
+                    err,
+                    cc,
+                    true,
+                ),
+                "hypergeometric_pmf" => four_arg_fun(
+                    quote!(zenith_float::ExactNum::hypergeometric_pmf),
+                    expr,
+                    EXPONENT_BIT_SIZE + 1,
+                    err,
+                    cc,
+                ),
+                "hypergeometric_cdf" => four_arg_fun(
+                    quote!(zenith_float::ExactNum::hypergeometric_cdf),
+                    expr,
+                    EXPONENT_BIT_SIZE + 1,
+                    err,
+                    cc,
                 ),
                 "ldexp" => ldexp_fun(expr, 2, err, cc, false),
                 "scalb" => ldexp_fun(expr, 2, err, cc, true),

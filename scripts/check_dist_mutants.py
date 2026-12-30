@@ -37,10 +37,16 @@ MUTANTS = [
         let none = RoundingMode::None;
         let am1"""),
     ("D02", "if below_zero(self) || gt_one(self, p) {", "if below_zero(self) {"),
-    ("D03", """        if !nn_int(self) {
+    ("D03", """        if below_zero(lambda) || lambda.is_inf() {
+            return dist_nan();
+        }
+        if !nn_int(self) {
             return zero_at(p);
         }""",
-     """        if !nn_int(self) {
+     """        if below_zero(lambda) || lambda.is_inf() {
+            return dist_nan();
+        }
+        if !nn_int(self) {
             return dist_nan();
         }"""),
     ("D04", "if !nn_int(self) || matches!(self.compare(n), Some(c) if c > 0) {",
@@ -78,8 +84,10 @@ MUTANTS = [
         } else {"""),
     ("D10", "let half_nu = ExactNum::div_ref_body(nu, &two, pw, none);",
      "let half_nu = ExactNum::div_ref_body(nu, &one_at(pw), pw, none);"),
-    ("D11", "let kp1 = one_at(pw).add_body(&self.floor_ref(), pw, none);",
-     "let kp1 = self.floor_ref();"),
+    ("D11", """        let kp1 = one_at(pw).add_body(&self.floor_ref(), pw, none);
+        kp1.gammainc_upper_body(lambda, pw, none, cc)""",
+     """        let kp1 = self.floor_ref();
+        kp1.gammainc_upper_body(lambda, pw, none, cc)"""),
     ("D12", "kp1.gammainc_upper_body(lambda, pw, none, cc)",
      "kp1.gammainc_body(lambda, pw, none, cc)"),
     ("D13", "a.betainc_body(&b, &x, pw, none, cc)", "b.betainc_body(&a, &x, pw, none, cc)"),
@@ -112,8 +120,10 @@ MUTANTS = [
         let none = RoundingMode::None;
         let one = ExactNum::from_u8_body(1, pw);"""),
     ("D22", "matches!(k.compare(n), Some(c) if c >= 0)", "matches!(k.compare(n), Some(c) if c > 0)"),
-    ("D23", "let kp1 = one_at(pw).add_body(&self.floor_ref(), pw, none);",
-     "let kp1 = one_at(pw).add_body(self, pw, none);"),
+    ("D23", """        let kp1 = one_at(pw).add_body(&self.floor_ref(), pw, none);
+        kp1.gammainc_upper_body(lambda, pw, none, cc)""",
+     """        let kp1 = one_at(pw).add_body(self, pw, none);
+        kp1.gammainc_upper_body(lambda, pw, none, cc)"""),
     ("D24", """        if gt_one(self, p) {
             return one_at(p);
         }""",
@@ -449,6 +459,66 @@ MUTANTS = [
             none,
         );
         t.neg().expm1_body(pw, none, cc)"""),
+    ("D67", "let tail = ExactNum::mul_ref_body(self, &lq, pw, none).exp_body(pw, none, cc);",
+     "let tail = ExactNum::mul_ref_body(&one_at(pw), &lq, pw, none).exp_body(pw, none, cc);"),
+    ("D68", "ExactNum::mul_ref_body(prob, &tail, p, rm)",
+     "ExactNum::mul_ref_body(&one_at(pw), &tail, p, rm)"),
+    ("D69", """        let kp1 = one_at(pw).add_body(&self.floor_ref(), pw, none);
+        let lq = prob.neg_ref().log1p_body(pw, none, cc);""",
+     """        let kp1 = self.floor_ref();
+        let lq = prob.neg_ref().log1p_body(pw, none, cc);"""),
+    ("D70", """        kp1.mul_body(&lq, pw, none)
+            .expm1_body(pw, none, cc)
+            .neg()
+            .set_prec_val(p, rm)""",
+     """        kp1.mul_body(&lq, pw, none)
+            .expm1_body(pw, none, cc)
+            .set_prec_val(p, rm)"""),
+    ("D71", ".sub_body(&r.ln_gamma_body(pw, none, cc), pw, none)",
+     ".add_body(&r.ln_gamma_body(pw, none, cc), pw, none)"),
+    ("D72", "let lp = ExactNum::mul_ref_body(r, &prob.ln_body(pw, none, cc), pw, none);",
+     "let lp = ExactNum::mul_ref_body(self, &prob.ln_body(pw, none, cc), pw, none);"),
+    ("D73", "r.betainc_body(&kp1, prob, pw, none, cc)",
+     "kp1.betainc_body(r, prob, pw, none, cc)"),
+    ("D74", """        let kp1 = one_at(pw).add_body(&self.floor_ref(), pw, none);
+        r.betainc_body(&kp1, prob, pw, none, cc)""",
+     """        let kp1 = self.floor_ref();
+        r.betainc_body(&kp1, prob, pw, none, cc)"""),
+    ("D75", "binom_mul(successes, self, pw)", "binom_mul(draws, self, pw)"),
+    ("D76", ".div_body(&binom_mul(population, draws, pw), p, rm)",
+     ".div_body(&binom_mul(population, successes, pw), p, rm)"),
+    ("D77", "let num = ExactNum::sub_ref_body(successes, &k, pw, none)",
+     "let num = ExactNum::sub_ref_body(draws, &k, pw, none)"),
+    ("D78", "let den_tail = ExactNum::sub_ref_body(&failures, draws, pw, none)",
+     "let den_tail = ExactNum::sub_ref_body(&failures, successes, pw, none)"),
+    ("D79", """        if prob.compare(&one_at(p)) == Some(0) {
+            return if self.is_zero() { one_at(p) } else { zero_at(p) };
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let lq = prob.neg_ref().log1p_body(pw, none, cc);""",
+     """        if prob.compare(&one_at(p)) == Some(0) {
+            return if self.is_zero() { zero_at(p) } else { one_at(p) };
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let lq = prob.neg_ref().log1p_body(pw, none, cc);"""),
+    ("D80", "|| matches!(self.compare(hi), Some(c) if c > 0)",
+     "|| matches!(self.compare(hi), Some(c) if c < 0)"),
+    ("D81", """        if matches!(k_top.compare(hi), Some(c) if c >= 0) {
+            return one_at(p);
+        }""",
+     """        if matches!(k_top.compare(hi), Some(c) if c >= 0) {
+            return zero_at(p);
+        }"""),
+    ("D82", """        if !finite_pos(r) || below_zero(prob) || gt_one(prob, p) {
+            return dist_nan();
+        }
+        if !nn_int(self) {""",
+     """        if below_zero(prob) || gt_one(prob, p) {
+            return dist_nan();
+        }
+        if !nn_int(self) {"""),
 ]
 
 def main():
