@@ -5,6 +5,10 @@
 //! parameters (a non-positive shape or scale, a probability outside `[0, 1]`, ...) and NaN
 //! inputs remain NaN; parameter validation wins over the support check, so a call with both
 //! an invalid parameter and an out-of-support `x` is NaN.
+//!
+//! Quantile kernels take the probability `q` as `self` (Jeff 2026-12-30): `q` outside
+//! `[0, 1]` is NaN, `q = 0` and `q = 1` are the support bounds (finite where the support
+//! is bounded, `±∞` where it is not), and parameter validation wins over the `q` check.
 
 use crate::defs::WORD_BIT_SIZE;
 use crate::Consts;
@@ -46,6 +50,11 @@ fn one_at(p: usize) -> ExactNum {
 
 fn gt_one(x: &ExactNum, p: usize) -> bool {
     matches!(x.compare(&one_at(p)), Some(c) if c > 0)
+}
+
+/// Quantile probability outside `[0, 1]`: `-0` is `0`, inside; `±∞` is outside.
+fn q_out_of_range(q: &ExactNum, p: usize) -> bool {
+    below_zero(q) || gt_one(q, p)
 }
 
 impl ExactNum {
@@ -1999,6 +2008,514 @@ impl ExactNum {
         );
         t.neg().expm1_body(pw, none, cc).neg().set_prec_val(p, rm)
     }
+    /// Uniform quantile on `[a, b]`: \(a+q(b-a)\).
+    ///
+    /// `self` is the probability \(q\). `q = 0` is `a`, `q = 1` is `b`; `q` outside
+    /// `[0, 1]`, non-finite endpoints, or `a ≥ b` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: one subtraction, one multiplication, one addition at
+    ///   `p + WORD_BIT_SIZE`, one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn uniform_quantile(
+        &self,
+        a: &Self,
+        b: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.uniform_quantile_body(a, b, p, rm, cc)
+    }
+
+    /// Body of [`Self::uniform_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn uniform_quantile_body(
+        &self,
+        a: &Self,
+        b: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        let _ = cc;
+        if self.is_nan() || a.is_nan() || b.is_nan() {
+            return NAN;
+        }
+        if a.is_inf() || b.is_inf() || a.compare(b) != Some(-1) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() {
+            return ExactNum::add_ref_body(a, &zero_at(work_p(p)), p, rm);
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return ExactNum::add_ref_body(b, &zero_at(work_p(p)), p, rm);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let width = ExactNum::sub_ref_body(b, a, pw, none);
+        let offset = ExactNum::mul_ref_body(self, &width, pw, none);
+        ExactNum::add_ref_body(a, &offset, p, rm)
+    }
+
+    /// Exponential quantile with rate `lambda`: \(-\ln(1-q)/\lambda\).
+    ///
+    /// `self` is the probability \(q\). `q = 0` is `0`, `q = 1` is `+∞`; `q` outside
+    /// `[0, 1]`, `lambda ≤ 0`, or a non-finite `lambda` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `-log1p(-q)/lambda` at `p + WORD_BIT_SIZE`, so small `q` keeps full
+    ///   relative accuracy; one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn exponential_quantile(
+        &self,
+        lambda: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.exponential_quantile_body(lambda, p, rm, cc)
+    }
+
+    /// Body of [`Self::exponential_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn exponential_quantile_body(
+        &self,
+        lambda: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || lambda.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(lambda) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() {
+            return zero_at(p);
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let t = self.neg_ref().log1p_body(pw, none, cc).neg();
+        t.div_body(lambda, p, rm)
+    }
+
+    /// Weibull quantile with shape `k` and scale `lambda`:
+    /// \(\lambda(-\ln(1-q))^{1/k}\).
+    ///
+    /// `self` is the probability \(q\). `q = 0` is `0`, `q = 1` is `+∞`; `q` outside
+    /// `[0, 1]`, `k ≤ 0`, `lambda ≤ 0`, or a non-finite parameter is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `pow` of `-log1p(-q)` at `p + WORD_BIT_SIZE`, so both tails keep
+    ///   full relative accuracy; one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn weibull_quantile(
+        &self,
+        k: &Self,
+        lambda: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.weibull_quantile_body(k, lambda, p, rm, cc)
+    }
+
+    /// Body of [`Self::weibull_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn weibull_quantile_body(
+        &self,
+        k: &Self,
+        lambda: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || k.is_nan() || lambda.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(k) || !finite_pos(lambda) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() {
+            return zero_at(p);
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let t = self.neg_ref().log1p_body(pw, none, cc).neg();
+        let inv_k = one_at(pw).div_body(k, pw, none);
+        ExactNum::mul_ref_body(lambda, &t.pow_body(&inv_k, pw, none, cc), p, rm)
+    }
+
+    /// Rayleigh quantile with scale `sigma`: \(\sigma\sqrt{-2\ln(1-q)}\).
+    ///
+    /// `self` is the probability \(q\). `q = 0` is `0`, `q = 1` is `+∞`; `q` outside
+    /// `[0, 1]`, `sigma ≤ 0`, or a non-finite `sigma` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `sqrt` of `-2*log1p(-q)` at `p + WORD_BIT_SIZE`, so small `q` keeps
+    ///   full relative accuracy; one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn rayleigh_quantile(
+        &self,
+        sigma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.rayleigh_quantile_body(sigma, p, rm, cc)
+    }
+
+    /// Body of [`Self::rayleigh_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn rayleigh_quantile_body(
+        &self,
+        sigma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || sigma.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(sigma) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() {
+            return zero_at(p);
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let t = self.neg_ref().log1p_body(pw, none, cc).neg();
+        let root = ExactNum::from_u8_body(2, pw)
+            .mul_body(&t, pw, none)
+            .sqrt_body(pw, none);
+        ExactNum::mul_ref_body(sigma, &root, p, rm)
+    }
+
+    /// Pareto (type I) quantile with minimum `xm` and shape `alpha`:
+    /// \(x_m(1-q)^{-1/\alpha}\).
+    ///
+    /// `self` is the probability \(q\). `q = 0` is `xm`, `q = 1` is `+∞`; `q` outside
+    /// `[0, 1]`, `xm ≤ 0`, `alpha ≤ 0`, or a non-finite parameter is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `xm * exp(-log1p(-q)/alpha)` at `p + WORD_BIT_SIZE`, so both tails
+    ///   keep full relative accuracy; one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn pareto_quantile(
+        &self,
+        xm: &Self,
+        alpha: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.pareto_quantile_body(xm, alpha, p, rm, cc)
+    }
+
+    /// Body of [`Self::pareto_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn pareto_quantile_body(
+        &self,
+        xm: &Self,
+        alpha: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || xm.is_nan() || alpha.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(xm) || !finite_pos(alpha) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() {
+            return ExactNum::add_ref_body(xm, &zero_at(work_p(p)), p, rm);
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let t = self
+            .neg_ref()
+            .log1p_body(pw, none, cc)
+            .neg()
+            .div_body(alpha, pw, none);
+        ExactNum::mul_ref_body(xm, &t.exp_body(pw, none, cc), p, rm)
+    }
+
+    /// Logistic quantile with location `mu` and scale `s`:
+    /// \(\mu+s\ln(q/(1-q))\).
+    ///
+    /// `self` is the probability \(q\). `q = 0` is `-∞`, `q = 1` is `+∞`, the median
+    /// `q = 1/2` is `mu`; `q` outside `[0, 1]`, a non-finite `mu`, `s ≤ 0`, or a
+    /// non-finite `s` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: the logit as `ln(q) - log1p(-q)` below the median and
+    ///   `log1p(-r) - ln(r)` with `r = 1 - q` above it, at `p + WORD_BIT_SIZE`, so
+    ///   both tails keep full relative accuracy; one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn logistic_quantile(
+        &self,
+        mu: &Self,
+        s: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.logistic_quantile_body(mu, s, p, rm, cc)
+    }
+
+    /// Body of [`Self::logistic_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn logistic_quantile_body(
+        &self,
+        mu: &Self,
+        s: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || mu.is_nan() || s.is_nan() {
+            return NAN;
+        }
+        if mu.is_inf() || !finite_pos(s) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() {
+            return crate::INF_NEG;
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let two_q = ExactNum::from_u8_body(2, pw).mul_body(self, pw, none);
+        let logit = if two_q.compare(&one_at(pw)) == Some(-1) {
+            self.ln_body(pw, none, cc)
+                .sub_body(&self.neg_ref().log1p_body(pw, none, cc), pw, none)
+        } else {
+            let r = ExactNum::sub_ref_body(&one_at(pw), self, pw, none);
+            let ln_r = r.ln_body(pw, none, cc);
+            r.neg().log1p_body(pw, none, cc).sub_body(&ln_r, pw, none)
+        };
+        let offset = ExactNum::mul_ref_body(s, &logit, pw, none);
+        ExactNum::add_ref_body(mu, &offset, p, rm)
+    }
+
+    /// Laplace quantile with location `mu` and scale `b`:
+    /// \(\mu+b\ln(2q)\) for \(q<1/2\), \(\mu-b\ln(2(1-q))\) for \(q\ge1/2\).
+    ///
+    /// `self` is the probability \(q\). `q = 0` is `-∞`, `q = 1` is `+∞`, the median
+    /// `q = 1/2` is `mu`; `q` outside `[0, 1]`, a non-finite `mu`, `b ≤ 0`, or a
+    /// non-finite `b` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `ln` of the doubled smaller tail, as `log1p` of the doubled-tail
+    ///   offset near the median, at `p + WORD_BIT_SIZE`; one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn laplace_quantile(
+        &self,
+        mu: &Self,
+        b: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.laplace_quantile_body(mu, b, p, rm, cc)
+    }
+
+    /// Body of [`Self::laplace_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn laplace_quantile_body(
+        &self,
+        mu: &Self,
+        b: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || mu.is_nan() || b.is_nan() {
+            return NAN;
+        }
+        if mu.is_inf() || !finite_pos(b) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() {
+            return crate::INF_NEG;
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let one = one_at(pw);
+        let two = ExactNum::from_u8_body(2, pw);
+        let four_q = ExactNum::from_u8_body(4, pw).mul_body(self, pw, none);
+        let two_q = two.mul_body(self, pw, none);
+        let offset = if four_q.compare(&one) == Some(-1) {
+            two_q.ln_body(pw, none, cc)
+        } else if two_q.compare(&one) == Some(-1) {
+            ExactNum::sub_ref_body(&two_q, &one, pw, none).log1p_body(pw, none, cc)
+        } else {
+            let r = ExactNum::sub_ref_body(&one, self, pw, none);
+            let two_r = ExactNum::from_u8_body(2, pw).mul_body(&r, pw, none);
+            let four_r = ExactNum::from_u8_body(4, pw).mul_body(&r, pw, none);
+            if four_r.compare(&one) == Some(-1) {
+                two_r.ln_body(pw, none, cc).neg()
+            } else {
+                ExactNum::sub_ref_body(&two_r, &one, pw, none)
+                    .log1p_body(pw, none, cc)
+                    .neg()
+            }
+        };
+        let scaled = ExactNum::mul_ref_body(b, &offset, pw, none);
+        ExactNum::add_ref_body(mu, &scaled, p, rm)
+    }
+
+    /// Cauchy quantile with location `x0` and scale `gamma`:
+    /// \(x_0+\gamma\tan(\pi(q-1/2))\).
+    ///
+    /// `self` is the probability \(q\). `q = 0` is `-∞`, `q = 1` is `+∞`, the median
+    /// `q = 1/2` is `x0`; `q` outside `[0, 1]`, a non-finite `x0`, `gamma ≤ 0`, or a
+    /// non-finite `gamma` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: reciprocal-argument tails `-1/tan(pi*q)` and `1/tan(pi*(1-q))`
+    ///   outside the middle half, `tan(pi*(q-1/2))` inside it, at
+    ///   `p + WORD_BIT_SIZE`; one final rounding.
+    /// - Bound: working precision `p + WORD_BIT_SIZE`.
+    /// - MPFR oracle: no.
+    pub fn cauchy_quantile(
+        &self,
+        x0: &Self,
+        gamma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.cauchy_quantile_body(x0, gamma, p, rm, cc)
+    }
+
+    /// Body of [`Self::cauchy_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn cauchy_quantile_body(
+        &self,
+        x0: &Self,
+        gamma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || x0.is_nan() || gamma.is_nan() {
+            return NAN;
+        }
+        if x0.is_inf() || !finite_pos(gamma) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() {
+            return crate::INF_NEG;
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let one = one_at(pw);
+        let pi = cc.pi_body(pw, none);
+        let four_q = ExactNum::from_u8_body(4, pw).mul_body(self, pw, none);
+        let z = if four_q.compare(&one) == Some(-1) {
+            let t = pi.mul_body(self, pw, none).tan_body(pw, none, cc);
+            one.div_body(&t, pw, none).neg()
+        } else if four_q.compare(&ExactNum::from_u8_body(3, pw)) == Some(1) {
+            let r = ExactNum::sub_ref_body(&one, self, pw, none);
+            let t = pi.mul_body(&r, pw, none).tan_body(pw, none, cc);
+            one.div_body(&t, pw, none)
+        } else {
+            let half = one.div_body(&ExactNum::from_u8_body(2, pw), pw, none);
+            let shifted = ExactNum::sub_ref_body(self, &half, pw, none);
+            pi.mul_body(&shifted, pw, none).tan_body(pw, none, cc)
+        };
+        let scaled = ExactNum::mul_ref_body(gamma, &z, pw, none);
+        ExactNum::add_ref_body(x0, &scaled, p, rm)
+    }
+
     /// Geometric PMF \(\mathrm{prob}(1-\mathrm{prob})^k\): the number of failures
     /// before the first success (the `negative_binomial_pmf` case \(r = 1\)).
     ///
@@ -3151,6 +3668,182 @@ mod tests {
         );
         assert!(m1.rayleigh_pdf(&zero, p, rm, &mut cc).is_nan());
         assert!(NAN.rayleigh_cdf(&one, p, rm, &mut cc).is_nan());
+        Ok(())
+    }
+
+    #[test]
+    fn elementary_quantiles() -> Result<(), crate::Error> {
+        let p = 256;
+        let rm = RoundingMode::ToEven;
+        let mut cc = Consts::new()?;
+        let zero = ExactNum::from_u8(0, p);
+        let one = ExactNum::from_u8(1, p);
+        let two = ExactNum::from_u8(2, p);
+        let three = ExactNum::from_u8(3, p);
+        let four = ExactNum::from_u8(4, p);
+        let m1 = ExactNum::from_i8(-1, p);
+        let half = ExactNum::div_ref(&one, &two, p, rm);
+        let quarter = ExactNum::div_ref(&one, &four, p, rm);
+        let three_quarter = ExactNum::div_ref(&three, &four, p, rm);
+        let em1 = m1.exp(p, rm, &mut cc);
+        let q_e = ExactNum::sub_ref(&one, &em1, p, rm);
+        // Uniform[1, 3]: median 2, endpoints exact.
+        assert!(near(
+            &half.uniform_quantile(&one, &three, p, rm, &mut cc),
+            &two,
+            p,
+            200
+        ));
+        assert_eq!(
+            zero.uniform_quantile(&one, &three, p, rm, &mut cc)
+                .compare(&one),
+            Some(0)
+        );
+        assert_eq!(
+            one.uniform_quantile(&one, &three, p, rm, &mut cc)
+                .compare(&three),
+            Some(0)
+        );
+        // Exponential(rate 2) at q = 1 - e^-1 is 1/2; Weibull(k=1, lambda=2) is
+        // Exp(rate 1/2), so the same q gives 2; Weibull(k=2, lambda=1) gives 1.
+        assert!(near(
+            &q_e.exponential_quantile(&two, p, rm, &mut cc),
+            &half,
+            p,
+            200
+        ));
+        assert!(near(
+            &q_e.weibull_quantile(&one, &two, p, rm, &mut cc),
+            &two,
+            p,
+            200
+        ));
+        assert!(near(
+            &q_e.weibull_quantile(&two, &one, p, rm, &mut cc),
+            &one,
+            p,
+            200
+        ));
+        // Rayleigh(sigma=1) at q = 1 - e^-2 is 2.
+        let em2 = ExactNum::from_i8(-2, p).exp(p, rm, &mut cc);
+        let q_e2 = ExactNum::sub_ref(&one, &em2, p, rm);
+        assert!(near(
+            &q_e2.rayleigh_quantile(&one, p, rm, &mut cc),
+            &two,
+            p,
+            200
+        ));
+        // Pareto(xm=2, alpha=1): median 4, q = 0 is xm.
+        assert!(near(
+            &half.pareto_quantile(&two, &one, p, rm, &mut cc),
+            &four,
+            p,
+            200
+        ));
+        assert_eq!(
+            zero.pareto_quantile(&two, &one, p, rm, &mut cc)
+                .compare(&two),
+            Some(0)
+        );
+        // Logistic(mu=1, s=2): median 1, q = 3/4 is 1 + 2 ln 3, symmetric tails.
+        assert!(near(
+            &half.logistic_quantile(&one, &two, p, rm, &mut cc),
+            &one,
+            p,
+            200
+        ));
+        let ln3 = three.ln(p, rm, &mut cc);
+        let want = ExactNum::add_ref(&one, &ExactNum::mul_ref(&two, &ln3, p, rm), p, rm);
+        assert!(near(
+            &three_quarter.logistic_quantile(&one, &two, p, rm, &mut cc),
+            &want,
+            p,
+            200
+        ));
+        let lo = quarter.logistic_quantile(&one, &two, p, rm, &mut cc);
+        let hi = three_quarter.logistic_quantile(&one, &two, p, rm, &mut cc);
+        assert!(near(&lo.add(&hi, p, rm), &two, p, 200));
+        // Laplace(mu=1, b=2): median 1, q = 3/4 is 1 + 2 ln 2, q = 1/4 is 1 - 2 ln 2.
+        assert!(near(
+            &half.laplace_quantile(&one, &two, p, rm, &mut cc),
+            &one,
+            p,
+            200
+        ));
+        let ln2 = two.ln(p, rm, &mut cc);
+        let two_ln2 = ExactNum::mul_ref(&two, &ln2, p, rm);
+        assert!(near(
+            &three_quarter.laplace_quantile(&one, &two, p, rm, &mut cc),
+            &ExactNum::add_ref(&one, &two_ln2, p, rm),
+            p,
+            200
+        ));
+        assert!(near(
+            &quarter.laplace_quantile(&one, &two, p, rm, &mut cc),
+            &ExactNum::sub_ref(&one, &two_ln2, p, rm),
+            p,
+            200
+        ));
+        // Cauchy(x0=1, gamma=2): quartiles -1 and 3, median 1, CDF round-trip at 0.9.
+        assert!(near(
+            &quarter.cauchy_quantile(&one, &two, p, rm, &mut cc),
+            &m1,
+            p,
+            200
+        ));
+        assert!(near(
+            &three_quarter.cauchy_quantile(&one, &two, p, rm, &mut cc),
+            &three,
+            p,
+            200
+        ));
+        assert!(near(
+            &half.cauchy_quantile(&one, &two, p, rm, &mut cc),
+            &one,
+            p,
+            200
+        ));
+        let nine_tenths =
+            ExactNum::div_ref(&ExactNum::from_u8(9, p), &ExactNum::from_u8(10, p), p, rm);
+        let x90 = nine_tenths.cauchy_quantile(&one, &two, p, rm, &mut cc);
+        assert!(near(
+            &x90.cauchy_cdf(&one, &two, p, rm, &mut cc),
+            &nine_tenths,
+            p,
+            200
+        ));
+        // Endpoints: bounded below at 0 / xm, unbounded above; location families ±∞.
+        assert!(zero.exponential_quantile(&two, p, rm, &mut cc).is_zero());
+        assert!(one.exponential_quantile(&two, p, rm, &mut cc).is_inf());
+        assert!(zero.weibull_quantile(&two, &one, p, rm, &mut cc).is_zero());
+        assert!(one.weibull_quantile(&two, &one, p, rm, &mut cc).is_inf());
+        assert!(zero.rayleigh_quantile(&one, p, rm, &mut cc).is_zero());
+        assert!(one.rayleigh_quantile(&one, p, rm, &mut cc).is_inf());
+        assert!(one.pareto_quantile(&two, &one, p, rm, &mut cc).is_inf());
+        assert!(zero.logistic_quantile(&one, &two, p, rm, &mut cc).is_inf());
+        assert!(one.logistic_quantile(&one, &two, p, rm, &mut cc).is_inf());
+        assert!(zero.laplace_quantile(&one, &two, p, rm, &mut cc).is_inf());
+        assert!(one.laplace_quantile(&one, &two, p, rm, &mut cc).is_inf());
+        assert!(zero.cauchy_quantile(&one, &two, p, rm, &mut cc).is_inf());
+        assert!(one.cauchy_quantile(&one, &two, p, rm, &mut cc).is_inf());
+        // q outside [0, 1] is NaN; parameter validation wins over the endpoint bound.
+        assert!(m1.exponential_quantile(&two, p, rm, &mut cc).is_nan());
+        assert!(two.uniform_quantile(&one, &three, p, rm, &mut cc).is_nan());
+        assert!(crate::INF_POS
+            .cauchy_quantile(&one, &two, p, rm, &mut cc)
+            .is_nan());
+        assert!(zero.exponential_quantile(&zero, p, rm, &mut cc).is_nan());
+        assert!(zero.uniform_quantile(&two, &one, p, rm, &mut cc).is_nan());
+        assert!(one.cauchy_quantile(&zero, &zero, p, rm, &mut cc).is_nan());
+        assert!(half.weibull_quantile(&zero, &one, p, rm, &mut cc).is_nan());
+        assert!(half
+            .pareto_quantile(&two, &crate::INF_POS, p, rm, &mut cc)
+            .is_nan());
+        assert!(half
+            .logistic_quantile(&crate::INF_POS, &two, p, rm, &mut cc)
+            .is_nan());
+        assert!(half.laplace_quantile(&one, &zero, p, rm, &mut cc).is_nan());
+        assert!(half.rayleigh_quantile(&m1, p, rm, &mut cc).is_nan());
         Ok(())
     }
 
