@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Independent oracle goldens for the dist kernels (Slices A-D + the eight present kernels).
+"""Independent oracle goldens for the dist kernels (Slices A-D, quantiles E1, + the eight present kernels).
 
 mpmath at 80 digits, formulas written from the definitions, independent of the Rust
 kernels: discrete CDFs are direct PMF sums, and the continuous CDFs are cross-checked
-against numerical quadrature of the corresponding mpmath density before a row is emitted.
+against numerical quadrature of the corresponding mpmath density, and quantile rows
+against CDF(quantile(q)) = q, before a row is emitted.
 
   python3 scripts/gen_dist_goldens.py > /tmp/dist_cases.rs
 
@@ -11,7 +12,7 @@ Rows are (op, p, x, a, b, reference) with 50 significant digits; `b` is "" for
 one-parameter kernels. Paste into zenith-float-num/tests/dist_mpmath.rs CASES.
 """
 
-from mpmath import mp, mpf, exp, sqrt, pi, gamma, gammainc, betainc, beta, factorial, binomial, quad, inf, floor, log, atan, fabs
+from mpmath import mp, mpf, exp, sqrt, pi, gamma, gammainc, betainc, beta, factorial, binomial, quad, inf, floor, log, atan, fabs, tan
 
 mp.dps = 80
 
@@ -156,6 +157,32 @@ def hypergeometric_cdf(x, n, big_k, big_n):
     assert abs(total_all - 1) < mpf(10) ** -60
     return mp.fsum([hypergeometric_pmf(i, n, big_k, big_n) for i in range(lo, int(floor(x)) + 1)])
 
+def uniform_quantile(q, a, b):
+    return a + q * (b - a)
+
+def exponential_quantile(q, lam):
+    return -log(1 - q) / lam
+
+def weibull_quantile(q, k, lam):
+    return lam * (-log(1 - q)) ** (1 / k)
+
+def rayleigh_quantile(q, s):
+    return s * sqrt(-2 * log(1 - q))
+
+def pareto_quantile(q, xm, a):
+    return xm * (1 - q) ** (-1 / a)
+
+def logistic_quantile(q, mu, s):
+    return mu + s * log(q / (1 - q))
+
+def laplace_quantile(q, mu, b):
+    if q < mpf(1) / 2:
+        return mu + b * log(2 * q)
+    return mu - b * log(2 * (1 - q))
+
+def cauchy_quantile(q, x0, g):
+    return x0 + g * tan(pi * (q - mpf(1) / 2))
+
 OPS = {
     "normal_pdf": normal_pdf, "normal_cdf": normal_cdf,
     "gamma_pdf": gamma_pdf, "gamma_cdf": gamma_cdf,
@@ -179,6 +206,23 @@ OPS = {
     "negative_binomial_cdf": negative_binomial_cdf,
     "hypergeometric_pmf": hypergeometric_pmf,
     "hypergeometric_cdf": hypergeometric_cdf,
+    "uniform_quantile": uniform_quantile,
+    "exponential_quantile": exponential_quantile,
+    "weibull_quantile": weibull_quantile,
+    "rayleigh_quantile": rayleigh_quantile,
+    "pareto_quantile": pareto_quantile,
+    "logistic_quantile": logistic_quantile,
+    "laplace_quantile": laplace_quantile,
+    "cauchy_quantile": cauchy_quantile,
+}
+
+# Quantile rows cross-checked by CDF(quantile(q)) = q:
+# (quantile op, cdf op)
+QUANTILE_CHECK = {
+    "uniform_quantile": "uniform_cdf", "exponential_quantile": "exponential_cdf",
+    "weibull_quantile": "weibull_cdf", "rayleigh_quantile": "rayleigh_cdf",
+    "pareto_quantile": "pareto_cdf", "logistic_quantile": "logistic_cdf",
+    "laplace_quantile": "laplace_cdf", "cauchy_quantile": "cauchy_cdf",
 }
 
 # CDF rows cross-checked by quadrature of the density over the smaller tail:
@@ -312,6 +356,48 @@ CASES = [
     ("hypergeometric_cdf", "2", "10", "5", "100"),
     ("hypergeometric_cdf", "15", "20", "30", "100"),
     ("hypergeometric_cdf", "2", "4", "3", "5"),
+    ("uniform_quantile", "0.5", "1", "3"),
+    ("uniform_quantile", "0.25", "-1", "2"),
+    ("uniform_quantile", "0.0078125", "0", "1"),
+    ("uniform_quantile", "0.9921875", "-2", "2"),
+    ("uniform_quantile", "0.375", "0.5", "2.5"),
+    ("exponential_quantile", "0.5", "2", ""),
+    ("exponential_quantile", "0.0078125", "1", ""),
+    ("exponential_quantile", "0.9921875", "0.5", ""),
+    ("exponential_quantile", "0.75", "3", ""),
+    ("exponential_quantile", "0.9990234375", "1", ""),
+    ("weibull_quantile", "0.5", "1", "2"),
+    ("weibull_quantile", "0.5", "2", "1"),
+    ("weibull_quantile", "0.0078125", "0.5", "3"),
+    ("weibull_quantile", "0.9921875", "3", "2"),
+    ("weibull_quantile", "0.25", "1.5", "0.25"),
+    ("rayleigh_quantile", "0.5", "1", ""),
+    ("rayleigh_quantile", "0.0078125", "3", ""),
+    ("rayleigh_quantile", "0.9921875", "0.5", ""),
+    ("rayleigh_quantile", "0.75", "2", ""),
+    ("rayleigh_quantile", "0.9990234375", "1", ""),
+    ("pareto_quantile", "0.5", "2", "1"),
+    ("pareto_quantile", "0.0078125", "1", "2"),
+    ("pareto_quantile", "0.9921875", "1", "0.5"),
+    ("pareto_quantile", "0.75", "2.5", "5"),
+    ("pareto_quantile", "0.9990234375", "1", "2"),
+    ("logistic_quantile", "0.5", "1", "2"),
+    ("logistic_quantile", "0.75", "0", "1"),
+    ("logistic_quantile", "0.0078125", "-1", "0.25"),
+    ("logistic_quantile", "0.9921875", "2", "0.5"),
+    ("logistic_quantile", "0.25", "0", "1"),
+    ("laplace_quantile", "0.5", "1", "2"),
+    ("laplace_quantile", "0.75", "0", "1"),
+    ("laplace_quantile", "0.0078125", "0", "1"),
+    ("laplace_quantile", "0.9921875", "1", "0.5"),
+    ("laplace_quantile", "0.375", "0", "0.25"),
+    ("laplace_quantile", "0.625", "0", "1"),
+    ("cauchy_quantile", "0.5", "1", "2"),
+    ("cauchy_quantile", "0.75", "0", "1"),
+    ("cauchy_quantile", "0.0078125", "0", "1"),
+    ("cauchy_quantile", "0.9921875", "2", "3"),
+    ("cauchy_quantile", "0.375", "0", "0.5"),
+    ("cauchy_quantile", "0.25", "0", "1"),
 ]
 
 def main():
@@ -320,6 +406,10 @@ def main():
         c_s = case[4] if len(case) > 4 else ""
         args = [mpf(xs), mpf(a_s)] + ([mpf(b_s)] if b_s else []) + ([mpf(c_s)] if c_s else [])
         val = OPS[op](*args)
+        if op in QUANTILE_CHECK:
+            back = OPS[QUANTILE_CHECK[op]](val, *args[1:])
+            if abs(back - args[0]) > mpf(10) ** -55:
+                raise SystemExit(f"quantile cross-check failed: {op}{tuple(args)} {val} -> {back}")
         if op in QUAD_CHECK:
             pdf_op, lo, hi = QUAD_CHECK[op]
             if lo is None:  # Pareto: support starts at xm
