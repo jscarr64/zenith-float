@@ -42,6 +42,8 @@ Full leaf list, branch cuts, and explicit exclusions: [LIBRARY.md](LIBRARY.md) Â
 
 Do not use `e` as a variable name (`e` is Eulerâ€™s number). Imaginary unit is `I`. No `atan2` or `rem_pi` in `cexpr!`.
 
+The multivariate distribution kernels (`multivariate_normal_pdf` / `multivariate_normal_log_pdf` / `dirichlet_pdf` / `dirichlet_log_pdf`) are not `expr!` leaves: they take slices, and `expr!` is scalar-only. Call them as `ExactNum` associated functions.
+
 ## What `expr!` does **not** guarantee
 
 - Bit-identity with MPFR for every leaf (trig/log use the same kernel as `ExactNum`, which is 1-ULP oracles for the compare suite, not a proof for composite trees).
