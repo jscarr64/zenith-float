@@ -161,6 +161,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::binomial_pmf", false),
     ("ExactNum::cauchy_cdf", false),
     ("ExactNum::cauchy_pdf", false),
+    ("ExactNum::cauchy_quantile", false),
     ("ExactNum::cbrt", false),
     ("ExactNum::chebyshev_t", false),
     ("ExactNum::chebyshev_u", false),
@@ -196,6 +197,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::expm1", false),
     ("ExactNum::exponential_cdf", false),
     ("ExactNum::exponential_pdf", false),
+    ("ExactNum::exponential_quantile", false),
     ("ExactNum::f_cdf", false),
     ("ExactNum::f_pdf", false),
     ("ExactNum::fma", false),
@@ -264,6 +266,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::lambert_wm1", false),
     ("ExactNum::laplace_cdf", false),
     ("ExactNum::laplace_pdf", false),
+    ("ExactNum::laplace_quantile", false),
     ("ExactNum::ldexp", false),
     ("ExactNum::ldexp_ref", false),
     ("ExactNum::legendre_p", false),
@@ -277,6 +280,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::logb", false),
     ("ExactNum::logistic_cdf", false),
     ("ExactNum::logistic_pdf", false),
+    ("ExactNum::logistic_quantile", false),
     ("ExactNum::lognormal_cdf", false),
     ("ExactNum::lognormal_pdf", false),
     ("ExactNum::max_value", false),
@@ -297,6 +301,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::parse", true),
     ("ExactNum::pareto_cdf", false),
     ("ExactNum::pareto_pdf", false),
+    ("ExactNum::pareto_quantile", false),
     ("ExactNum::poisson_cdf", false),
     ("ExactNum::poisson_pmf", false),
     ("ExactNum::polygamma", false),
@@ -308,6 +313,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::powsi", false),
     ("ExactNum::rayleigh_cdf", false),
     ("ExactNum::rayleigh_pdf", false),
+    ("ExactNum::rayleigh_quantile", false),
     ("ExactNum::reciprocal", false),
     ("ExactNum::rem_pi", false),
     ("ExactNum::riemann_zeta", false),
@@ -334,9 +340,11 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::two_sum", false),
     ("ExactNum::uniform_cdf", false),
     ("ExactNum::uniform_pdf", false),
+    ("ExactNum::uniform_quantile", false),
     ("ExactNum::weber_e", false),
     ("ExactNum::weibull_cdf", false),
     ("ExactNum::weibull_pdf", false),
+    ("ExactNum::weibull_quantile", false),
     ("ExactNumArray::acos", false),
     ("ExactNumArray::acosh", false),
     ("ExactNumArray::ai", false),
@@ -1040,6 +1048,30 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         }
         "ExactNum::weibull_pdf" => {
             show(&x0.weibull_pdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::uniform_quantile" => {
+            show(&x0.uniform_quantile(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::weibull_quantile" => {
+            show(&x0.weibull_quantile(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::pareto_quantile" => {
+            show(&x0.pareto_quantile(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::logistic_quantile" => {
+            show(&x0.logistic_quantile(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::laplace_quantile" => {
+            show(&x0.laplace_quantile(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::cauchy_quantile" => {
+            show(&x0.cauchy_quantile(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::exponential_quantile" => {
+            show(&x0.exponential_quantile(&x0, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::rayleigh_quantile" => {
+            show(&x0.rayleigh_quantile(&x0, p, RoundingMode::ToEven, &mut cc))
         }
         "ExactNum::geometric_cdf" => show(&x0.geometric_cdf(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::geometric_pmf" => show(&x0.geometric_pmf(&x0, p, RoundingMode::ToEven, &mut cc)),

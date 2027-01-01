@@ -519,6 +519,51 @@ MUTANTS = [
             return dist_nan();
         }
         if !nn_int(self) {"""),
+    ("D83", """        let width = ExactNum::sub_ref_body(b, a, pw, none);
+        let offset = ExactNum::mul_ref_body(self, &width, pw, none);""",
+     """        let width = ExactNum::add_ref_body(b, a, pw, none);
+        let offset = ExactNum::mul_ref_body(self, &width, pw, none);"""),
+    ("D84", "return ExactNum::add_ref_body(b, &zero_at(work_p(p)), p, rm);", "return ExactNum::add_ref_body(a, &zero_at(work_p(p)), p, rm);"),
+    ("D85", """        let t = self.neg_ref().log1p_body(pw, none, cc).neg();
+        t.div_body(lambda, p, rm)""",
+     """        let t = self.neg_ref().log1p_body(pw, none, cc);
+        t.div_body(lambda, p, rm)"""),
+    ("D86", """        if self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let t = self.neg_ref().log1p_body(pw, none, cc).neg();
+        t.div_body(lambda, p, rm)""",
+     """        if self.compare(&one_at(p)) == Some(0) {
+            return zero_at(p);
+        }
+        let pw = work_p(p);
+        let none = RoundingMode::None;
+        let t = self.neg_ref().log1p_body(pw, none, cc).neg();
+        t.div_body(lambda, p, rm)"""),
+    ("D87", "let inv_k = one_at(pw).div_body(k, pw, none);", "let inv_k = k.exact_copy_ext();"),
+    ("D88", "ExactNum::mul_ref_body(lambda, &t.pow_body(&inv_k, pw, none, cc), p, rm)", "ExactNum::div_ref_body(lambda, &t.pow_body(&inv_k, pw, none, cc), p, rm)"),
+    ("D89", "let root = ExactNum::from_u8_body(2, pw)", "let root = ExactNum::from_u8_body(1, pw)"),
+    ("D90", "ExactNum::mul_ref_body(sigma, &root, p, rm)", "root.set_prec_val(p, rm)"),
+    ("D91", "ExactNum::mul_ref_body(xm, &t.exp_body(pw, none, cc), p, rm)", "ExactNum::mul_ref_body(xm, &t.neg().exp_body(pw, none, cc), p, rm)"),
+    ("D92", "return ExactNum::add_ref_body(xm, &zero_at(work_p(p)), p, rm);", "return zero_at(p);"),
+    ("D93", """            self.ln_body(pw, none, cc)
+                .sub_body(&self.neg_ref().log1p_body(pw, none, cc), pw, none)""",
+     """            self.neg_ref()
+                .log1p_body(pw, none, cc)
+                .sub_body(&self.ln_body(pw, none, cc), pw, none)"""),
+    ("D94", """            let r = ExactNum::sub_ref_body(&one_at(pw), self, pw, none);
+            let ln_r = r.ln_body(pw, none, cc);""",
+     """            let r = self.exact_copy_ext();
+            let ln_r = r.ln_body(pw, none, cc);"""),
+    ("D95", "            two_q.ln_body(pw, none, cc)", "            self.ln_body(pw, none, cc)"),
+    ("D96", "                two_r.ln_body(pw, none, cc).neg()", "                two_r.ln_body(pw, none, cc)"),
+    ("D97", """            let t = pi.mul_body(self, pw, none).tan_body(pw, none, cc);
+            one.div_body(&t, pw, none).neg()""",
+     """            let t = pi.mul_body(self, pw, none).tan_body(pw, none, cc);
+            one.div_body(&t, pw, none)"""),
+    ("D98", "let scaled = ExactNum::mul_ref_body(gamma, &z, pw, none);", "let scaled = z.set_prec_val(pw, none);"),
 ]
 
 def main():

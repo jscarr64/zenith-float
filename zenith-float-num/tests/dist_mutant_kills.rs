@@ -1,4 +1,4 @@
-//! Mutation kill rows for the dist domain contract and Slice A-D kernels.
+//! Mutation kill rows for the dist domain contract and Slice A-D + quantiles E1 kernels.
 //!
 //! Manifest (bound-layer column style: fn_path, mutant_id, mutation, suite).
 //! `scripts/check_dist_mutants.py` applies each mutation to dist.rs, runs the
@@ -87,6 +87,22 @@
 //! zenith-float-num/src/dist.rs:hypergeometric_pmf_body D80 drop k > hi support dist_mutant_kills
 //! zenith-float-num/src/dist.rs:hypergeometric_cdf_body D81 above-support 1 -> 0 dist_mutant_kills
 //! zenith-float-num/src/dist.rs:negative_binomial_pmf_body D82 drop r check    dist_mutant_kills
+//! zenith-float-num/src/dist.rs:uniform_quantile_body  D83 width b-a -> b+a     dist_mutant_kills
+//! zenith-float-num/src/dist.rs:uniform_quantile_body  D84 q=1 bound b -> a     dist_mutant_kills
+//! zenith-float-num/src/dist.rs:exponential_quantile_body D85 drop log1p sign   dist_mutant_kills
+//! zenith-float-num/src/dist.rs:exponential_quantile_body D86 q=1 inf -> 0      dist_mutant_kills
+//! zenith-float-num/src/dist.rs:weibull_quantile_body  D87 exponent 1/k -> k    dist_mutant_kills
+//! zenith-float-num/src/dist.rs:weibull_quantile_body  D88 lambda factor -> div dist_mutant_kills
+//! zenith-float-num/src/dist.rs:rayleigh_quantile_body D89 factor 2 -> 1        dist_mutant_kills
+//! zenith-float-num/src/dist.rs:rayleigh_quantile_body D90 drop sigma factor    dist_mutant_kills
+//! zenith-float-num/src/dist.rs:pareto_quantile_body   D91 exponent sign        dist_mutant_kills
+//! zenith-float-num/src/dist.rs:pareto_quantile_body   D92 q=0 bound xm -> 0    dist_mutant_kills
+//! zenith-float-num/src/dist.rs:logistic_quantile_body D93 lower logit sign     dist_mutant_kills
+//! zenith-float-num/src/dist.rs:logistic_quantile_body D94 upper r=1-q -> q     dist_mutant_kills
+//! zenith-float-num/src/dist.rs:laplace_quantile_body  D95 lower ln(2q) -> ln(q) dist_mutant_kills
+//! zenith-float-num/src/dist.rs:laplace_quantile_body  D96 upper tail sign      dist_mutant_kills
+//! zenith-float-num/src/dist.rs:cauchy_quantile_body   D97 lower tail sign      dist_mutant_kills
+//! zenith-float-num/src/dist.rs:cauchy_quantile_body   D98 drop gamma factor    dist_mutant_kills
 
 use zenith_float_num::{Consts, ExactNum, Radix, RoundingMode, INF_POS};
 
@@ -566,6 +582,125 @@ fn dist_mutant_kill_rows() -> Result<(), Box<dyn std::error::Error>> {
     assert!(
         is_one(&two.hypergeometric_cdf(&two, &three, &five, P, RM, &mut cc)),
         "D81"
+    );
+    // D83-D98: elementary quantiles (E1). Uniform[1,3] median 2, q=1 is 3;
+    // Exp(2) at q = 1 - e^-1 is 1/2, q = 1 is +inf; Weibull median forms;
+    // Rayleigh(sigma) at q = 1 - e^-2 is 2*sigma; Pareto(2,1) median 4, q=0 is 2;
+    // logistic quartiles -+ln 3; Laplace q=1/4 is -ln 2, q=7/8 is ln 4;
+    // Cauchy q=1/8 is -(1+sqrt2), gamma scales the quartile.
+    assert!(
+        near(
+            &half.uniform_quantile(&one, &three, P, RM, &mut cc),
+            &two,
+            200
+        ),
+        "D83"
+    );
+    assert!(
+        near(
+            &one.uniform_quantile(&one, &three, P, RM, &mut cc),
+            &three,
+            200
+        ),
+        "D84"
+    );
+    let q_e = ExactNum::sub_ref(&one, &em1, P, RM);
+    assert!(
+        near(&q_e.exponential_quantile(&two, P, RM, &mut cc), &half, 200),
+        "D85"
+    );
+    assert!(
+        one.exponential_quantile(&two, P, RM, &mut cc).is_inf(),
+        "D86"
+    );
+    let ln2 = two.ln(P, RM, &mut cc);
+    assert!(
+        near(
+            &half.weibull_quantile(&two, &one, P, RM, &mut cc),
+            &ln2.sqrt(P, RM),
+            200
+        ),
+        "D87"
+    );
+    assert!(
+        near(
+            &half.weibull_quantile(&one, &two, P, RM, &mut cc),
+            &ExactNum::mul_ref(&two, &ln2, P, RM),
+            200
+        ),
+        "D88"
+    );
+    let em2 = n(-2).exp(P, RM, &mut cc);
+    let q_e2 = ExactNum::sub_ref(&one, &em2, P, RM);
+    assert!(
+        near(&q_e2.rayleigh_quantile(&one, P, RM, &mut cc), &two, 200),
+        "D89"
+    );
+    assert!(
+        near(&q_e2.rayleigh_quantile(&two, P, RM, &mut cc), &four, 200),
+        "D90"
+    );
+    assert!(
+        near(
+            &half.pareto_quantile(&two, &one, P, RM, &mut cc),
+            &four,
+            200
+        ),
+        "D91"
+    );
+    assert!(
+        near(&zero.pareto_quantile(&two, &one, P, RM, &mut cc), &two, 200),
+        "D92"
+    );
+    let ln3 = three.ln(P, RM, &mut cc);
+    assert!(
+        near(
+            &frac(1, 4).logistic_quantile(&zero, &one, P, RM, &mut cc),
+            &ln3.neg_ref(),
+            200
+        ),
+        "D93"
+    );
+    assert!(
+        near(
+            &frac(3, 4).logistic_quantile(&zero, &one, P, RM, &mut cc),
+            &ln3,
+            200
+        ),
+        "D94"
+    );
+    assert!(
+        near(
+            &frac(1, 4).laplace_quantile(&zero, &one, P, RM, &mut cc),
+            &ln2.neg_ref(),
+            200
+        ),
+        "D95"
+    );
+    assert!(
+        near(
+            &frac(7, 8).laplace_quantile(&zero, &one, P, RM, &mut cc),
+            &four.ln(P, RM, &mut cc),
+            200
+        ),
+        "D96"
+    );
+    let want97 = ExactNum::add_ref(&one, &two.sqrt(P, RM), P, RM).neg_ref();
+    assert!(
+        near(
+            &frac(1, 8).cauchy_quantile(&zero, &one, P, RM, &mut cc),
+            &want97,
+            200
+        ),
+        "D97"
+    );
+    assert!(
+        near(
+            &frac(3, 4).cauchy_quantile(&zero, &two, P, RM, &mut cc),
+            &two,
+            200
+        ),
+        "D98"
     );
     Ok(())
 }
