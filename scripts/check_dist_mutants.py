@@ -905,6 +905,58 @@ MUTANTS = [
         let pw = quantile_work_p(p);
         let none = RoundingMode::None;
         let failures = ExactNum::sub_ref_body(population, successes, pw, none);"""),
+    ("D141", "if cov[i * n + j].compare(&cov[j * n + i]) != Some(0) {",
+     "if false {"),
+    ("D142", """                if acc.is_nan() || matches!(acc.compare(&tol), Some(c) if c <= 0) {
+                    return None;
+                }""",
+     """                if acc.is_nan() || matches!(acc.compare(&tol), Some(c) if c <= 0) {
+                    return Some(l);
+                }"""),
+    ("D143", """                let term = ExactNum::mul_ref_body(&l[i * n + k], &l[j * n + k], pw, none);
+                acc = acc.sub_body(&term, pw, none);""",
+     """                let term = ExactNum::mul_ref_body(&l[i * n + k], &l[j * n + k], pw, none);
+                acc = acc.add_body(&term, pw, none);"""),
+    ("D144", """            let term = ExactNum::mul_ref_body(&l[i * n + k], &y[k], pw, none);
+            acc = acc.sub_body(&term, pw, none);""",
+     """            let term = ExactNum::mul_ref_body(&l[i * n + k], &y[k], pw, none);
+            acc = acc.add_body(&term, pw, none);"""),
+    ("D145", ".add_body(&quad, pw, none)", ".sub_body(&quad, pw, none)"),
+    ("D146", "&ExactNum::mul_ref_body(&two, &log_det_half, pw, none)",
+     "&ExactNum::mul_ref_body(&one_at(pw), &log_det_half, pw, none)"),
+    ("D147", "let head = ExactNum::mul_ref_body(&n_val, &ln_two_pi, pw, none)",
+     "let head = ExactNum::mul_ref_body(&one_at(pw), &ln_two_pi, pw, none)"),
+    ("D148", "let mut acc = ExactNum::sub_ref_body(&x[i], &mean[i], pw, none);",
+     "let mut acc = ExactNum::add_ref_body(&x[i], &mean[i], pw, none);"),
+    ("D149", """    if x.iter().any(|v| v.is_inf()) {
+        return MvValue::Zero;
+    }""",
+     """    if x.iter().any(|v| v.is_inf()) {
+        return MvValue::Nan;
+    }"""),
+    ("D150", "if n < 2 || mean.len() != n || cov.len() != n * n {",
+     "if n < 1 || mean.len() != n || cov.len() != n * n {"),
+    ("D151", "if alpha.iter().any(|a| !finite_pos(a)) {", "if false {"),
+    ("D152", "sum.compare(&one_at(w)) == Some(0)", "sum.compare(&one_at(w)) != Some(0)"),
+    ("D153", "if x.iter().any(|v| below_zero(v) || gt_one(v, p)) {",
+     "if x.iter().any(|v| gt_one(v, p)) {"),
+    ("D154", "let am1 = ExactNum::sub_ref_body(ai, &one, pw, none);",
+     "let am1 = ExactNum::add_ref_body(ai, &zero_at(pw), pw, none);"),
+    ("D155", "let mut acc = alpha0.ln_gamma_body(pw, none, cc);",
+     "let mut acc = alpha0.ln_gamma_body(pw, none, cc).neg();"),
+    ("D156", "Some(c) if c < 0 => singular = true,",
+     "Some(c) if c < 0 => vanishing = true,"),
+    ("D157", "Some(c) if c > 0 => vanishing = true,",
+     "Some(c) if c > 0 => singular = true,"),
+    ("D158", "if k < 2 || alpha.len() != k {", "if k < 1 || alpha.len() != k {"),
+    ("D159", """        match multivariate_normal_log_pdf_value(x, mean, cov, p, cc) {
+            MvValue::Finite(log_pdf, _pw) => log_pdf.exp_body(p, rm, cc),""",
+     """        match multivariate_normal_log_pdf_value(x, mean, cov, p, cc) {
+            MvValue::Finite(log_pdf, _pw) => log_pdf.set_prec_val(p, rm),"""),
+    ("D160", """        match dirichlet_log_pdf_value(x, alpha, p, cc) {
+            MvValue::Finite(log_pdf, _pw) => log_pdf.set_prec_val(p, rm),""",
+     """        match dirichlet_log_pdf_value(x, alpha, p, cc) {
+            MvValue::Finite(log_pdf, _pw) => log_pdf.exp_body(p, rm, cc),"""),
 ]
 
 def main():
