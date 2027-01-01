@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -963,7 +963,7 @@
+                 return Ball::all_reals(prec);
+             };
+             let z = clone_ball(self, prec)?.sub(x0, prec)?.div(&gamma, prec)?;
+-            let shape = exact_ball(1, prec)?.add(&z.sqr(prec)?, prec)?;
++            let shape = exact_ball(1, prec)?.sub(&z.sqr(prec)?, prec)?;
+             let den = const_of(OP, &Constant::Pi, prec)?
+                 .mul(&gamma, prec)?
+                 .mul(&shape, prec)?;

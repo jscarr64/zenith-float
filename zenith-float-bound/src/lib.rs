@@ -22,12 +22,13 @@ pub mod precision;
 pub mod tri;
 
 // One module per parallel slice (S0, 2026-10-24). Each file belongs to its slice alone, so no
-// two slices edit the same file; this list is final.
+// two slices edit the same file. `dist` is the ball-distributions family (Jeff 2027-01-01).
 pub mod arith; // S1
 pub mod bridge; // S2
 pub mod carlson; // S4b
 pub mod cball; // CB
 pub mod cholesky; // LA1
+pub mod dist; // ball distributions slice (a)
 pub mod eigen; // LA5
 pub mod elementary; // S3
 pub mod hypergeom; // S4a

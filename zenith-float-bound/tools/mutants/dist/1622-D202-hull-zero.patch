@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -276,7 +276,7 @@
+         None => Ball::all_reals(prec),
+         Some((l, h)) => {
+             let l = if cmp(&l, &num(0)) == Some(Ordering::Greater) {
+-                num(0)
++                l
+             } else {
+                 l
+             };

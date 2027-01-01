@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1025,7 +1025,7 @@
+                 .div(&s, prec)?
+                 .abs(prec)?;
+             let e = z.negated().exp(prec)?;
+-            let shape = exact_ball(1, prec)?.add(&e, prec)?.sqr(prec)?;
++            let shape = exact_ball(1, prec)?.add(&e, prec)?;
+             let den = s.mul(&shape, prec)?;
+             clip_nonneg(OP, &e.div(&den, prec)?, prec)
+         };

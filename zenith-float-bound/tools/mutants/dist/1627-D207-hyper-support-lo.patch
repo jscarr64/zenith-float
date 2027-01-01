@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1338,7 +1338,7 @@
+                 .ok_or_else(|| resource(OP, "count overflow"))?;
+             // k below the support bottom max(0, draws - failures), stated
+             // without the subtraction: k + failures < draws.
+-            let below = k.checked_add(failures).is_some_and(|s| s < draws);
++            let below = k.checked_add(successes).is_some_and(|s| s < draws);
+             let hi = draws.min(successes);
+             if below || k > hi {
+                 return exact_ball(0, prec);

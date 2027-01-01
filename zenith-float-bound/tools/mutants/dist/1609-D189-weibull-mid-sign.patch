@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -871,7 +871,7 @@
+                     .pow(&k, prec, &clip())?;
+                 let head = ln_of(&k, prec)?.sub(&ln_of(&lambda, prec)?, prec)?;
+                 let mid = minus_one(&k, prec)?.mul(&log_t, prec)?;
+-                let log_value = head.add(&mid, prec)?.sub(&tail, prec)?;
++                let log_value = head.sub(&mid, prec)?.sub(&tail, prec)?;
+                 return exp_density(OP, &log_value, prec);
+             }
+             if endpoint_signs(&k, 1).0 == Ordering::Less {

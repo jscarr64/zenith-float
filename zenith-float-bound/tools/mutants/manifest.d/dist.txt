@@ -1,0 +1,34 @@
+# range: 1600-1699
+# Ball dist slice (a) mutants (src/dist.rs), continuing the exact dist D-series at D181. Rows as in ../manifest.txt
+# (fn_path<TAB>mutant_id<TAB>patch<TAB>suite); ids 1601-1630 carry D181-D210; patches in tools/mutants/dist/;
+# suite is the dedicated dist test target.
+src/dist.rs:Ball::normal_pdf	1601-D181-normal-quad-sign	dist/1601-D181-normal-quad-sign.patch	dist
+src/dist.rs:Ball::gamma_pdf	1602-D182-gamma-tail-sign	dist/1602-D182-gamma-tail-sign.patch	dist
+src/dist.rs:Ball::beta_pdf	1603-D183-beta-norm-sign	dist/1603-D183-beta-norm-sign.patch	dist
+src/dist.rs:Ball::chi_squared_pdf	1604-D184-chi-norm-sign	dist/1604-D184-chi-norm-sign.patch	dist
+src/dist.rs:Ball::student_t_pdf	1605-D185-student-body-sign	dist/1605-D185-student-body-sign.patch	dist
+src/dist.rs:Ball::exponential_pdf	1606-D186-exponential-arg-sign	dist/1606-D186-exponential-arg-sign.patch	dist
+src/dist.rs:Ball::uniform_pdf	1607-D187-uniform-width	dist/1607-D187-uniform-width.patch	dist
+src/dist.rs:Ball::f_pdf	1608-D188-f-tail-sign	dist/1608-D188-f-tail-sign.patch	dist
+src/dist.rs:Ball::weibull_pdf	1609-D189-weibull-mid-sign	dist/1609-D189-weibull-mid-sign.patch	dist
+src/dist.rs:Ball::lognormal_pdf	1610-D190-lognormal-quad-sign	dist/1610-D190-lognormal-quad-sign.patch	dist
+src/dist.rs:Ball::cauchy_pdf	1611-D191-cauchy-shape-sign	dist/1611-D191-cauchy-shape-sign.patch	dist
+src/dist.rs:Ball::laplace_pdf	1612-D192-laplace-norm-factor	dist/1612-D192-laplace-norm-factor.patch	dist
+src/dist.rs:Ball::logistic_pdf	1613-D193-logistic-shape-sqr	dist/1613-D193-logistic-shape-sqr.patch	dist
+src/dist.rs:Ball::pareto_pdf	1614-D194-pareto-tail-sign	dist/1614-D194-pareto-tail-sign.patch	dist
+src/dist.rs:Ball::rayleigh_pdf	1615-D195-rayleigh-head	dist/1615-D195-rayleigh-head.patch	dist
+src/dist.rs:Ball::poisson_pmf	1616-D196-poisson-lambda-sign	dist/1616-D196-poisson-lambda-sign.patch	dist
+src/dist.rs:Ball::binomial_pmf	1617-D197-binomial-tail-sign	dist/1617-D197-binomial-tail-sign.patch	dist
+src/dist.rs:Ball::geometric_pmf	1618-D198-geometric-one-minus	dist/1618-D198-geometric-one-minus.patch	dist
+src/dist.rs:Ball::negative_binomial_pmf	1619-D199-nb-head-sign	dist/1619-D199-nb-head-sign.patch	dist
+src/dist.rs:Ball::hypergeometric_pmf	1620-D200-hyper-denominator-sign	dist/1620-D200-hyper-denominator-sign.patch	dist
+src/dist.rs:require_pos	1621-D201-require-pos-strict	dist/1621-D201-require-pos-strict.patch	dist
+src/dist.rs:hull_zero	1622-D202-hull-zero	dist/1622-D202-hull-zero.patch	dist
+src/dist.rs:Ball::gamma_pdf	1623-D203-gamma-singular-threshold	dist/1623-D203-gamma-singular-threshold.patch	dist
+src/dist.rs:Ball::uniform_pdf	1624-D204-uniform-straddle-hull	dist/1624-D204-uniform-straddle-hull.patch	dist
+src/dist.rs:require_prob	1625-D205-require-prob-strict	dist/1625-D205-require-prob-strict.patch	dist
+src/dist.rs:Ball::binomial_pmf	1626-D206-binomial-k-above-n	dist/1626-D206-binomial-k-above-n.patch	dist
+src/dist.rs:Ball::hypergeometric_pmf	1627-D207-hyper-support-lo	dist/1627-D207-hyper-support-lo.patch	dist
+src/dist.rs:Ball::beta_pdf	1628-D208-beta-singular-threshold	dist/1628-D208-beta-singular-threshold.patch	dist
+src/dist.rs:Ball::lognormal_pdf	1629-D209-lognormal-straddle-bound	dist/1629-D209-lognormal-straddle-bound.patch	dist
+src/dist.rs:clip_unit	1630-D210-clip-unit-hi	dist/1630-D210-clip-unit-hi.patch	dist

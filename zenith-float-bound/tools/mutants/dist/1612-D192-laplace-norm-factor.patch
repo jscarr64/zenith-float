@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -994,7 +994,7 @@
+                 .sub(mu, prec)?
+                 .abs(prec)?
+                 .div(&b, prec)?;
+-            let norm = clone_ball(&b, prec)?.mul_exact(&num(2), prec)?.inv(prec)?;
++            let norm = clone_ball(&b, prec)?.mul_exact(&num(1), prec)?.inv(prec)?;
+             let value = d.negated().exp(prec)?.mul(&norm, prec)?;
+             clip_nonneg(OP, &value, prec)
+         };

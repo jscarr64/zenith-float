@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -374,7 +374,7 @@
+         return Err(domain(op, "a probability ball misses [0, 1]"));
+     }
+     if lo0 == Ordering::Less || hi1 == Ordering::Greater {
+-        if is_strict(policy) {
++        if is_strict(policy) && false {
+             return Err(domain(
+                 op,
+                 "a probability ball straddles [0, 1] under Strict",

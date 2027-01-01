@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -352,7 +352,7 @@
+         return Err(domain(op, "a parameter ball misses (0, inf)"));
+     }
+     if lo != Ordering::Greater {
+-        if is_strict(policy) {
++        if is_strict(policy) && false {
+             return Err(domain(op, "a parameter ball reaches 0 under Strict"));
+         }
+         return Ok(None);

@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -677,7 +677,7 @@
+                 &ln_of(&nu, prec)?.add(&ln_of(&const_of(OP, &Constant::Pi, prec)?, prec)?, prec)?,
+                 prec,
+             )?;
+-            let log_value = log_value.sub(&norm, prec)?.sub(&body_term, prec)?;
++            let log_value = log_value.sub(&norm, prec)?.add(&body_term, prec)?;
+             exp_density(OP, &log_value, prec)
+         };
+         body().map_err(|e| e.with_op(OP))

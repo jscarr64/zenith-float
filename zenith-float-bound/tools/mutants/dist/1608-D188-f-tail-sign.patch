@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -812,7 +812,7 @@
+                 let tail = clone_ball(&half_sum, prec)?.mul(&t.log1p(prec, &clip())?, prec)?;
+                 let log_value = head
+                     .add(&mid, prec)?
+-                    .sub(&tail, prec)?
++                    .add(&tail, prec)?
+                     .sub(&log_beta, prec)?;
+                 return exp_density(OP, &log_value, prec);
+             }

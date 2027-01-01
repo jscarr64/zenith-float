@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1348,7 +1348,7 @@
+                 .ok_or_else(|| resource(OP, "count overflow"))?;
+             let log_value = ln_binom(OP, successes, k, prec)?
+                 .add(&ln_binom(OP, failures, nmk, prec)?, prec)?
+-                .sub(&ln_binom(OP, population, draws, prec)?, prec)?;
++                .add(&ln_binom(OP, population, draws, prec)?, prec)?;
+             let value = log_value.exp(prec)?;
+             clip_unit(OP, &value, prec)
+         };

@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -572,7 +572,7 @@
+                 let one_minus = exact_ball(1, prec)?.sub(self, prec)?;
+                 let head = minus_one(&alpha, prec)?.mul(&ln_of(self, prec)?, prec)?;
+                 let tail = minus_one(&beta, prec)?.mul(&ln_of(&one_minus, prec)?, prec)?;
+-                let log_value = head.add(&tail, prec)?.sub(&log_norm, prec)?;
++                let log_value = head.add(&tail, prec)?.add(&log_norm, prec)?;
+                 return exp_density(OP, &log_value, prec);
+             }
+             let Some(x) = clip_ball(OP, self, Some(&num(0)), Some(&num(1)), prec)? else {

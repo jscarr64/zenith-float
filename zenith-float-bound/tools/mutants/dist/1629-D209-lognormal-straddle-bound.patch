@@ -1,0 +1,15 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -927,7 +927,10 @@
+                 let bound = log_bound.exp(prec)?;
+                 return match endpoints(OP, &bound, prec)? {
+                     None => Ball::all_reals(prec),
+-                    Some((_, h)) => interval_ball(OP, &num(0), &h, prec),
++                    Some((_, h)) => {
++                        let _ = &h;
++                        interval_ball(OP, &num(0), &num(0), prec)
++                    }
+                 };
+             }
+             let ln_x = ln_of(self, prec)?;

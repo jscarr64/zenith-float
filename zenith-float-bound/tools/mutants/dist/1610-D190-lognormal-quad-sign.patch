@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -936,7 +936,7 @@
+             let log_value = ln_x.negated();
+             let log_value = log_value.sub(&ln_of(&sigma, prec)?, prec)?;
+             let log_value = log_value.sub(&half_ln_two_pi(OP, prec)?, prec)?;
+-            let log_value = log_value.sub(&quad, prec)?;
++            let log_value = log_value.add(&quad, prec)?;
+             exp_density(OP, &log_value, prec)
+         };
+         body().map_err(|e| e.with_op(OP))

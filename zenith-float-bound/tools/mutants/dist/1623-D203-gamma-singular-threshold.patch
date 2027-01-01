@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -505,7 +505,7 @@
+                 let log_value = log_value.sub(&ln_gamma_of(&alpha, prec)?, prec)?;
+                 return exp_density(OP, &log_value, prec);
+             }
+-            if endpoint_signs(&alpha, 1).0 == Ordering::Less {
++            if endpoint_signs(&alpha, 2).0 == Ordering::Less {
+                 return Ball::all_reals(prec);
+             }
+             let Some(x) = clip_ball(OP, self, Some(&num(0)), None, prec)? else {
