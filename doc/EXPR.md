@@ -42,7 +42,7 @@ Full leaf list, branch cuts, and explicit exclusions: [LIBRARY.md](LIBRARY.md) Â
 
 Do not use `e` as a variable name (`e` is Eulerâ€™s number). Imaginary unit is `I`. No `atan2` or `rem_pi` in `cexpr!`.
 
-The multivariate distribution kernels (`multivariate_normal_pdf` / `multivariate_normal_log_pdf` / `dirichlet_pdf` / `dirichlet_log_pdf`) are not `expr!` leaves: they take slices, and `expr!` is scalar-only. Call them as `ExactNum` associated functions.
+The multivariate distribution kernels (`multivariate_normal_pdf` / `multivariate_normal_log_pdf` / `dirichlet_pdf` / `dirichlet_log_pdf` / `wishart_pdf` / `wishart_log_pdf`) are not `expr!` leaves: they take slices, and `expr!` is scalar-only. Call them as `ExactNum` associated functions.
 
 ## What `expr!` does **not** guarantee
 
