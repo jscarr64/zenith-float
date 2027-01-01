@@ -154,6 +154,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::bessel_y", false),
     ("ExactNum::beta_cdf", false),
     ("ExactNum::beta_pdf", false),
+    ("ExactNum::beta_quantile", false),
     ("ExactNum::betainc", false),
     ("ExactNum::bi", false),
     ("ExactNum::bi_prime", false),
@@ -167,6 +168,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::chebyshev_u", false),
     ("ExactNum::chi_squared_cdf", false),
     ("ExactNum::chi_squared_pdf", false),
+    ("ExactNum::chi_squared_quantile", false),
     ("ExactNum::ci", false),
     ("ExactNum::clausen_cl2", false),
     ("ExactNum::clausen_cl3", false),
@@ -200,6 +202,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::exponential_quantile", false),
     ("ExactNum::f_cdf", false),
     ("ExactNum::f_pdf", false),
+    ("ExactNum::f_quantile", false),
     ("ExactNum::fma", false),
     ("ExactNum::fresnel_c", false),
     ("ExactNum::fresnel_s", false),
@@ -220,6 +223,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::gamma", false),
     ("ExactNum::gamma_cdf", false),
     ("ExactNum::gamma_pdf", false),
+    ("ExactNum::gamma_quantile", false),
     ("ExactNum::gammainc", false),
     ("ExactNum::gammainc_upper", false),
     ("ExactNum::gegenbauer", false),
@@ -283,6 +287,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::logistic_quantile", false),
     ("ExactNum::lognormal_cdf", false),
     ("ExactNum::lognormal_pdf", false),
+    ("ExactNum::lognormal_quantile", false),
     ("ExactNum::max_value", false),
     ("ExactNum::min_positive", false),
     ("ExactNum::min_positive_normal", false),
@@ -297,6 +302,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::next_after", false),
     ("ExactNum::normal_cdf", false),
     ("ExactNum::normal_pdf", false),
+    ("ExactNum::normal_quantile", false),
     ("ExactNum::nth_root", false),
     ("ExactNum::parse", true),
     ("ExactNum::pareto_cdf", false),
@@ -331,6 +337,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::struve_h", false),
     ("ExactNum::student_t_cdf", false),
     ("ExactNum::student_t_pdf", false),
+    ("ExactNum::student_t_quantile", false),
     ("ExactNum::sub", false),
     ("ExactNum::sub_ref", false),
     ("ExactNum::tan", false),
@@ -1073,6 +1080,25 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::rayleigh_quantile" => {
             show(&x0.rayleigh_quantile(&x0, p, RoundingMode::ToEven, &mut cc))
         }
+        "ExactNum::normal_quantile" => {
+            show(&x0.normal_quantile(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::lognormal_quantile" => {
+            show(&x0.lognormal_quantile(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::gamma_quantile" => {
+            show(&x0.gamma_quantile(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::chi_squared_quantile" => {
+            show(&x0.chi_squared_quantile(&x0, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::beta_quantile" => {
+            show(&x0.beta_quantile(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::student_t_quantile" => {
+            show(&x0.student_t_quantile(&x0, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::f_quantile" => show(&x0.f_quantile(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::geometric_cdf" => show(&x0.geometric_cdf(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::geometric_pmf" => show(&x0.geometric_pmf(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::hypergeometric_cdf" => {
