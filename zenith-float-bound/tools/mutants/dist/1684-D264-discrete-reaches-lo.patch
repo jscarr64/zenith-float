@@ -1,0 +1,13 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -2917,8 +2917,8 @@
+         let (cdf_lo, _) = cdf_endpoints(op, &cdf(k)?, prec)?;
+         Ok(cmp(&cdf_lo, &q_hi) != Some(Ordering::Less))
+     };
+-    let reaches_lo = |k: u64| -> BoundResult<bool> {
+-        let (_, cdf_hi) = cdf_endpoints(op, &cdf(k)?, prec)?;
++    let reaches_lo = |k: u64| -> BoundResult<bool> {
++        let (cdf_hi, _) = cdf_endpoints(op, &cdf(k)?, prec)?;
+         Ok(cmp(&cdf_hi, &q_lo) != Some(Ordering::Less))
+     };
+     // The upper count: bisection inside a bounded support, doubling

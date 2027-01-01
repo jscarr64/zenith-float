@@ -1,6 +1,6 @@
 # range: 1600-1699
-# Ball dist slices (a)/(b) mutants (src/dist.rs), continuing the exact dist D-series at D181. Rows as in ../manifest.txt
-# (fn_path<TAB>mutant_id<TAB>patch<TAB>suite); ids 1601-1660 carry D181-D240; patches in tools/mutants/dist/;
+# Ball dist slices (a)/(b)/(c) mutants (src/dist.rs), continuing the exact dist D-series at D181. Rows as in ../manifest.txt
+# (fn_path<TAB>mutant_id<TAB>patch<TAB>suite); ids 1601-1690 carry D181-D270; patches in tools/mutants/dist/;
 # suite is the dedicated dist test target.
 src/dist.rs:Ball::normal_pdf	1601-D181-normal-quad-sign	dist/1601-D181-normal-quad-sign.patch	dist
 src/dist.rs:Ball::gamma_pdf	1602-D182-gamma-tail-sign	dist/1602-D182-gamma-tail-sign.patch	dist
@@ -62,3 +62,33 @@ src/dist.rs:Ball::beta_cdf	1657-D237-beta-cdf-hull-one	dist/1657-D237-beta-cdf-h
 src/dist.rs:Ball::student_t_cdf	1658-D238-student-cdf-straddle-hull	dist/1658-D238-student-cdf-straddle-hull.patch	dist
 src/dist.rs:Ball::hypergeometric_cdf	1659-D239-hyper-cdf-term-cap	dist/1659-D239-hyper-cdf-term-cap.patch	dist
 src/dist.rs:Ball::geometric_cdf	1660-D240-geometric-cdf-k-max	dist/1660-D240-geometric-cdf-k-max.patch	dist
+src/dist.rs:Ball::normal_quantile	1661-D241-normal-quantile-cdf-swap	dist/1661-D241-normal-quantile-cdf-swap.patch	dist
+src/dist.rs:Ball::gamma_quantile	1662-D242-gamma-quantile-cdf-swap	dist/1662-D242-gamma-quantile-cdf-swap.patch	dist
+src/dist.rs:Ball::beta_quantile	1663-D243-beta-quantile-cdf-swap	dist/1663-D243-beta-quantile-cdf-swap.patch	dist
+src/dist.rs:Ball::chi_squared_quantile	1664-D244-chi-quantile-cdf-k	dist/1664-D244-chi-quantile-cdf-k.patch	dist
+src/dist.rs:Ball::student_t_quantile	1665-D245-student-quantile-cdf-nu	dist/1665-D245-student-quantile-cdf-nu.patch	dist
+src/dist.rs:Ball::exponential_quantile	1666-D246-exponential-quantile-lambda	dist/1666-D246-exponential-quantile-lambda.patch	dist
+src/dist.rs:Ball::uniform_quantile	1667-D247-uniform-quantile-width	dist/1667-D247-uniform-quantile-width.patch	dist
+src/dist.rs:Ball::f_quantile	1668-D248-f-quantile-cdf-swap	dist/1668-D248-f-quantile-cdf-swap.patch	dist
+src/dist.rs:Ball::weibull_quantile	1669-D249-weibull-quantile-inv-k	dist/1669-D249-weibull-quantile-inv-k.patch	dist
+src/dist.rs:Ball::lognormal_quantile	1670-D250-lognormal-quantile-cdf-swap	dist/1670-D250-lognormal-quantile-cdf-swap.patch	dist
+src/dist.rs:Ball::cauchy_quantile	1671-D251-cauchy-quantile-shift	dist/1671-D251-cauchy-quantile-shift.patch	dist
+src/dist.rs:Ball::laplace_quantile	1672-D252-laplace-quantile-lower-arg	dist/1672-D252-laplace-quantile-lower-arg.patch	dist
+src/dist.rs:Ball::logistic_quantile	1673-D253-logistic-quantile-logit-sign	dist/1673-D253-logistic-quantile-logit-sign.patch	dist
+src/dist.rs:Ball::pareto_quantile	1674-D254-pareto-quantile-alpha	dist/1674-D254-pareto-quantile-alpha.patch	dist
+src/dist.rs:Ball::rayleigh_quantile	1675-D255-rayleigh-quantile-half-quad	dist/1675-D255-rayleigh-quantile-half-quad.patch	dist
+src/dist.rs:Ball::poisson_quantile	1676-D256-poisson-quantile-cdf-k	dist/1676-D256-poisson-quantile-cdf-k.patch	dist
+src/dist.rs:Ball::binomial_quantile	1677-D257-binomial-quantile-cdf-n	dist/1677-D257-binomial-quantile-cdf-n.patch	dist
+src/dist.rs:Ball::geometric_quantile	1678-D258-geometric-quantile-cdf-prob	dist/1678-D258-geometric-quantile-cdf-prob.patch	dist
+src/dist.rs:Ball::negative_binomial_quantile	1679-D259-nb-quantile-cdf-swap	dist/1679-D259-nb-quantile-cdf-swap.patch	dist
+src/dist.rs:Ball::hypergeometric_quantile	1680-D260-hyper-quantile-cdf-k	dist/1680-D260-hyper-quantile-cdf-k.patch	dist
+src/dist.rs:bracket_quantile	1681-D261-bracket-upper-cert	dist/1681-D261-bracket-upper-cert.patch	dist
+src/dist.rs:bracket_quantile	1682-D262-bracket-lower-cert	dist/1682-D262-bracket-lower-cert.patch	dist
+src/dist.rs:discrete_quantile_range	1683-D263-discrete-reaches-hi	dist/1683-D263-discrete-reaches-hi.patch	dist
+src/dist.rs:discrete_quantile_range	1684-D264-discrete-reaches-lo	dist/1684-D264-discrete-reaches-lo.patch	dist
+src/dist.rs:decision_prec	1685-D265-decision-prec-guard	dist/1685-D265-decision-prec-guard.patch	dist
+src/dist.rs:q_reaches	1686-D266-q-reaches-one	dist/1686-D266-q-reaches-one.patch	dist
+src/dist.rs:Ball::uniform_quantile	1687-D267-uniform-quantile-clip-hull	dist/1687-D267-uniform-quantile-clip-hull.patch	dist
+src/dist.rs:Ball::beta_quantile	1688-D268-beta-quantile-clip-unit	dist/1688-D268-beta-quantile-clip-unit.patch	dist
+src/dist.rs:Ball::geometric_quantile	1689-D269-geometric-quantile-support-lo	dist/1689-D269-geometric-quantile-support-lo.patch	dist
+src/dist.rs:Ball::poisson_quantile	1690-D270-poisson-quantile-degenerate	dist/1690-D270-poisson-quantile-degenerate.patch	dist

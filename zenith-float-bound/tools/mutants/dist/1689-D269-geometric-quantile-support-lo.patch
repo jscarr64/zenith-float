@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -3838,7 +3838,7 @@
+             {
+                 return Ball::all_reals(prec);
+             }
+-            discrete_quantile_range(OP, &q, 0, None, prec, |k| {
++            discrete_quantile_range(OP, &q, 1, None, prec, |k| {
+                 Ball::geometric_cdf(k, &prob, prec, &clip())
+             })
+         };

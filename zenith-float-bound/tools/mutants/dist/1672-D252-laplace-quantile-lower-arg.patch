@@ -1,0 +1,13 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -3299,8 +3299,8 @@
+                 None => return Ball::all_reals(prec),
+             };
+             let lower = match clip_ball(OP, &q, None, Some(&half), prec)? {
+-                Some(ql) if cmp(&q_lo, &half) == Some(Ordering::Less) => {
+-                    let arg = ql.mul_2exp(1, prec)?;
++                Some(ql) if cmp(&q_lo, &half) == Some(Ordering::Less) => {
++                    let arg = ql.mul_2exp(-1, prec)?;
+                     let offset = clone_ball(&b, prec)?.mul(&ln_of(&arg, prec)?, prec)?;
+                     Some(clone_ball(mu, prec)?.add(&offset, prec)?)
+                 }

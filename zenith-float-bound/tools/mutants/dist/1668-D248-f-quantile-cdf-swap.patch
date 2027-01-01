@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -3707,7 +3707,7 @@
+                 1,
+             );
+             let value = bracket_quantile(OP, &q, &seed, Some(&num(0)), None, prec, |x| {
+-                point_ball(x, decision_prec(prec))?.f_cdf(&d1, &d2, decision_prec(prec), &clip())
++                point_ball(x, decision_prec(prec))?.f_cdf(&d2, &d1, decision_prec(prec), &clip())
+             })?;
+             clip_nonneg(OP, &value, prec)
+         };

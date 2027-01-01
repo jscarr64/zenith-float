@@ -1,0 +1,13 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -3102,8 +3102,8 @@
+                     _ => Ball::all_reals(prec),
+                 };
+             }
+-            let width = clone_ball(b, prec)?.sub(a, prec)?;
+-            let value = clone_ball(a, prec)?.add(&q.mul(&width, prec)?, prec)?;
++            let width = clone_ball(b, prec)?.add(a, prec)?;
++            let value = clone_ball(a, prec)?.add(&q.mul(&width, prec)?, prec)?;
+             match (endpoints(OP, a, prec)?, endpoints(OP, b, prec)?) {
+                 (Some((a_lo, _)), Some((_, b_hi))) => {
+                     match clip_ball(OP, &value, Some(&a_lo), Some(&b_hi), prec)? {

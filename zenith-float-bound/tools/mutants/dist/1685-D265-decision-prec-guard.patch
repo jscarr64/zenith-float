@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -2717,7 +2717,7 @@
+ /// (student-t at the median); plain `prec` near the ceiling.
+ fn decision_prec(prec: Precision) -> Precision {
+     match prec.checked_add(64) {
+-        Some(dp) if dp.checked_add(64).is_some_and(|wp| wp <= MAX_PRECISION) => dp,
++        Some(dp) if dp.checked_add(64).is_some_and(|wp| wp <= MAX_PRECISION) => prec,
+         _ => prec,
+     }
+ }

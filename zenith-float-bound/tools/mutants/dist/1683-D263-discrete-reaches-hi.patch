@@ -1,0 +1,13 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -2913,8 +2913,8 @@
+     let Some((q_lo, q_hi)) = endpoints(op, q, prec)? else {
+         return Ball::all_reals(prec);
+     };
+-    let reaches_hi = |k: u64| -> BoundResult<bool> {
+-        let (cdf_lo, _) = cdf_endpoints(op, &cdf(k)?, prec)?;
++    let reaches_hi = |k: u64| -> BoundResult<bool> {
++        let (_, cdf_lo) = cdf_endpoints(op, &cdf(k)?, prec)?;
+         Ok(cmp(&cdf_lo, &q_hi) != Some(Ordering::Less))
+     };
+     let reaches_lo = |k: u64| -> BoundResult<bool> {

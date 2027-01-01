@@ -1,0 +1,15 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -3802,9 +3802,9 @@
+                 clone_ball(lambda, prec)?
+             };
+             let q = require_q(OP, self, prec, policy)?;
+-            if exact_point(&q, 0) || exact_point(&lambda, 0) {
+-                return exact_ball(0, prec);
+-            }
++            if exact_point(&q, 0) || exact_point(&lambda, 0) {
++                return exact_ball(1, prec);
++            }
+             if q_reaches(&q, 1) {
+                 return Ball::all_reals(prec);
+             }

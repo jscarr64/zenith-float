@@ -1,0 +1,13 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -3508,8 +3508,8 @@
+             );
+             let value = bracket_quantile(OP, &q, &seed, Some(&num(0)), None, prec, |x| {
+                 point_ball(x, decision_prec(prec))?.gamma_cdf(
+-                    &alpha,
+-                    &beta,
++                    &beta,
++                    &alpha,
+                     decision_prec(prec),
+                     &clip(),
+                 )

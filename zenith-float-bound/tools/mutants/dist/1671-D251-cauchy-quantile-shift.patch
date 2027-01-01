@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -3356,7 +3356,7 @@
+             let shifted = clone_ball(&q, prec)?.sub(&half_ball(prec)?, prec)?;
+             let arg = const_of(OP, &Constant::Pi, prec)?.mul(&shifted, prec)?;
+             let value = gamma.mul(&arg.tan(prec, &clip())?, prec)?;
+-            clone_ball(x0, prec)?.add(&value, prec)
++            clone_ball(x0, prec)?.sub(&value, prec)
+         };
+         body().map_err(|e| e.with_op(OP))
+     }

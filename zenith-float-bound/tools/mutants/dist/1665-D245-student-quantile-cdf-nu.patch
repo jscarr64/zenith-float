@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -3660,7 +3660,7 @@
+                 0,
+             );
+             bracket_quantile(OP, &q, &seed, None, None, prec, |x| {
+-                point_ball(x, decision_prec(prec))?.student_t_cdf(&nu, decision_prec(prec), &clip())
++                point_ball(x, decision_prec(prec))?.student_t_cdf(&q, decision_prec(prec), &clip())
+             })
+         };
+         body().map_err(|e| e.with_op(OP))
