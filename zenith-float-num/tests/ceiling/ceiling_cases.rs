@@ -361,6 +361,8 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::weibull_cdf", false),
     ("ExactNum::weibull_pdf", false),
     ("ExactNum::weibull_quantile", false),
+    ("ExactNum::wishart_log_pdf", false),
+    ("ExactNum::wishart_pdf", false),
     ("ExactNumArray::acos", false),
     ("ExactNumArray::acosh", false),
     ("ExactNumArray::ai", false),
@@ -1085,6 +1087,22 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::weibull_quantile" => {
             show(&x0.weibull_quantile(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
         }
+        "ExactNum::wishart_log_pdf" => show(&ExactNum::wishart_log_pdf(
+            &[mk(2, 1), mk(1, 4), mk(1, 4), mk(1, 1)],
+            &mk(5, 1),
+            &[mk(2, 1), mk(1, 4), mk(1, 4), mk(1, 1)],
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "ExactNum::wishart_pdf" => show(&ExactNum::wishart_pdf(
+            &[mk(2, 1), mk(1, 4), mk(1, 4), mk(1, 1)],
+            &mk(5, 1),
+            &[mk(2, 1), mk(1, 4), mk(1, 4), mk(1, 1)],
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
         "ExactNum::pareto_quantile" => {
             show(&x0.pareto_quantile(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
         }

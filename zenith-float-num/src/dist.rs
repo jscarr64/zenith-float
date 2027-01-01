@@ -17,11 +17,13 @@
 //!
 //! Multivariate kernels (Jeff 2026-01-01) are associated functions on slices:
 //! `multivariate_normal_pdf` / `multivariate_normal_log_pdf` (row-major covariance,
-//! private Cholesky substrate) and `dirichlet_pdf` / `dirichlet_log_pdf` (exact
-//! simplex support). An asymmetric or singular covariance and any invalid parameter
-//! are NaN with parameter validation first; outside the support the density is the
-//! true `0` and the log density `-∞`. They are not wired into `expr!`, which is
-//! scalar-only.
+//! private Cholesky substrate), `dirichlet_pdf` / `dirichlet_log_pdf` (exact
+//! simplex support), and `wishart_pdf` / `wishart_log_pdf` (row-major matrix and
+//! scale matrix, real degrees of freedom). An asymmetric or singular covariance
+//! or scale matrix and any invalid parameter are NaN with parameter validation
+//! first; outside the support the density is the true `0` and the log density
+//! `-∞`, with a singular Wishart matrix answered by the formula limit. They are
+//! not wired into `expr!`, which is scalar-only.
 
 use crate::defs::WORD_BIT_SIZE;
 use crate::Consts;
@@ -3924,6 +3926,114 @@ impl ExactNum {
             MvValue::InputNan => NAN,
         }
     }
+
+    /// Wishart density
+    /// \(|X|^{(\nu-n-1)/2}\exp(-\mathrm{tr}(V^{-1}X)/2)
+    /// /(2^{\nu n/2}|V|^{\nu/2}\Gamma_n(\nu/2))\), `x` and the scale matrix
+    /// `scale` (\(V\)) the row-major `n × n` matrices, `nu` (\(\nu\)) real.
+    /// The scale-\(V\) parameterization: the mean is \(\nu V\).
+    ///
+    /// Contract (Jeff 2026-01-01): a shape mismatch (either slice not `n × n`),
+    /// `n < 2`, `nu` not finite or `nu ≤ n - 1`, a non-finite `scale` entry, an
+    /// asymmetric `scale` (exact comparison), or a singular / not
+    /// positive-definite `scale` is `NaN`; parameter validation wins over the
+    /// support check. Support is the symmetric positive-semidefinite cone: an
+    /// asymmetric or indefinite `x`, or an infinite `x` entry, is the true `0`
+    /// with valid parameters. A singular positive-semidefinite `x` is answered
+    /// by the formula limit in the determinant factor: `0` when `nu > n + 1`,
+    /// the finite value with that factor `1` when `nu = n + 1`, and `+∞` when
+    /// `n - 1 < nu < n + 1`. A Cholesky pivot of `scale`, or a Wishart pivot of
+    /// `x`, at or below the working-width tolerance `2^-(pw - 32)` relative to
+    /// the matrix scale counts as singular, as for the multivariate normal.
+    /// Not wired into `expr!` (scalar-only).
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: private Cholesky factor of `scale` plus triangular solves
+    ///   for `tr(V^-1 X)`, a diagonally pivoted `LDL^T` sweep for `ln |X|` and
+    ///   the semidefinite classification, and `ln_gamma` sums for
+    ///   `Γ_n(ν/2)`, all at the working width; `exp` of the log density, one
+    ///   final rounding to `p`.
+    /// - Bound: working precision `p + 128 + 16·⌈log2(n + 1)⌉` (not a
+    ///   correct-rounding claim).
+    /// - MPFR oracle: no (composite of `exp` / `ln` / `ln_gamma` / `π`).
+    pub fn wishart_pdf(
+        x: &[Self],
+        nu: &Self,
+        scale: &[Self],
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::wishart_pdf_body(x, nu, scale, p, rm, cc)
+    }
+
+    /// Body of [`Self::wishart_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn wishart_pdf_body(
+        x: &[Self],
+        nu: &Self,
+        scale: &[Self],
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        match wishart_log_pdf_value(x, nu, scale, p, cc) {
+            MvValue::Finite(log_pdf, _pw) => log_pdf.exp_body(p, rm, cc),
+            MvValue::Zero => zero_at(p),
+            MvValue::PosInf => crate::INF_POS,
+            MvValue::Nan => dist_nan(),
+            MvValue::InputNan => NAN,
+        }
+    }
+
+    /// Log of the Wishart density; see [`Self::wishart_pdf`] for the contract.
+    /// Outside the positive-semidefinite support it is `-∞`; a singular `x`
+    /// with `n - 1 < nu < n + 1` is `+∞`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `((ν-n-1)/2)·ln|X| - tr(V^-1 X)/2 - (νn/2)·ln 2
+    ///   - (ν/2)·ln|V| - ln Γ_n(ν/2)` at the working width; one final
+    ///   rounding to `p`.
+    /// - Bound: working precision `p + 128 + 16·⌈log2(n + 1)⌉` (not a
+    ///   correct-rounding claim).
+    /// - MPFR oracle: no (composite of `ln` / `ln_gamma` / `π`).
+    pub fn wishart_log_pdf(
+        x: &[Self],
+        nu: &Self,
+        scale: &[Self],
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::wishart_log_pdf_body(x, nu, scale, p, rm, cc)
+    }
+
+    /// Body of [`Self::wishart_log_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn wishart_log_pdf_body(
+        x: &[Self],
+        nu: &Self,
+        scale: &[Self],
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        match wishart_log_pdf_value(x, nu, scale, p, cc) {
+            MvValue::Finite(log_pdf, _pw) => log_pdf.set_prec_val(p, rm),
+            MvValue::Zero => crate::INF_NEG,
+            MvValue::PosInf => crate::INF_POS,
+            MvValue::Nan => dist_nan(),
+            MvValue::InputNan => NAN,
+        }
+    }
 }
 
 /// Outcome of a multivariate log-density evaluation at the working width: a finite
@@ -4138,6 +4248,229 @@ fn dirichlet_log_pdf_value(
             let term = ExactNum::mul_ref_body(&am1, &xi.ln_body(pw, none, cc), pw, none);
             acc = acc.add_body(&term, pw, none);
         }
+    }
+    MvValue::Finite(acc, pw)
+}
+
+/// Classification of a symmetric matrix `x` for the Wishart support: positive
+/// definite with its log determinant at the working width, singular positive
+/// semidefinite, or indefinite (outside the support).
+enum PsdClass {
+    PositiveDefinite(ExactNum),
+    Singular,
+    Indefinite,
+}
+
+/// Diagonally pivoted `LDL^T` sweep of the symmetric `x` at width `pw`: each
+/// step takes the largest remaining diagonal as pivot, accumulates
+/// `ln pivot` into the log determinant, and forms the Schur complement of
+/// the rest. A pivot below `-tol`, or a remaining block that is not zero
+/// within `tol` once no pivot exceeds `tol`, is indefinite; a zero remaining
+/// block is singular positive semidefinite. `tol` is the largest entry
+/// magnitude times `2^-(pw - 32)`, the multivariate-normal pivot tolerance:
+/// an exactly singular dyadic `x` leaves a Schur residual of that size from
+/// rounding, and a true pivot ratio under it is below the working precision.
+/// The caller has already checked exact symmetry and finiteness.
+fn psd_log_det(x: &[ExactNum], n: usize, pw: usize, cc: &mut Consts) -> PsdClass {
+    let none = RoundingMode::None;
+    let mut a: alloc::vec::Vec<ExactNum> = alloc::vec::Vec::with_capacity(n * n);
+    let mut scale_abs = zero_at(pw);
+    for v in x {
+        a.push(ExactNum::add_ref_body(v, &zero_at(pw), pw, none));
+        if v.abs_cmp(&scale_abs) == Some(1) {
+            scale_abs = ExactNum::add_ref_body(&v.abs_ref(), &zero_at(pw), pw, none);
+        }
+    }
+    let tol = scale_abs.ldexp_body(-(pw as i64 - 32), pw, none);
+    let mut remaining: alloc::vec::Vec<usize> = alloc::vec::Vec::with_capacity(n);
+    for i in 0..n {
+        remaining.push(i);
+    }
+    let mut log_det = zero_at(pw);
+    while !remaining.is_empty() {
+        let mut pick = 0usize;
+        for (pos, &i) in remaining.iter().enumerate() {
+            let best = remaining[pick];
+            if a[i * n + i].compare(&a[best * n + best]) == Some(1) {
+                pick = pos;
+            }
+        }
+        let pivot_idx = remaining[pick];
+        let pivot = ExactNum::add_ref_body(&a[pivot_idx * n + pivot_idx], &zero_at(pw), pw, none);
+        if below_zero(&pivot) && pivot.abs_cmp(&tol) == Some(1) {
+            return PsdClass::Indefinite;
+        }
+        if matches!(pivot.compare(&tol), Some(c) if c <= 0) {
+            for &i in &remaining {
+                for &j in &remaining {
+                    if a[i * n + j].abs_cmp(&tol) == Some(1) {
+                        return PsdClass::Indefinite;
+                    }
+                }
+            }
+            return PsdClass::Singular;
+        }
+        log_det = log_det.add_body(&pivot.ln_body(pw, none, cc), pw, none);
+        for &i in &remaining {
+            if i != pivot_idx {
+                for &j in &remaining {
+                    if j != pivot_idx {
+                        let term = ExactNum::mul_ref_body(
+                            &a[i * n + pivot_idx],
+                            &a[j * n + pivot_idx],
+                            pw,
+                            none,
+                        )
+                        .div_body(&pivot, pw, none);
+                        let updated = ExactNum::sub_ref_body(&a[i * n + j], &term, pw, none);
+                        a[i * n + j] = updated;
+                    }
+                }
+            }
+        }
+        remaining.remove(pick);
+    }
+    PsdClass::PositiveDefinite(log_det)
+}
+
+/// Wishart log density at the working width, with the contract of
+/// [`ExactNum::wishart_pdf`]: parameters (shape, `nu > n - 1` finite, exact
+/// symmetry and positive-definiteness of `scale`) are validated before the
+/// `x` support check, and a singular positive-semidefinite `x` is answered
+/// by the determinant-factor limit.
+fn wishart_log_pdf_value(
+    x: &[ExactNum],
+    nu: &ExactNum,
+    scale: &[ExactNum],
+    p: usize,
+    cc: &mut Consts,
+) -> MvValue {
+    let mut n = 0usize;
+    while n * n < x.len() {
+        n += 1;
+    }
+    if n < 2 || n * n != x.len() || scale.len() != x.len() {
+        return MvValue::Nan;
+    }
+    if nu.is_nan() || x.iter().chain(scale).any(|v| v.is_nan()) {
+        return MvValue::InputNan;
+    }
+    let pw = mv_work_p(p, n);
+    let none = RoundingMode::None;
+    let one = one_at(pw);
+    let two = ExactNum::from_u8_body(2, pw);
+    let n_val = ExactNum::from_word_body(n as crate::defs::Word, pw);
+    let nm1 = ExactNum::from_word_body((n - 1) as crate::defs::Word, pw);
+    if nu.is_inf() || nu.compare(&nm1) != Some(1) {
+        return MvValue::Nan;
+    }
+    if scale.iter().any(|v| v.is_inf()) {
+        return MvValue::Nan;
+    }
+    for i in 0..n {
+        for j in 0..i {
+            if scale[i * n + j].compare(&scale[j * n + i]) != Some(0) {
+                return MvValue::Nan;
+            }
+        }
+    }
+    let Some(l) = cholesky_lower(scale, n, pw) else {
+        return MvValue::Nan;
+    };
+    if x.iter().any(|v| v.is_inf()) {
+        return MvValue::Zero;
+    }
+    for i in 0..n {
+        for j in 0..i {
+            if x[i * n + j].compare(&x[j * n + i]) != Some(0) {
+                return MvValue::Zero;
+            }
+        }
+    }
+    let np1 = ExactNum::from_word_body((n + 1) as crate::defs::Word, pw);
+    let log_det_x = match psd_log_det(x, n, pw, cc) {
+        PsdClass::PositiveDefinite(log_det) => Some(log_det),
+        PsdClass::Indefinite => return MvValue::Zero,
+        PsdClass::Singular => match nu.compare(&np1) {
+            Some(c) if c < 0 => return MvValue::PosInf,
+            Some(0) => None,
+            _ => return MvValue::Zero,
+        },
+    };
+    // Trace term: solve scale * y = x through the Cholesky factor
+    // (forward L z = x, back L^T y = z, column by column); tr(V^-1 X) is
+    // the diagonal sum of y.
+    let mut z: alloc::vec::Vec<ExactNum> = alloc::vec::Vec::with_capacity(n * n);
+    for _ in 0..n * n {
+        z.push(zero_at(pw));
+    }
+    for i in 0..n {
+        for j in 0..n {
+            let mut acc = ExactNum::add_ref_body(&x[i * n + j], &zero_at(pw), pw, none);
+            for k in 0..i {
+                let term = ExactNum::mul_ref_body(&l[i * n + k], &z[k * n + j], pw, none);
+                acc = acc.sub_body(&term, pw, none);
+            }
+            z[i * n + j] = acc.div_body(&l[i * n + i], pw, none);
+        }
+    }
+    let mut y: alloc::vec::Vec<ExactNum> = alloc::vec::Vec::with_capacity(n * n);
+    for _ in 0..n * n {
+        y.push(zero_at(pw));
+    }
+    for i in (0..n).rev() {
+        for j in 0..n {
+            let mut acc = ExactNum::add_ref_body(&z[i * n + j], &zero_at(pw), pw, none);
+            for k in i + 1..n {
+                let term = ExactNum::mul_ref_body(&l[k * n + i], &y[k * n + j], pw, none);
+                acc = acc.sub_body(&term, pw, none);
+            }
+            y[i * n + j] = acc.div_body(&l[i * n + i], pw, none);
+        }
+    }
+    let mut trace = zero_at(pw);
+    for i in 0..n {
+        trace = trace.add_body(&y[i * n + i], pw, none);
+    }
+    let nu_half = ExactNum::div_ref_body(nu, &two, pw, none);
+    let mut acc = zero_at(pw);
+    if let Some(log_det) = log_det_x {
+        let expo = ExactNum::sub_ref_body(nu, &n_val, pw, none)
+            .sub_body(&one, pw, none)
+            .div_body(&two, pw, none);
+        acc = acc.add_body(&ExactNum::mul_ref_body(&expo, &log_det, pw, none), pw, none);
+    }
+    acc = acc.sub_body(&trace.div_body(&two, pw, none), pw, none);
+    let nu_n_half = ExactNum::mul_ref_body(nu, &n_val, pw, none).div_body(&two, pw, none);
+    let ln_two = two.ln_body(pw, none, cc);
+    acc = acc.sub_body(
+        &ExactNum::mul_ref_body(&nu_n_half, &ln_two, pw, none),
+        pw,
+        none,
+    );
+    let mut log_det_scale_half = zero_at(pw);
+    for i in 0..n {
+        log_det_scale_half =
+            log_det_scale_half.add_body(&l[i * n + i].ln_body(pw, none, cc), pw, none);
+    }
+    let log_det_scale = ExactNum::mul_ref_body(&two, &log_det_scale_half, pw, none);
+    acc = acc.sub_body(
+        &ExactNum::mul_ref_body(&nu_half, &log_det_scale, pw, none),
+        pw,
+        none,
+    );
+    let four = ExactNum::from_u8_body(4, pw);
+    let pi_coeff = ExactNum::mul_ref_body(&n_val, &nm1, pw, none).div_body(&four, pw, none);
+    let ln_pi = cc.pi_body(pw, none).ln_body(pw, none, cc);
+    acc = acc.sub_body(
+        &ExactNum::mul_ref_body(&pi_coeff, &ln_pi, pw, none),
+        pw,
+        none,
+    );
+    for j in 0..n {
+        let shift = ExactNum::from_word_body(j as crate::defs::Word, pw).div_body(&two, pw, none);
+        let arg = ExactNum::sub_ref_body(&nu_half, &shift, pw, none);
+        acc = acc.sub_body(&arg.ln_gamma_body(pw, none, cc), pw, none);
     }
     MvValue::Finite(acc, pw)
 }
@@ -4957,6 +5290,128 @@ mod tests {
         assert!(dir_log(&[z(), o()], &[h(), t()], &mut cc).is_inf());
         assert!(dir(&[z(), o()], &[t(), o()], &mut cc).is_zero());
         assert!(near(&dir(&[z(), o()], &[o(), o()], &mut cc), &o(), p, 100));
+        Ok(())
+    }
+    /// Jeff 2026-01-01: Wishart contract -- scale-V parameterization, real
+    /// nu > n - 1, asymmetric / singular scale is NaN (parameter validation
+    /// first), outside the positive-semidefinite support the density is the
+    /// true 0 and the log density -inf, and a singular x is answered by the
+    /// determinant-factor limit (0 above nu = n + 1, finite at it, +inf
+    /// below it).
+    #[test]
+    fn dist_wishart_contract() -> Result<(), crate::Error> {
+        let p = 128;
+        let rm = RoundingMode::ToEven;
+        let mut cc = Consts::new()?;
+        let z = || ExactNum::from_u8(0, p);
+        let o = || ExactNum::from_u8(1, p);
+        let t = || ExactNum::from_u8(2, p);
+        let h = || ExactNum::div_ref(&o(), &t(), p, rm);
+        let wish = |x: &[ExactNum], nu: &ExactNum, scale: &[ExactNum], cc: &mut Consts| {
+            ExactNum::wishart_pdf(x, nu, scale, p, rm, cc)
+        };
+        let wish_log = |x: &[ExactNum], nu: &ExactNum, scale: &[ExactNum], cc: &mut Consts| {
+            ExactNum::wishart_log_pdf(x, nu, scale, p, rm, cc)
+        };
+        let ident = || [o(), z(), z(), o()];
+        let three = || ExactNum::from_u8(3, p);
+        // Identity scale, nu = 3 = n + 1, x = I: Gamma_2(3/2) = pi/2, so the
+        // density is exp(-1) / (2^3 * pi/2) = exp(-1) / (4 pi).
+        let four_pi = ExactNum::from_u8(4, p).mul(&cc.pi(p, rm), p, rm);
+        let want = ExactNum::from_i8(-1, p)
+            .exp(p, rm, &mut cc)
+            .div(&four_pi, p, rm);
+        assert!(near(
+            &wish(&ident(), &three(), &ident(), &mut cc),
+            &want,
+            p,
+            100
+        ));
+        let want_log = ExactNum::sub_ref(
+            &ExactNum::from_i8(-1, p),
+            &four_pi.ln(p, rm, &mut cc),
+            p,
+            rm,
+        );
+        assert!(near(
+            &wish_log(&ident(), &three(), &ident(), &mut cc),
+            &want_log,
+            p,
+            100
+        ));
+        // Real nu strictly between n - 1 and n + 1 is a finite density on a
+        // positive-definite x.
+        let five_half = ExactNum::div_ref(&ExactNum::from_u8(5, p), &t(), p, rm);
+        let real_nu = wish(&ident(), &five_half, &ident(), &mut cc);
+        assert!(!real_nu.is_nan() && !real_nu.is_inf() && !real_nu.is_zero());
+        // Singular x = [[1, 1], [1, 1]] (trace 2 against I): nu = 4 is 0 /
+        // -inf, nu = 3 is the finite limit exp(-1) / (4 pi) again, nu = 5/2
+        // is +inf in both forms. The zero matrix at nu = 3 is 1 / (4 pi).
+        let singular = || [o(), o(), o(), o()];
+        let four = || ExactNum::from_u8(4, p);
+        assert!(wish(&singular(), &four(), &ident(), &mut cc).is_zero());
+        let sing_log = wish_log(&singular(), &four(), &ident(), &mut cc);
+        assert!(sing_log.is_inf() && sing_log.is_negative());
+        assert!(near(
+            &wish(&singular(), &three(), &ident(), &mut cc),
+            &want,
+            p,
+            100
+        ));
+        assert!(wish(&singular(), &five_half, &ident(), &mut cc).is_inf());
+        assert!(wish_log(&singular(), &five_half, &ident(), &mut cc).is_inf());
+        let zero_mat = || [z(), z(), z(), z()];
+        assert!(near(
+            &wish(&zero_mat(), &three(), &ident(), &mut cc),
+            &four_pi.reciprocal(p, rm),
+            p,
+            100
+        ));
+        // Outside the support: indefinite (including the zero-diagonal
+        // [[0, 1], [1, 0]] at nu = 5/2, where a singular matrix would be
+        // +inf), asymmetric, and infinite x are 0 / -inf.
+        assert!(wish(&[o(), t(), t(), o()], &five_half, &ident(), &mut cc).is_zero());
+        assert!(wish(&[z(), o(), o(), z()], &five_half, &ident(), &mut cc).is_zero());
+        assert!(wish(&[t(), o(), z(), t()], &three(), &ident(), &mut cc).is_zero());
+        assert!(wish(
+            &[crate::INF_POS, z(), z(), o()],
+            &three(),
+            &ident(),
+            &mut cc
+        )
+        .is_zero());
+        let indef_log = wish_log(&[z(), o(), o(), z()], &five_half, &ident(), &mut cc);
+        assert!(indef_log.is_inf() && indef_log.is_negative());
+        // Invalid parameters are NaN: nu at or below n - 1, infinite nu,
+        // asymmetric / singular / indefinite / non-finite scale, shape
+        // mismatch, n = 1, NaN input.
+        assert!(wish(&ident(), &o(), &ident(), &mut cc).is_nan());
+        assert!(wish(&ident(), &h(), &ident(), &mut cc).is_nan());
+        assert!(wish(&ident(), &crate::INF_POS, &ident(), &mut cc).is_nan());
+        assert!(wish(&ident(), &three(), &[o(), h(), z(), o()], &mut cc).is_nan());
+        assert!(wish(&ident(), &three(), &singular(), &mut cc).is_nan());
+        assert!(wish(&ident(), &three(), &[o(), t(), t(), o()], &mut cc).is_nan());
+        assert!(wish(
+            &ident(),
+            &three(),
+            &[crate::INF_POS, z(), z(), o()],
+            &mut cc
+        )
+        .is_nan());
+        assert!(wish(&ident()[..3], &three(), &ident(), &mut cc).is_nan());
+        assert!(wish(&ident(), &three(), &ident()[..3], &mut cc).is_nan());
+        assert!(wish(&[o()], &three(), &[o()], &mut cc).is_nan());
+        assert!(wish(&[NAN, z(), z(), o()], &three(), &ident(), &mut cc).is_nan());
+        assert!(wish(&ident(), &NAN, &ident(), &mut cc).is_nan());
+        // Parameter validation wins over the support check.
+        assert!(wish(&[z(), o(), o(), z()], &five_half, &singular(), &mut cc).is_nan());
+        assert!(wish(
+            &[crate::INF_POS, z(), z(), o()],
+            &three(),
+            &singular(),
+            &mut cc
+        )
+        .is_nan());
         Ok(())
     }
     fn near(a: &ExactNum, b: &ExactNum, p: usize, shift: i64) -> bool {
