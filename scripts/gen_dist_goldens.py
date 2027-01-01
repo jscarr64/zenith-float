@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent oracle goldens for the dist kernels (Slices A-D, quantiles E1, + the eight present kernels).
+"""Independent oracle goldens for the dist kernels (Slices A-D, quantiles E1-E2, + the eight present kernels).
 
 mpmath at 80 digits, formulas written from the definitions, independent of the Rust
 kernels: discrete CDFs are direct PMF sums, and the continuous CDFs are cross-checked
@@ -12,7 +12,7 @@ Rows are (op, p, x, a, b, reference) with 50 significant digits; `b` is "" for
 one-parameter kernels. Paste into zenith-float-num/tests/dist_mpmath.rs CASES.
 """
 
-from mpmath import mp, mpf, exp, sqrt, pi, gamma, gammainc, betainc, beta, factorial, binomial, quad, inf, floor, log, atan, fabs, tan
+from mpmath import mp, mpf, exp, sqrt, pi, gamma, gammainc, betainc, beta, factorial, binomial, quad, inf, floor, log, atan, fabs, tan, erfinv
 
 mp.dps = 80
 
@@ -183,6 +183,57 @@ def laplace_quantile(q, mu, b):
 def cauchy_quantile(q, x0, g):
     return x0 + g * tan(pi * (q - mpf(1) / 2))
 
+def bisect_cdf(cdf, q, lo, hi):
+    for _ in range(220):
+        mid = (lo + hi) / 2
+        if cdf(mid) < q:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+def invert_log_cdf(cdf, q):
+    lo, hi = mpf(-1), mpf(1)
+    for _ in range(200):
+        if cdf(exp(lo)) <= q:
+            break
+        lo *= 2
+    for _ in range(200):
+        if cdf(exp(hi)) >= q:
+            break
+        hi = hi * 2 + 1
+    return exp(bisect_cdf(lambda y: cdf(exp(y)), q, lo, hi))
+
+def normal_quantile(q, mu, s):
+    return mu + s * sqrt(2) * erfinv(2 * q - 1)
+
+def lognormal_quantile(q, mu, s):
+    return exp(mu + s * sqrt(2) * erfinv(2 * q - 1))
+
+def gamma_quantile(q, a, b):
+    return invert_log_cdf(lambda x: gamma_cdf(x, a, b), q)
+
+def chi2_quantile(q, k):
+    return invert_log_cdf(lambda x: chi2_cdf(x, k), q)
+
+def beta_quantile(q, a, b):
+    return bisect_cdf(lambda x: beta_cdf(x, a, b), q, mpf(0), mpf(1))
+
+def t_quantile(q, nu):
+    lo, hi = mpf(-1), mpf(1)
+    for _ in range(200):
+        if t_cdf(lo, nu) <= q:
+            break
+        lo *= 2
+    for _ in range(200):
+        if t_cdf(hi, nu) >= q:
+            break
+        hi *= 2
+    return bisect_cdf(lambda x: t_cdf(x, nu), q, lo, hi)
+
+def f_quantile(q, d1, d2):
+    return invert_log_cdf(lambda x: f_cdf(x, d1, d2), q)
+
 OPS = {
     "normal_pdf": normal_pdf, "normal_cdf": normal_cdf,
     "gamma_pdf": gamma_pdf, "gamma_cdf": gamma_cdf,
@@ -214,6 +265,13 @@ OPS = {
     "logistic_quantile": logistic_quantile,
     "laplace_quantile": laplace_quantile,
     "cauchy_quantile": cauchy_quantile,
+    "normal_quantile": normal_quantile,
+    "lognormal_quantile": lognormal_quantile,
+    "gamma_quantile": gamma_quantile,
+    "chi_squared_quantile": chi2_quantile,
+    "beta_quantile": beta_quantile,
+    "student_t_quantile": t_quantile,
+    "f_quantile": f_quantile,
 }
 
 # Quantile rows cross-checked by CDF(quantile(q)) = q:
@@ -223,6 +281,10 @@ QUANTILE_CHECK = {
     "weibull_quantile": "weibull_cdf", "rayleigh_quantile": "rayleigh_cdf",
     "pareto_quantile": "pareto_cdf", "logistic_quantile": "logistic_cdf",
     "laplace_quantile": "laplace_cdf", "cauchy_quantile": "cauchy_cdf",
+    "normal_quantile": "normal_cdf", "lognormal_quantile": "lognormal_cdf",
+    "gamma_quantile": "gamma_cdf", "chi_squared_quantile": "chi_squared_cdf",
+    "beta_quantile": "beta_cdf", "student_t_quantile": "student_t_cdf",
+    "f_quantile": "f_cdf",
 }
 
 # CDF rows cross-checked by quadrature of the density over the smaller tail:
@@ -398,6 +460,48 @@ CASES = [
     ("cauchy_quantile", "0.9921875", "2", "3"),
     ("cauchy_quantile", "0.375", "0", "0.5"),
     ("cauchy_quantile", "0.25", "0", "1"),
+    ("normal_quantile", "0.5", "1", "2"),
+    ("normal_quantile", "0.75", "0", "1"),
+    ("normal_quantile", "0.0078125", "0", "1"),
+    ("normal_quantile", "0.9921875", "1", "2"),
+    ("normal_quantile", "0.25", "-1", "0.5"),
+    ("normal_quantile", "0.9990234375", "0", "1"),
+    ("lognormal_quantile", "0.5", "0", "1"),
+    ("lognormal_quantile", "0.75", "0", "1"),
+    ("lognormal_quantile", "0.0078125", "1", "0.5"),
+    ("lognormal_quantile", "0.9921875", "-1", "2"),
+    ("lognormal_quantile", "0.25", "0.5", "0.25"),
+    ("lognormal_quantile", "0.9990234375", "0", "0.5"),
+    ("gamma_quantile", "0.5", "1", "1"),
+    ("gamma_quantile", "0.75", "3", "2"),
+    ("gamma_quantile", "0.0078125", "0.5", "1"),
+    ("gamma_quantile", "0.9921875", "5", "1"),
+    ("gamma_quantile", "0.25", "2", "3"),
+    ("gamma_quantile", "0.9990234375", "1", "2"),
+    ("chi_squared_quantile", "0.5", "2", ""),
+    ("chi_squared_quantile", "0.9375", "4", ""),
+    ("chi_squared_quantile", "0.0078125", "1", ""),
+    ("chi_squared_quantile", "0.9921875", "10", ""),
+    ("chi_squared_quantile", "0.25", "5", ""),
+    ("chi_squared_quantile", "0.9990234375", "2", ""),
+    ("beta_quantile", "0.5", "2", "2"),
+    ("beta_quantile", "0.75", "2", "5"),
+    ("beta_quantile", "0.0078125", "0.5", "0.5"),
+    ("beta_quantile", "0.9921875", "5", "2"),
+    ("beta_quantile", "0.25", "1.5", "3"),
+    ("beta_quantile", "0.9990234375", "2", "5"),
+    ("student_t_quantile", "0.75", "1", ""),
+    ("student_t_quantile", "0.25", "5", ""),
+    ("student_t_quantile", "0.0078125", "3", ""),
+    ("student_t_quantile", "0.9921875", "10", ""),
+    ("student_t_quantile", "0.625", "2", ""),
+    ("student_t_quantile", "0.9990234375", "1", ""),
+    ("f_quantile", "0.5", "1", "1"),
+    ("f_quantile", "0.75", "5", "10"),
+    ("f_quantile", "0.0078125", "1", "5"),
+    ("f_quantile", "0.9921875", "10", "5"),
+    ("f_quantile", "0.25", "3", "7"),
+    ("f_quantile", "0.9990234375", "2", "2"),
 ]
 
 def main():

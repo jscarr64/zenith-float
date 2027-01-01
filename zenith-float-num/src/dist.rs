@@ -2516,6 +2516,462 @@ impl ExactNum {
         ExactNum::add_ref_body(x0, &scaled, p, rm)
     }
 
+    /// Normal quantile: \(\mu+\sigma\Phi^{-1}(q)\).
+    ///
+    /// `self` is the probability \(q\). `q = 0` is `-∞`, `q = 1` is `+∞`, the median
+    /// `q = 1/2` is `mu`; `q` outside `[0, 1]`, a non-finite `mu` (Jeff 2026-12-31:
+    /// `mu = ±∞` is NaN here even though the density/CDF tolerate it), `sigma ≤ 0`,
+    /// or a non-finite `sigma` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: the smaller tail is inverted through the crate-private
+    ///   `erfc_inv_tail` Newton solver at `p + 128`, then `mu ± sigma*sqrt(2)*w`.
+    /// - Bound: working precision `p + 128` (faithful in practice, not a
+    ///   correct-rounding claim).
+    /// - MPFR oracle: no (composite of `erfc`).
+    pub fn normal_quantile(
+        &self,
+        mu: &Self,
+        sigma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.normal_quantile_body(mu, sigma, p, rm, cc)
+    }
+
+    /// Body of [`Self::normal_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn normal_quantile_body(
+        &self,
+        mu: &Self,
+        sigma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || mu.is_nan() || sigma.is_nan() {
+            return NAN;
+        }
+        if mu.is_inf() || !finite_pos(sigma) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() {
+            return crate::INF_NEG;
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let (r, upper) = tail_split(self, pw);
+        let w = erfc_inv_tail(&r, pw, cc);
+        let z = ExactNum::from_u8_body(2, pw)
+            .sqrt_body(pw, none)
+            .mul_body(&w, pw, none);
+        let offset = ExactNum::mul_ref_body(sigma, &z, pw, none);
+        if upper {
+            ExactNum::add_ref_body(mu, &offset, p, rm)
+        } else {
+            ExactNum::sub_ref_body(mu, &offset, p, rm)
+        }
+    }
+
+    /// Log-normal quantile: \(\exp(\mu+\sigma\Phi^{-1}(q))\).
+    ///
+    /// `self` is the probability \(q\). `q = 0` is `0`, `q = 1` is `+∞`, the median
+    /// `q = 1/2` is `exp(mu)`; `q` outside `[0, 1]`, a non-finite `mu`, `sigma ≤ 0`,
+    /// or a non-finite `sigma` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: the smaller tail through `erfc_inv_tail` at `p + 128`, then one
+    ///   `exp` of `mu ± sigma*sqrt(2)*w` rounded to `p`.
+    /// - Bound: working precision `p + 128`.
+    /// - MPFR oracle: no (composite of `erfc` and `exp`).
+    pub fn lognormal_quantile(
+        &self,
+        mu: &Self,
+        sigma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.lognormal_quantile_body(mu, sigma, p, rm, cc)
+    }
+
+    /// Body of [`Self::lognormal_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn lognormal_quantile_body(
+        &self,
+        mu: &Self,
+        sigma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || mu.is_nan() || sigma.is_nan() {
+            return NAN;
+        }
+        if mu.is_inf() || !finite_pos(sigma) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() {
+            return zero_at(p);
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let (r, upper) = tail_split(self, pw);
+        let w = erfc_inv_tail(&r, pw, cc);
+        let z = ExactNum::from_u8_body(2, pw)
+            .sqrt_body(pw, none)
+            .mul_body(&w, pw, none);
+        let offset = ExactNum::mul_ref_body(sigma, &z, pw, none);
+        let t = if upper {
+            ExactNum::add_ref_body(mu, &offset, pw, none)
+        } else {
+            ExactNum::sub_ref_body(mu, &offset, pw, none)
+        };
+        t.exp_body(p, rm, cc)
+    }
+
+    /// Gamma quantile on the scale parameterization: the inverse of
+    /// \(P(\alpha, x/\beta)=q\).
+    ///
+    /// `self` is the probability \(q\). `q = 0` is `0`, `q = 1` is `+∞`; `q` outside
+    /// `[0, 1]`, `alpha ≤ 0`, `beta ≤ 0`, or a non-finite parameter is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: the smaller tail through the crate-private `gamma_inv_log`
+    ///   Newton solver in `ln x` at `p + 128`, then `beta * exp(y)`.
+    /// - Bound: working precision `p + 128`.
+    /// - MPFR oracle: no (composite of `gammainc` / `gammainc_upper`).
+    pub fn gamma_quantile(
+        &self,
+        alpha: &Self,
+        beta: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.gamma_quantile_body(alpha, beta, p, rm, cc)
+    }
+
+    /// Body of [`Self::gamma_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn gamma_quantile_body(
+        &self,
+        alpha: &Self,
+        beta: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || alpha.is_nan() || beta.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(alpha) || !finite_pos(beta) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() {
+            return zero_at(p);
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let (r, upper) = tail_split(self, pw);
+        let y = gamma_inv_log(alpha, &r, upper, pw, cc);
+        ExactNum::mul_ref_body(beta, &y.exp_body(pw, none, cc), p, rm)
+    }
+
+    /// Chi-squared quantile with `k` degrees of freedom: the inverse of
+    /// \(P(k/2, x/2)=q\).
+    ///
+    /// `self` is the probability \(q\). `q = 0` is `0`, `q = 1` is `+∞`; `q` outside
+    /// `[0, 1]`, `k ≤ 0`, or a non-finite `k` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `gamma_inv_log(k/2)` on the smaller tail at `p + 128`, then
+    ///   `2 * exp(y)`.
+    /// - Bound: working precision `p + 128`.
+    /// - MPFR oracle: no (composite of `gammainc` / `gammainc_upper`).
+    pub fn chi_squared_quantile(
+        &self,
+        k: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.chi_squared_quantile_body(k, p, rm, cc)
+    }
+
+    /// Body of [`Self::chi_squared_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn chi_squared_quantile_body(
+        &self,
+        k: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || k.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(k) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() {
+            return zero_at(p);
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let two = ExactNum::from_u8_body(2, pw);
+        let a = ExactNum::div_ref_body(k, &two, pw, none);
+        let (r, upper) = tail_split(self, pw);
+        let y = gamma_inv_log(&a, &r, upper, pw, cc);
+        ExactNum::mul_ref_body(&two, &y.exp_body(pw, none, cc), p, rm)
+    }
+
+    /// Beta quantile: the inverse of the regularized incomplete beta
+    /// \(I_x(\alpha,\beta)=q\).
+    ///
+    /// `self` is the probability \(q\). `q = 0` is `0`, `q = 1` is `1`; `q` outside
+    /// `[0, 1]`, `alpha ≤ 0`, `beta ≤ 0`, or a non-finite parameter is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: the smaller tail through the crate-private `beta_inv_logit`
+    ///   Newton solver in the logit at `p + 128`, then the stable sigmoid.
+    /// - Bound: working precision `p + 128`.
+    /// - MPFR oracle: no (composite of `betainc`).
+    pub fn beta_quantile(
+        &self,
+        alpha: &Self,
+        beta: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.beta_quantile_body(alpha, beta, p, rm, cc)
+    }
+
+    /// Body of [`Self::beta_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn beta_quantile_body(
+        &self,
+        alpha: &Self,
+        beta: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || alpha.is_nan() || beta.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(alpha) || !finite_pos(beta) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() {
+            return zero_at(p);
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return one_at(p);
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let (r, upper) = tail_split(self, pw);
+        let y = beta_inv_logit(alpha, beta, &r, upper, pw, cc);
+        let x = if below_zero(&y) {
+            let e = y.exp_body(pw, none, cc);
+            let den = one_at(pw).add_body(&e, pw, none);
+            ExactNum::div_ref_body(&e, &den, pw, none)
+        } else {
+            let e = y.neg_ref().exp_body(pw, none, cc);
+            let den = one_at(pw).add_body(&e, pw, none);
+            one_at(pw).div_body(&den, pw, none)
+        };
+        x.set_prec_val(p, rm)
+    }
+
+    /// Student-\(t\) quantile with `nu` degrees of freedom.
+    ///
+    /// `self` is the probability \(q\). `q = 0` is `-∞`, `q = 1` is `+∞`, the median
+    /// `q = 1/2` is `0`; `q` outside `[0, 1]`, `nu ≤ 0`, or a non-finite `nu` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: with `r` the smaller tail, `I_{x_b}(nu/2, 1/2) = 2r` is inverted
+    ///   through `beta_inv_logit` at `p + 128` (the beta tail is `2r` below the
+    ///   quartile and `1 - 2r` above it), then `|t| = sqrt(nu * exp(-y))` with the
+    ///   sign of `q - 1/2`.
+    /// - Bound: working precision `p + 128`.
+    /// - MPFR oracle: no (composite of `betainc`).
+    pub fn student_t_quantile(
+        &self,
+        nu: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.student_t_quantile_body(nu, p, rm, cc)
+    }
+
+    /// Body of [`Self::student_t_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn student_t_quantile_body(
+        &self,
+        nu: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || nu.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(nu) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() {
+            return crate::INF_NEG;
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let (r, upper) = tail_split(self, pw);
+        if r.compare(&one_at(pw).div_body(&ExactNum::from_u8_body(2, pw), pw, none)) == Some(0) {
+            return zero_at(p);
+        }
+        let two = ExactNum::from_u8_body(2, pw);
+        let two_r = ExactNum::mul_ref_body(&two, &r, pw, none);
+        let half = one_at(pw).div_body(&two, pw, none);
+        let (beta_r, beta_upper) = if two_r.compare(&half) == Some(1) {
+            (ExactNum::sub_ref_body(&one_at(pw), &two_r, pw, none), true)
+        } else {
+            (two_r, false)
+        };
+        let a = ExactNum::div_ref_body(nu, &two, pw, none);
+        let y = beta_inv_logit(&a, &half, &beta_r, beta_upper, pw, cc);
+        let mag = ExactNum::mul_ref_body(nu, &y.neg_ref().exp_body(pw, none, cc), pw, none)
+            .sqrt_body(p, rm);
+        if upper {
+            mag
+        } else {
+            mag.neg()
+        }
+    }
+
+    /// F-distribution quantile with `d1` and `d2` degrees of freedom: the inverse
+    /// of \(I_{d_1x/(d_1x+d_2)}(d_1/2,d_2/2)=q\).
+    ///
+    /// `self` is the probability \(q\). `q = 0` is `0`, `q = 1` is `+∞`; `q` outside
+    /// `[0, 1]`, `d1 ≤ 0`, `d2 ≤ 0`, or a non-finite degree of freedom is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: the smaller tail through `beta_inv_logit(d1/2, d2/2)` at
+    ///   `p + 128`, then `(d2/d1) * exp(y)` where `y` is the beta logit, so neither
+    ///   end of the beta support cancels.
+    /// - Bound: working precision `p + 128`.
+    /// - MPFR oracle: no (composite of `betainc`).
+    pub fn f_quantile(
+        &self,
+        d1: &Self,
+        d2: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.f_quantile_body(d1, d2, p, rm, cc)
+    }
+
+    /// Body of [`Self::f_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn f_quantile_body(
+        &self,
+        d1: &Self,
+        d2: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || d1.is_nan() || d2.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(d1) || !finite_pos(d2) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() {
+            return zero_at(p);
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let two = ExactNum::from_u8_body(2, pw);
+        let a = ExactNum::div_ref_body(d1, &two, pw, none);
+        let b = ExactNum::div_ref_body(d2, &two, pw, none);
+        let (r, upper) = tail_split(self, pw);
+        let y = beta_inv_logit(&a, &b, &r, upper, pw, cc);
+        let ratio = ExactNum::div_ref_body(d2, d1, pw, none);
+        ExactNum::mul_ref_body(&ratio, &y.exp_body(pw, none, cc), p, rm)
+    }
+
     /// Geometric PMF \(\mathrm{prob}(1-\mathrm{prob})^k\): the number of failures
     /// before the first success (the `negative_binomial_pmf` case \(r = 1\)).
     ///
@@ -2917,6 +3373,425 @@ impl ExactNum {
         }
         sum.set_prec_val(p, rm)
     }
+}
+
+/// Working width of the inverse-special quantile kernels (E2): the forward leaves are
+/// correctly rounded, and the Newton iteration below is run until its step is far under
+/// the output grid, so `p + 128` is the stated bound (not a correct-rounding claim).
+fn quantile_work_p(p: usize) -> usize {
+    p.saturating_add(128)
+}
+
+/// The smaller tail of a quantile probability `q` in `(0, 1)` at width `pw`, with the
+/// side it came from: `(q, false)` at or below the median, `(1 - q, true)` above it.
+/// Every E2 kernel solves for its small tail directly, so neither tail cancels.
+fn tail_split(q: &ExactNum, pw: usize) -> (ExactNum, bool) {
+    let none = RoundingMode::None;
+    let two_q = ExactNum::from_u8_body(2, pw).mul_body(q, pw, none);
+    if two_q.compare(&one_at(pw)) == Some(1) {
+        (ExactNum::sub_ref_body(&one_at(pw), q, pw, none), true)
+    } else {
+        (ExactNum::add_ref_body(q, &zero_at(pw), pw, none), false)
+    }
+}
+
+/// A Newton step (or bracket width) beneath the working grid: at most
+/// `2^-(pw - 64)` absolutely, and that much relative to `x` when `|x| < 1`.
+fn step_small(step: &ExactNum, x: &ExactNum, pw: usize) -> bool {
+    if step.is_zero() {
+        return true;
+    }
+    let (Some(es), Some(ex)) = (step.exponent(), x.exponent()) else {
+        return false;
+    };
+    let cap = i128::try_from(pw).unwrap_or(i128::MAX);
+    i128::from(es) <= i128::from(ex.min(0)) - cap + 64
+}
+
+/// Safeguarded Newton on a monotone log-tail residual: `fdf(x)` returns
+/// `(ln tail(x) - ln r, derivative)`. The bracket is expanded from `x0` by doubling
+/// `expand_step` on whichever side is missing, a Newton candidate outside the bracket
+/// (or a non-finite derivative) falls back to bisection, and the iteration stops when
+/// the Newton step or the bracket width is beneath the working grid. The cap is a
+/// self-kill bound: Newton converges quadratically long before it, and bisection alone
+/// reaches the grid within `pw` halvings of any bracket the expansion can produce.
+fn solve_tail<F>(
+    x0: ExactNum,
+    bracket: (Option<ExactNum>, Option<ExactNum>),
+    expand_step: ExactNum,
+    increasing: bool,
+    pw: usize,
+    cc: &mut Consts,
+    mut fdf: F,
+) -> ExactNum
+where
+    F: FnMut(&ExactNum, &mut Consts) -> (ExactNum, ExactNum),
+{
+    let none = RoundingMode::None;
+    let zero = zero_at(pw);
+    let two = ExactNum::from_u8_body(2, pw);
+    let (mut lo, mut hi) = bracket;
+    let mut x = x0;
+    let (mut f, mut df) = fdf(&x, cc);
+    if f.is_zero() || f.is_nan() {
+        return x;
+    }
+    let mut root_above = f.is_negative() == increasing;
+    if root_above {
+        if lo.is_none() {
+            lo = Some(ExactNum::add_ref_body(&x, &zero, pw, none));
+        }
+    } else if hi.is_none() {
+        hi = Some(ExactNum::add_ref_body(&x, &zero, pw, none));
+    }
+    let mut delta = expand_step;
+    let mut expansions = 0usize;
+    while lo.is_none() || hi.is_none() {
+        expansions += 1;
+        if expansions > 256 {
+            return x;
+        }
+        let cand = if root_above {
+            ExactNum::add_ref_body(&x, &delta, pw, none)
+        } else {
+            ExactNum::sub_ref_body(&x, &delta, pw, none)
+        };
+        let (fc, dfc) = fdf(&cand, cc);
+        if fc.is_zero() || fc.is_nan() {
+            return cand;
+        }
+        root_above = fc.is_negative() == increasing;
+        if root_above {
+            lo = Some(ExactNum::add_ref_body(&cand, &zero, pw, none));
+        } else {
+            hi = Some(ExactNum::add_ref_body(&cand, &zero, pw, none));
+        }
+        x = cand;
+        f = fc;
+        df = dfc;
+        delta = ExactNum::add_ref_body(&delta, &delta, pw, none);
+    }
+    let (mut lo, mut hi) = match (lo, hi) {
+        (Some(l), Some(h)) => (l, h),
+        _ => return x,
+    };
+    let max_iter = pw.saturating_add(128).min(8192);
+    for _ in 0..max_iter {
+        if f.is_zero() {
+            return x;
+        }
+        let mut cand = None;
+        if !df.is_zero() && !df.is_nan() && !df.is_inf() {
+            let step = ExactNum::div_ref_body(&f, &df, pw, none);
+            if step_small(&step, &x, pw) {
+                return x;
+            }
+            cand = Some(ExactNum::sub_ref_body(&x, &step, pw, none));
+        }
+        let cand = match cand {
+            Some(c) if c.compare(&lo) == Some(1) && c.compare(&hi) == Some(-1) => c,
+            _ => ExactNum::div_ref_body(&lo, &two, pw, none).add_body(
+                &ExactNum::div_ref_body(&hi, &two, pw, none),
+                pw,
+                none,
+            ),
+        };
+        if cand.compare(&x) == Some(0)
+            || cand.compare(&lo) == Some(0)
+            || cand.compare(&hi) == Some(0)
+        {
+            return cand;
+        }
+        let (fc, dfc) = fdf(&cand, cc);
+        if fc.is_zero() || fc.is_nan() {
+            return cand;
+        }
+        root_above = fc.is_negative() == increasing;
+        if root_above {
+            lo = ExactNum::add_ref_body(&cand, &zero, pw, none);
+        } else {
+            hi = ExactNum::add_ref_body(&cand, &zero, pw, none);
+        }
+        x = cand;
+        f = fc;
+        df = dfc;
+        let width = ExactNum::sub_ref_body(&hi, &lo, pw, none);
+        if step_small(&width, &x, pw) {
+            return ExactNum::div_ref_body(&lo, &two, pw, none).add_body(
+                &ExactNum::div_ref_body(&hi, &two, pw, none),
+                pw,
+                none,
+            );
+        }
+    }
+    x
+}
+
+/// Inverse erfc tail (E2 substrate, crate-private): the `w >= 0` with
+/// `erfc(w) = 2r` for a small tail `r` in `(0, 1/2]`, at working width `pw`.
+/// Newton on `ln erfc(w) - ln(2r)`; the derivative factor
+/// `(2/sqrt(pi)) exp(-w^2 - ln erfc(w))` is formed in the log domain so the far
+/// tail does not underflow. The bracket is `[0, sqrt(-ln(2r)) + 1]`: past the top
+/// end `erfc(w) < exp(-w^2)/(w sqrt(pi)) < 2r`.
+pub(crate) fn erfc_inv_tail(r: &ExactNum, pw: usize, cc: &mut Consts) -> ExactNum {
+    let none = RoundingMode::None;
+    let two = ExactNum::from_u8_body(2, pw);
+    let ln_two_r = ExactNum::mul_ref_body(&two, r, pw, none).ln_body(pw, none, cc);
+    let big_l = ln_two_r.neg_ref();
+    if big_l.is_zero() || below_zero(&big_l) {
+        return zero_at(pw);
+    }
+    let pi = cc.pi_body(pw, none);
+    let sqrt_pi = pi.sqrt_body(pw, none);
+    let x0 = if big_l.compare(&two) == Some(-1) {
+        let one_minus = ExactNum::sub_ref_body(
+            &one_at(pw),
+            &ExactNum::mul_ref_body(&two, r, pw, none),
+            pw,
+            none,
+        );
+        ExactNum::mul_ref_body(&one_minus, &sqrt_pi, pw, none).div_body(&two, pw, none)
+    } else {
+        let half_ln_pi = pi.ln_body(pw, none, cc).div_body(&two, pw, none);
+        let mut w = big_l.sqrt_body(pw, none);
+        for _ in 0..3 {
+            let inside = ExactNum::sub_ref_body(&big_l, &half_ln_pi, pw, none).sub_body(
+                &w.ln_body(pw, none, cc),
+                pw,
+                none,
+            );
+            if inside.is_zero() || below_zero(&inside) {
+                break;
+            }
+            w = inside.sqrt_body(pw, none);
+        }
+        w
+    };
+    let hi = big_l.sqrt_body(pw, none).add_body(&one_at(pw), pw, none);
+    let two_over_sqrt_pi = ExactNum::div_ref_body(&two, &sqrt_pi, pw, none);
+    solve_tail(
+        x0,
+        (Some(zero_at(pw)), Some(hi)),
+        one_at(pw),
+        false,
+        pw,
+        cc,
+        |w, cc| {
+            let ln_erfc = w.erfc_body(pw, none, cc).ln_body(pw, none, cc);
+            let f = ExactNum::sub_ref_body(&ln_erfc, &ln_two_r, pw, none);
+            let s = w.sqr_body(pw, none).neg().sub_body(&ln_erfc, pw, none);
+            let h = ExactNum::mul_ref_body(&two_over_sqrt_pi, &s.exp_body(pw, none, cc), pw, none);
+            (f, h.neg())
+        },
+    )
+}
+
+/// Inverse regularized gamma tail (E2 substrate, crate-private): `ln x` for the
+/// `x > 0` with `P(a, x) = r` (`upper` false) or `Q(a, x) = r` (`upper` true),
+/// `a > 0`, small tail `r` in `(0, 1/2]`, at working width `pw`. Newton in
+/// `y = ln x` on the log tail; the tail itself is the lower `gammainc` below
+/// `a + 1` and the upper `gammainc_upper` above it, complemented through
+/// `log1p` on the side where the wanted tail is the large one. The derivative
+/// magnitude `exp(a*y - x - ln_gamma(a) - ln tail)` is the log-domain form of
+/// `x * pdf / tail`. Initial guess: Wilson-Hilferty for `a >= 1`, the small-`x`
+/// form `(ln r + ln a + ln_gamma(a))/a` below it on the lower side.
+pub(crate) fn gamma_inv_log(
+    a: &ExactNum,
+    r: &ExactNum,
+    upper: bool,
+    pw: usize,
+    cc: &mut Consts,
+) -> ExactNum {
+    let none = RoundingMode::None;
+    let one = one_at(pw);
+    let two = ExactNum::from_u8_body(2, pw);
+    let ln_gamma_a = a.ln_gamma_body(pw, none, cc);
+    let ln_r = r.ln_body(pw, none, cc);
+    let ln_a = a.ln_body(pw, none, cc);
+    let small_y = ExactNum::add_ref_body(&ln_r, &ln_a, pw, none)
+        .add_body(&ln_gamma_a, pw, none)
+        .div_body(a, pw, none);
+    let w = erfc_inv_tail(r, pw, cc);
+    let z = two.sqrt_body(pw, none).mul_body(&w, pw, none);
+    let sqrt_a = a.sqrt_body(pw, none);
+    let y0 = if a.compare(&one) != Some(-1) {
+        let nine_a = ExactNum::from_u8_body(9, pw).mul_body(a, pw, none);
+        let term = ExactNum::div_ref_body(&one, &nine_a, pw, none);
+        let zterm = z.div_body(
+            &ExactNum::from_u8_body(3, pw).mul_body(&sqrt_a, pw, none),
+            pw,
+            none,
+        );
+        let base = if upper {
+            ExactNum::sub_ref_body(&one, &term, pw, none).add_body(&zterm, pw, none)
+        } else {
+            ExactNum::sub_ref_body(&one, &term, pw, none).sub_body(&zterm, pw, none)
+        };
+        if finite_pos(&base) {
+            ExactNum::add_ref_body(
+                &ln_a,
+                &ExactNum::from_u8_body(3, pw).mul_body(&base.ln_body(pw, none, cc), pw, none),
+                pw,
+                none,
+            )
+        } else if upper {
+            ExactNum::add_ref_body(&ln_a, &zero_at(pw), pw, none)
+        } else {
+            small_y
+        }
+    } else if upper {
+        let cand =
+            ExactNum::add_ref_body(a, &ExactNum::mul_ref_body(&sqrt_a, &z, pw, none), pw, none);
+        let half_a = ExactNum::div_ref_body(a, &two, pw, none);
+        if cand.compare(&half_a) == Some(1) {
+            cand.ln_body(pw, none, cc)
+        } else {
+            half_a.ln_body(pw, none, cc)
+        }
+    } else {
+        small_y
+    };
+    let y0 = if y0.is_nan() || y0.is_inf() {
+        ExactNum::add_ref_body(&ln_a, &zero_at(pw), pw, none)
+    } else {
+        y0
+    };
+    let sixtyfourth = ExactNum::div_ref_body(&one, &ExactNum::from_u8_body(64, pw), pw, none);
+    let raw_step = ExactNum::div_ref_body(&two, &sqrt_a, pw, none);
+    let step = if raw_step.compare(&one) == Some(1) {
+        one_at(pw)
+    } else if raw_step.compare(&sixtyfourth) == Some(-1) {
+        sixtyfourth
+    } else {
+        raw_step
+    };
+    let a_plus_one = one.add_body(a, pw, none);
+    solve_tail(y0, (None, None), step, !upper, pw, cc, |y, cc| {
+        let x = y.exp_body(pw, none, cc);
+        let below = x.compare(&a_plus_one) == Some(-1);
+        let ln_tail = if upper == below {
+            let ln_comp = if upper {
+                a.gammainc_body(&x, pw, none, cc)
+                    .ln_body(pw, none, cc)
+                    .sub_body(&ln_gamma_a, pw, none)
+            } else {
+                a.gammainc_upper_body(&x, pw, none, cc)
+                    .ln_body(pw, none, cc)
+                    .sub_body(&ln_gamma_a, pw, none)
+            };
+            ln_comp
+                .exp_body(pw, none, cc)
+                .neg()
+                .log1p_body(pw, none, cc)
+        } else if upper {
+            a.gammainc_upper_body(&x, pw, none, cc)
+                .ln_body(pw, none, cc)
+                .sub_body(&ln_gamma_a, pw, none)
+        } else {
+            a.gammainc_body(&x, pw, none, cc)
+                .ln_body(pw, none, cc)
+                .sub_body(&ln_gamma_a, pw, none)
+        };
+        let f = ExactNum::sub_ref_body(&ln_tail, &ln_r, pw, none);
+        let ln_deriv = ExactNum::mul_ref_body(a, y, pw, none)
+            .sub_body(&x, pw, none)
+            .sub_body(&ln_gamma_a, pw, none)
+            .sub_body(&ln_tail, pw, none);
+        let d = ln_deriv.exp_body(pw, none, cc);
+        (f, if upper { d.neg() } else { d })
+    })
+}
+
+/// Inverse regularized beta tail (E2 substrate, crate-private): the logit
+/// `y = ln(x/(1-x))` of the `x` in `(0, 1)` with `I_x(a, b) = r` (`upper`
+/// false) or `I_{1-x}(b, a) = r` (`upper` true), `a, b > 0`, small tail `r`
+/// in `(0, 1/2]`, at working width `pw`. Newton in `y` on the log tail, with
+/// `x`, `1 - x`, `ln x` and `ln(1 - x)` all formed from the smaller exponential
+/// so neither end cancels; the derivative magnitude
+/// `exp(a*ln x + b*ln(1-x) - ln B(a,b) - ln tail)` is the log-domain form of
+/// `x(1-x) * pdf / tail`. Initial guess: the logit mean `ln(a/b)` shifted by
+/// the normal tail deviate times `sqrt(1/a + 1/b)`.
+pub(crate) fn beta_inv_logit(
+    a: &ExactNum,
+    b: &ExactNum,
+    r: &ExactNum,
+    upper: bool,
+    pw: usize,
+    cc: &mut Consts,
+) -> ExactNum {
+    let none = RoundingMode::None;
+    let one = one_at(pw);
+    let two = ExactNum::from_u8_body(2, pw);
+    let ln_gamma_ab = ExactNum::add_ref_body(a, b, pw, none).ln_gamma_body(pw, none, cc);
+    let ln_beta = ExactNum::add_ref_body(
+        &a.ln_gamma_body(pw, none, cc),
+        &b.ln_gamma_body(pw, none, cc),
+        pw,
+        none,
+    )
+    .sub_body(&ln_gamma_ab, pw, none);
+    let ln_r = r.ln_body(pw, none, cc);
+    let sd = ExactNum::div_ref_body(&one, a, pw, none)
+        .add_body(&ExactNum::div_ref_body(&one, b, pw, none), pw, none)
+        .sqrt_body(pw, none);
+    let w = erfc_inv_tail(r, pw, cc);
+    let z = two.sqrt_body(pw, none).mul_body(&w, pw, none);
+    let center =
+        ExactNum::sub_ref_body(&a.ln_body(pw, none, cc), &b.ln_body(pw, none, cc), pw, none);
+    let offset = ExactNum::mul_ref_body(&z, &sd, pw, none);
+    let y0 = if upper {
+        ExactNum::add_ref_body(&center, &offset, pw, none)
+    } else {
+        ExactNum::sub_ref_body(&center, &offset, pw, none)
+    };
+    let y0 = if y0.is_nan() || y0.is_inf() {
+        ExactNum::add_ref_body(&center, &zero_at(pw), pw, none)
+    } else {
+        y0
+    };
+    let sixtyfourth = ExactNum::div_ref_body(&one, &ExactNum::from_u8_body(64, pw), pw, none);
+    let step = if sd.compare(&two) == Some(1) {
+        ExactNum::from_u8_body(2, pw)
+    } else if sd.compare(&sixtyfourth) == Some(-1) {
+        sixtyfourth
+    } else {
+        sd
+    };
+    solve_tail(y0, (None, None), step, !upper, pw, cc, |y, cc| {
+        let (x, omx, ln_x, ln_omx) = if below_zero(y) {
+            let e = y.exp_body(pw, none, cc);
+            let den = one_at(pw).add_body(&e, pw, none);
+            let log_den = e.log1p_body(pw, none, cc);
+            (
+                ExactNum::div_ref_body(&e, &den, pw, none),
+                one_at(pw).div_body(&den, pw, none),
+                ExactNum::sub_ref_body(y, &log_den, pw, none),
+                log_den.neg(),
+            )
+        } else {
+            let e = y.neg_ref().exp_body(pw, none, cc);
+            let den = one_at(pw).add_body(&e, pw, none);
+            let log_den = e.log1p_body(pw, none, cc);
+            (
+                one_at(pw).div_body(&den, pw, none),
+                ExactNum::div_ref_body(&e, &den, pw, none),
+                log_den.neg_ref(),
+                ExactNum::sub_ref_body(&y.neg_ref(), &log_den, pw, none),
+            )
+        };
+        let ln_tail = if upper {
+            b.betainc_body(a, &omx, pw, none, cc).ln_body(pw, none, cc)
+        } else {
+            a.betainc_body(b, &x, pw, none, cc).ln_body(pw, none, cc)
+        };
+        let f = ExactNum::sub_ref_body(&ln_tail, &ln_r, pw, none);
+        let ln_deriv = ExactNum::mul_ref_body(a, &ln_x, pw, none)
+            .add_body(&ExactNum::mul_ref_body(b, &ln_omx, pw, none), pw, none)
+            .sub_body(&ln_beta, pw, none)
+            .sub_body(&ln_tail, pw, none);
+        let d = ln_deriv.exp_body(pw, none, cc);
+        (f, if upper { d.neg() } else { d })
+    })
 }
 
 fn binom_mul(n: &ExactNum, k: &ExactNum, pw: usize) -> ExactNum {
@@ -3844,6 +4719,221 @@ mod tests {
             .is_nan());
         assert!(half.laplace_quantile(&one, &zero, p, rm, &mut cc).is_nan());
         assert!(half.rayleigh_quantile(&m1, p, rm, &mut cc).is_nan());
+        Ok(())
+    }
+
+    #[test]
+    fn inverse_special_quantiles() -> Result<(), crate::Error> {
+        let p = 256;
+        let rm = RoundingMode::ToEven;
+        let mut cc = Consts::new()?;
+        let zero = ExactNum::from_u8(0, p);
+        let one = ExactNum::from_u8(1, p);
+        let two = ExactNum::from_u8(2, p);
+        let three = ExactNum::from_u8(3, p);
+        let four = ExactNum::from_u8(4, p);
+        let five = ExactNum::from_u8(5, p);
+        let ten = ExactNum::from_u8(10, p);
+        let twenty = ExactNum::from_u8(20, p);
+        let m1 = ExactNum::from_i8(-1, p);
+        let half = ExactNum::div_ref(&one, &two, p, rm);
+        let quarter = ExactNum::div_ref(&one, &four, p, rm);
+        let three_quarter = ExactNum::div_ref(&three, &four, p, rm);
+        let nine_tenths = ExactNum::div_ref(&ExactNum::from_u8(9, p), &ten, p, rm);
+        let tenth = ExactNum::div_ref(&one, &ten, p, rm);
+        // Normal(mu=1, sigma=2): median 1, symmetric quartiles, CDF round-trip.
+        assert!(near(
+            &half.normal_quantile(&one, &two, p, rm, &mut cc),
+            &one,
+            p,
+            200
+        ));
+        let nlo = quarter.normal_quantile(&one, &two, p, rm, &mut cc);
+        let nhi = three_quarter.normal_quantile(&one, &two, p, rm, &mut cc);
+        assert!(near(&ExactNum::add_ref(&nlo, &nhi, p, rm), &two, p, 200));
+        assert!(nlo.compare(&one) == Some(-1) && nhi.compare(&one) == Some(1));
+        let x90 = nine_tenths.normal_quantile(&zero, &one, p, rm, &mut cc);
+        assert!(near(
+            &x90.normal_cdf(&zero, &one, p, rm, &mut cc),
+            &nine_tenths,
+            p,
+            200
+        ));
+        // Log-normal(mu=0, sigma=1): median 1, quartiles reciprocal.
+        assert!(near(
+            &half.lognormal_quantile(&zero, &one, p, rm, &mut cc),
+            &one,
+            p,
+            200
+        ));
+        let llo = quarter.lognormal_quantile(&zero, &one, p, rm, &mut cc);
+        let lhi = three_quarter.lognormal_quantile(&zero, &one, p, rm, &mut cc);
+        assert!(near(&ExactNum::mul_ref(&llo, &lhi, p, rm), &one, p, 200));
+        // Gamma(alpha=1, beta=2) is Exp(rate 1/2): q = 1 - e^-1 gives 2.
+        let em1 = m1.exp(p, rm, &mut cc);
+        let q_e = ExactNum::sub_ref(&one, &em1, p, rm);
+        assert!(near(
+            &q_e.gamma_quantile(&one, &two, p, rm, &mut cc),
+            &two,
+            p,
+            200
+        ));
+        let g90 = nine_tenths.gamma_quantile(&three, &two, p, rm, &mut cc);
+        assert!(near(
+            &g90.gamma_cdf(&three, &two, p, rm, &mut cc),
+            &nine_tenths,
+            p,
+            200
+        ));
+        let g10 = tenth.gamma_quantile(&half, &one, p, rm, &mut cc);
+        assert!(near(
+            &g10.gamma_cdf(&half, &one, p, rm, &mut cc),
+            &tenth,
+            p,
+            200
+        ));
+        // Chi-squared(k=2) at q = 19/20 is the table value 2 ln 20.
+        let nineteen_twentieths = ExactNum::div_ref(&ExactNum::from_u8(19, p), &twenty, p, rm);
+        let want_chi = ExactNum::mul_ref(&two, &twenty.ln(p, rm, &mut cc), p, rm);
+        assert!(near(
+            &nineteen_twentieths.chi_squared_quantile(&two, p, rm, &mut cc),
+            &want_chi,
+            p,
+            200
+        ));
+        let c90 = nine_tenths.chi_squared_quantile(&five, p, rm, &mut cc);
+        assert!(near(
+            &c90.chi_squared_cdf(&five, p, rm, &mut cc),
+            &nine_tenths,
+            p,
+            200
+        ));
+        // Beta(1, 1) is uniform: the quantile is q itself. Beta(2, 2) median 1/2,
+        // and Beta(2, 5) / Beta(5, 2) quantiles reflect through 1/2.
+        assert!(near(
+            &three_quarter.beta_quantile(&one, &one, p, rm, &mut cc),
+            &three_quarter,
+            p,
+            200
+        ));
+        assert!(near(
+            &half.beta_quantile(&two, &two, p, rm, &mut cc),
+            &half,
+            p,
+            200
+        ));
+        let blo = quarter.beta_quantile(&two, &five, p, rm, &mut cc);
+        let bhi = three_quarter.beta_quantile(&five, &two, p, rm, &mut cc);
+        assert!(near(&ExactNum::add_ref(&blo, &bhi, p, rm), &one, p, 200));
+        let b90 = nine_tenths.beta_quantile(&two, &five, p, rm, &mut cc);
+        assert!(near(
+            &b90.beta_cdf(&two, &five, p, rm, &mut cc),
+            &nine_tenths,
+            p,
+            200
+        ));
+        // Student-t(nu=1) is Cauchy: quartiles -1 and 1, median 0.
+        assert!(near(
+            &quarter.student_t_quantile(&one, p, rm, &mut cc),
+            &m1,
+            p,
+            200
+        ));
+        assert!(near(
+            &three_quarter.student_t_quantile(&one, p, rm, &mut cc),
+            &one,
+            p,
+            200
+        ));
+        assert!(half.student_t_quantile(&five, p, rm, &mut cc).is_zero());
+        let t90 = nine_tenths.student_t_quantile(&five, p, rm, &mut cc);
+        assert!(near(
+            &t90.student_t_cdf(&five, p, rm, &mut cc),
+            &nine_tenths,
+            p,
+            200
+        ));
+        let t10 = tenth.student_t_quantile(&three, p, rm, &mut cc);
+        assert!(near(
+            &t10.student_t_cdf(&three, p, rm, &mut cc),
+            &tenth,
+            p,
+            200
+        ));
+        // F(1, 1): median 1, q = 3/4 is (1 + sqrt(2))^2 = 3 + 2 sqrt(2).
+        assert!(near(
+            &half.f_quantile(&one, &one, p, rm, &mut cc),
+            &one,
+            p,
+            200
+        ));
+        let want_f = ExactNum::add_ref(
+            &three,
+            &ExactNum::mul_ref(&two, &two.sqrt(p, rm), p, rm),
+            p,
+            rm,
+        );
+        assert!(near(
+            &three_quarter.f_quantile(&one, &one, p, rm, &mut cc),
+            &want_f,
+            p,
+            200
+        ));
+        let f90 = nine_tenths.f_quantile(&five, &ten, p, rm, &mut cc);
+        assert!(near(
+            &f90.f_cdf(&five, &ten, p, rm, &mut cc),
+            &nine_tenths,
+            p,
+            200
+        ));
+        // Endpoints: location families +-inf, positive supports 0 / +inf, beta 0 / 1.
+        assert!(zero.normal_quantile(&one, &two, p, rm, &mut cc).is_inf());
+        assert!(one.normal_quantile(&one, &two, p, rm, &mut cc).is_inf());
+        assert!(zero
+            .lognormal_quantile(&zero, &one, p, rm, &mut cc)
+            .is_zero());
+        assert!(one.lognormal_quantile(&zero, &one, p, rm, &mut cc).is_inf());
+        assert!(zero.gamma_quantile(&three, &two, p, rm, &mut cc).is_zero());
+        assert!(one.gamma_quantile(&three, &two, p, rm, &mut cc).is_inf());
+        assert!(zero.chi_squared_quantile(&five, p, rm, &mut cc).is_zero());
+        assert!(one.chi_squared_quantile(&five, p, rm, &mut cc).is_inf());
+        assert!(zero.beta_quantile(&two, &five, p, rm, &mut cc).is_zero());
+        assert_eq!(
+            one.beta_quantile(&two, &five, p, rm, &mut cc).compare(&one),
+            Some(0)
+        );
+        assert!(zero.student_t_quantile(&five, p, rm, &mut cc).is_inf());
+        assert!(one.student_t_quantile(&five, p, rm, &mut cc).is_inf());
+        assert!(zero.f_quantile(&five, &ten, p, rm, &mut cc).is_zero());
+        assert!(one.f_quantile(&five, &ten, p, rm, &mut cc).is_inf());
+        // q outside [0, 1] is NaN; parameter validation wins over the endpoint bound,
+        // including mu = +-inf for the normal quantile (Jeff 2026-12-31).
+        assert!(m1.normal_quantile(&zero, &one, p, rm, &mut cc).is_nan());
+        assert!(two.beta_quantile(&two, &five, p, rm, &mut cc).is_nan());
+        assert!(crate::INF_POS
+            .f_quantile(&five, &ten, p, rm, &mut cc)
+            .is_nan());
+        assert!(half
+            .normal_quantile(&crate::INF_POS, &one, p, rm, &mut cc)
+            .is_nan());
+        assert!(zero
+            .normal_quantile(&crate::INF_NEG, &one, p, rm, &mut cc)
+            .is_nan());
+        assert!(half.normal_quantile(&zero, &zero, p, rm, &mut cc).is_nan());
+        assert!(half
+            .lognormal_quantile(&crate::INF_POS, &one, p, rm, &mut cc)
+            .is_nan());
+        assert!(zero.gamma_quantile(&zero, &one, p, rm, &mut cc).is_nan());
+        assert!(one
+            .gamma_quantile(&three, &crate::INF_POS, p, rm, &mut cc)
+            .is_nan());
+        assert!(half.chi_squared_quantile(&zero, p, rm, &mut cc).is_nan());
+        assert!(one
+            .beta_quantile(&crate::INF_POS, &five, p, rm, &mut cc)
+            .is_nan());
+        assert!(half.student_t_quantile(&m1, p, rm, &mut cc).is_nan());
+        assert!(half.f_quantile(&five, &zero, p, rm, &mut cc).is_nan());
+        assert!(NAN.normal_quantile(&zero, &one, p, rm, &mut cc).is_nan());
         Ok(())
     }
 
