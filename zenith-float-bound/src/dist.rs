@@ -1,11 +1,16 @@
-//! Ball distribution densities and mass functions (slice (a) of the ball-variants family,
-//! Jeff 2027-01-01): the twenty univariate `pdf`/`pmf` kernels of `zenith-float-num`
-//! `dist.rs`, enclosed over ball `x` and ball parameters by composition of the certified
-//! ball operations (arithmetic, elementary, gamma family). No incomplete gamma/beta is
-//! needed for any of the twenty, so none is deferred from this slice; CDFs (slice (b),
-//! on a ball incomplete gamma/beta substrate), quantiles (slice (c)) and the multivariate
-//! densities (slice (d)) are later slices. Univariate log densities are not part of the
-//! exact 66-kernel family and are not added here.
+//! Ball distribution densities, mass functions and CDFs (slices (a)/(b) of the
+//! ball-variants family, Jeff 2027-01-01): the twenty univariate `pdf`/`pmf` kernels
+//! of `zenith-float-num` `dist.rs` enclosed over ball `x` and ball parameters by
+//! composition of the certified ball operations (arithmetic, elementary, gamma
+//! family), and the twenty CDFs on a ball incomplete gamma/beta substrate
+//! (`Ball::gammainc`, `Ball::gammainc_upper`, `Ball::betainc`, mirroring the num
+//! names and argument order). The substrate's regularized ratios `P`/`Q` are both
+//! evaluated internally by directed corner evaluation of the correctly rounded num
+//! kernels (monotone in each argument); the public unregularized incomplete gammas
+//! are `P * Gamma` / `Q * Gamma` by composition, the unregularized function not
+//! being monotone in its shape. Quantiles (slice (c)) and the multivariate densities
+//! (slice (d)) are later slices. Univariate log densities are not part of the exact
+//! 66-kernel family and are not added here.
 //!
 //! Semantics. The result encloses the exact kernel's value at every point of the input
 //! balls at which that value is a finite real. Parameter validation comes first, as on
@@ -13,23 +18,27 @@
 //! under both policies; one that straddles the validity boundary is `Domain` under
 //! `Strict` and, under `Clip`, encloses over the valid part -- by clipping to the valid
 //! set where the formula is regular at the boundary (a probability in `[0, 1]`, a Poisson
-//! rate at `0`), and by the all-reals ball where the density is unbounded or the composed
+//! rate at `0`), and by the all-reals ball where a density is unbounded or the composed
 //! formula is singular at the boundary (a scale or shape reaching `0`, as `Ball::ln` and
-//! `Ball::beta` already answer at their boundaries). The one bounded exception is
-//! `negative_binomial_pmf`, whose boundary-straddling answers are the unit hull `[0, 1]`
-//! every mass function lies in. `x` itself is never a domain error: outside its support
-//! a density is the true `0` (the exact contract), so an `x` ball straddling a support
-//! edge encloses the hull of `0` and the formula over the clipped inside part, an `x`
-//! ball clear of the support is exactly `0`, and a support-edge singularity inside the
-//! `x` ball (gamma/beta/chi-squared/Weibull/F shape below the threshold at `0` or `1`)
-//! is the all-reals ball under both policies, the image being unbounded. Count
-//! parameters (`k`, binomial `n`, the hypergeometric counts) are exact `u64` integers,
-//! never balls: a count is not a real parameter to enclose over. Composition runs at
-//! `prec`; each leaf carries its own guard width, so a kernel using `ln`/`exp`/
-//! `ln_gamma`/`pow` is `Resource` when `prec + 64` exceeds `MAX_PRECISION` (the
-//! elementary/special ceiling), while the arithmetic-only kernels (`uniform_pdf`,
-//! `geometric_pmf`) answer at every valid `prec`. Densities are intersected with
-//! `[0, inf)` and mass functions with `[0, 1]`, which only tightens the enclosure.
+//! `Ball::beta` already answer at their boundaries). Bounded answers take the bounded
+//! hull instead: a CDF or mass function at a boundary straddle is the unit hull `[0, 1]`
+//! where no sharper regular form applies. `x` itself is never a domain error: outside
+//! its support a density is the true `0` and a CDF the true `0` or `1` (the exact
+//! contract), so an `x` ball straddling a support edge encloses the hull of the exterior
+//! value and the formula over the clipped inside part, an `x` ball clear of the support
+//! is exact, and a density support-edge singularity inside the `x` ball (gamma/beta/
+//! chi-squared/Weibull/F shape below the threshold at `0` or `1`) is the all-reals ball
+//! under both policies, the image being unbounded; CDFs are continuous at their support
+//! edges, so no CDF answer is unbounded. Count parameters (`k`, binomial `n`, the
+//! hypergeometric counts) are exact `u64` integers, never balls: a count is not a real
+//! parameter to enclose over. Composition runs at `prec`; each leaf carries its own
+//! guard width, so a kernel using `ln`/`exp`/`ln_gamma`/`pow` or the substrate is
+//! `Resource` when `prec + 64` exceeds `MAX_PRECISION` (the elementary/special
+//! ceiling), while the arithmetic-only kernels (`uniform_pdf`, `geometric_pmf`,
+//! `uniform_cdf`, `geometric_cdf`) answer at every valid `prec`. Densities are
+//! intersected with `[0, inf)`, mass functions and CDFs with `[0, 1]`, which only
+//! tightens the enclosure. Radius is honest by construction; no tightness factor is
+//! claimed where composition or a hull loses correlation.
 
 use core::cmp::Ordering;
 
@@ -1351,6 +1360,1231 @@ impl Ball {
                 .sub(&ln_binom(OP, population, draws, prec)?, prec)?;
             let value = log_value.exp(prec)?;
             clip_unit(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+}
+
+/// Guard bits of the substrate working precision over `prec` (as 16.S4c.2): the
+/// correctly rounded num kernels are evaluated directed at `prec + GUARD_BITS`;
+/// a working width above `MAX_PRECISION` is an honest `Resource`.
+const GUARD_BITS: Precision = 64;
+
+fn working_prec(op: &'static str, prec: Precision) -> BoundResult<Precision> {
+    match prec.checked_add(GUARD_BITS) {
+        Some(wp) if wp <= MAX_PRECISION => Ok(wp),
+        _ => Err(resource(op, "working precision above MAX_PRECISION")),
+    }
+}
+
+fn consts(op: &'static str) -> BoundResult<Consts> {
+    Consts::new().map_err(|_| resource(op, "zf constants cache"))
+}
+
+/// The hull of two balls: `[min lo, max hi]` through outward endpoints; an
+/// unbounded end is the all-reals ball.
+fn hull_balls(op: &'static str, a: &Ball, b: &Ball, prec: Precision) -> BoundResult<Ball> {
+    match (endpoints(op, a, prec)?, endpoints(op, b, prec)?) {
+        (Some((al, ah)), Some((bl, bh))) => {
+            let l = if cmp(&al, &bl) == Some(Ordering::Greater) {
+                bl
+            } else {
+                al
+            };
+            let h = if cmp(&ah, &bh) == Some(Ordering::Less) {
+                bh
+            } else {
+                ah
+            };
+            interval_ball(op, &l, &h, prec)
+        }
+        _ => Ball::all_reals(prec),
+    }
+}
+
+/// The hull of `1` and `x`: the above-support answer of a CDF straddling its
+/// upper support edge, `1` outside and the formula inside.
+fn hull_one(op: &'static str, x: &Ball, prec: Precision) -> BoundResult<Ball> {
+    match endpoints(op, x, prec)? {
+        None => Ball::all_reals(prec),
+        Some((l, h)) => {
+            let l = if cmp(&l, &num(1)) == Some(Ordering::Greater) {
+                num(1)
+            } else {
+                l
+            };
+            let h = if cmp(&h, &num(1)) == Some(Ordering::Less) {
+                num(1)
+            } else {
+                h
+            };
+            interval_ball(op, &l, &h, prec)
+        }
+    }
+}
+
+/// A CDF enclosure finished into `[0, 1]`: the interval clamped at both ends.
+/// The caller has already hulled any support-exterior value (`0` below, `1`
+/// above) into `x`, so clamping only tightens; a formula ball clear below `0`
+/// (its support-exterior part) finishes as exactly `0`, clear above `1` as
+/// exactly `1`.
+fn cdf_finish(op: &'static str, x: &Ball, prec: Precision) -> BoundResult<Ball> {
+    match endpoints(op, x, prec)? {
+        None => unit_ball(op, prec),
+        Some((l, h)) => {
+            let clamp = |v: ExactNum| {
+                if cmp(&v, &num(0)) == Some(Ordering::Less) {
+                    num(0)
+                } else if cmp(&v, &num(1)) == Some(Ordering::Greater) {
+                    num(1)
+                } else {
+                    v
+                }
+            };
+            interval_ball(op, &clamp(l), &clamp(h), prec)
+        }
+    }
+}
+
+/// The exact point ball at an endpoint value.
+fn point_ball(v: &ExactNum, prec: Precision) -> BoundResult<Ball> {
+    Ball::exact_w(num_value(v), prec)
+}
+
+/// The exact point ball at a count (counts past `u64` arrive as `u128`).
+fn count_ball(op: &'static str, v: u128, prec: Precision) -> BoundResult<Ball> {
+    Ball::exact_w(ExactNum::from(v), prec).map_err(|e| e.with_op(op))
+}
+
+/// `Phi(z) = erfc(-z / sqrt(2)) / 2` composed at `prec` (the erfc form keeps
+/// the lower tail as the computed quantity).
+fn phi_of_z(op: &'static str, z: &Ball, prec: Precision) -> BoundResult<Ball> {
+    let sqrt2 = const_of(op, &Constant::Sqrt2, prec)?;
+    let arg = clone_ball(z, prec)?.negated().div(&sqrt2, prec)?;
+    arg.erfc(prec)?.mul_2exp(-1, prec)
+}
+
+/// One directed point value of the regularized incomplete gamma ratio:
+/// `P(a, x) = gamma_inc(a, x) / Gamma(a)` (`upper` false) or
+/// `Q(a, x) = Gamma_inc(a, x) / Gamma(a)` (`upper` true), rounded toward
+/// `rm` at `wp`. Both num kernels and the division are correctly rounded, so
+/// evaluating the numerator and denominator toward opposite ends and dividing
+/// toward `rm` bounds the exact ratio on the `rm` side.
+fn reg_gamma_point(
+    a: &ExactNum,
+    x: &ExactNum,
+    upper: bool,
+    wp: Precision,
+    rm: RoundingMode,
+    cc: &mut Consts,
+) -> ExactNum {
+    let (num_rm, den_rm) = match rm {
+        RoundingMode::Down => (RoundingMode::Down, RoundingMode::Up),
+        RoundingMode::Up
+        | RoundingMode::None
+        | RoundingMode::ToZero
+        | RoundingMode::FromZero
+        | RoundingMode::ToEven
+        | RoundingMode::ToOdd => (RoundingMode::Up, RoundingMode::Down),
+    };
+    let n = if upper {
+        a.gammainc_upper(x, wp, num_rm, cc)
+    } else {
+        a.gammainc(x, wp, num_rm, cc)
+    };
+    let d = a.gamma(wp, den_rm, cc);
+    ExactNum::div_ref(&n, &d, wp, rm)
+}
+
+/// The regularized incomplete gamma over the `a` and `x` balls by directed
+/// corner evaluation: `P(a, x)` is increasing in `x` and decreasing in `a`
+/// (a gamma shape increase shifts the distribution right), `Q = 1 - P` the
+/// reverse, so the image of the rectangle is the interval between the two
+/// named corners. The caller validated `a` clear of `0`; `x` is clipped to
+/// `[0, inf)` here (composition enclosures of a non-negative quantity can
+/// dip below `0`). An unbounded end is the unit hull.
+fn reg_gamma_ball(
+    op: &'static str,
+    upper: bool,
+    a: &Ball,
+    x: &Ball,
+    prec: Precision,
+) -> BoundResult<Ball> {
+    let Some(x) = clip_ball(op, x, Some(&num(0)), None, prec)? else {
+        return exact_ball(if upper { 1 } else { 0 }, prec);
+    };
+    if exact_point(&x, 0) {
+        return exact_ball(if upper { 1 } else { 0 }, prec);
+    }
+    let wp = working_prec(op, prec)?;
+    let (Some((a_lo, a_hi)), Some((x_lo, x_hi))) =
+        (endpoints(op, a, prec)?, endpoints(op, &x, prec)?)
+    else {
+        return unit_ball(op, prec);
+    };
+    let mut cc = consts(op)?;
+    let (lo_a, lo_x, hi_a, hi_x) = if upper {
+        (&a_lo, &x_hi, &a_hi, &x_lo)
+    } else {
+        (&a_hi, &x_lo, &a_lo, &x_hi)
+    };
+    let l = reg_gamma_point(lo_a, lo_x, upper, wp, RoundingMode::Down, &mut cc);
+    let h = reg_gamma_point(hi_a, hi_x, upper, wp, RoundingMode::Up, &mut cc);
+    cdf_finish(op, &interval_ball(op, &l, &h, prec)?, prec)
+}
+
+/// The regularized incomplete beta `I_x(a, b)` over the `a`, `b` and `x`
+/// balls by directed corner evaluation: increasing in `x` and `b`, decreasing
+/// in `a`, so the image of the box is the interval between the two named
+/// corners, each a directed value of the correctly rounded num `betainc`
+/// kernel. The caller validated `a`/`b` clear of `0` and clipped `x` to
+/// `[0, 1]` (a composition enclosure is clipped here again, harmlessly). An
+/// unbounded end is the unit hull.
+fn betainc_ball(
+    op: &'static str,
+    a: &Ball,
+    b: &Ball,
+    x: &Ball,
+    prec: Precision,
+) -> BoundResult<Ball> {
+    let Some(x) = clip_ball(op, x, Some(&num(0)), Some(&num(1)), prec)? else {
+        return unit_ball(op, prec);
+    };
+    if exact_point(&x, 0) {
+        return exact_ball(0, prec);
+    }
+    if exact_point(&x, 1) {
+        return exact_ball(1, prec);
+    }
+    let wp = working_prec(op, prec)?;
+    let (Some((a_lo, a_hi)), Some((b_lo, b_hi)), Some((x_lo, x_hi))) = (
+        endpoints(op, a, prec)?,
+        endpoints(op, b, prec)?,
+        endpoints(op, &x, prec)?,
+    ) else {
+        return unit_ball(op, prec);
+    };
+    let mut cc = consts(op)?;
+    let l = a_hi.betainc(&b_lo, &x_lo, wp, RoundingMode::Down, &mut cc);
+    let h = a_lo.betainc(&b_hi, &x_hi, wp, RoundingMode::Up, &mut cc);
+    cdf_finish(op, &interval_ball(op, &l, &h, prec)?, prec)
+}
+
+impl Ball {
+    /// Lower incomplete gamma `gamma_inc(self, x) = int_0^x t^(self-1) e^-t dt`
+    /// over the shape and `x` balls (slice (b) substrate, CONTRACT 16.DIST.7),
+    /// enclosed as `P(self, x) * Gamma(self)`: the regularized ratio by
+    /// directed corner evaluation (monotone in each argument), `Gamma` by the
+    /// certified ball op, the product by ball multiplication. The
+    /// unregularized function is not monotone in the shape, so no corner form
+    /// exists; correlation loss between the two factors is accepted and the
+    /// radius is honest, with no tightness claim. Domain `self > 0`,
+    /// `x >= 0` (the num kernel's `gammainc_upper` shape-`0` exponential-
+    /// integral case is a stated restriction of this slice, not enclosed).
+    /// `x = 0` is exactly `0`.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `Domain` when a
+    /// ball misses its valid set (both policies) or straddles its boundary
+    /// under `Strict`; under `Clip` an `x` straddle is clipped to `[0, inf)`
+    /// and a shape straddle is the all-reals ball (unbounded as shape -> 0+
+    /// at any `x > 0`); `Resource` at the ceiling (`prec + 64 >
+    /// MAX_PRECISION`), after the exact `x = 0` answer.
+    pub fn gammainc(&self, x: &Ball, prec: Precision, policy: &DomainPolicy) -> BoundResult<Ball> {
+        const OP: &str = "Ball::gammainc";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let shape = require_pos(OP, self, prec, policy)?;
+            let (lo, hi) = endpoint_signs(x, 0);
+            if hi == Ordering::Less {
+                return Err(domain(OP, "an x ball misses [0, inf)"));
+            }
+            let x = if lo == Ordering::Less {
+                if is_strict(policy) {
+                    return Err(domain(OP, "an x ball straddles 0 under Strict"));
+                }
+                match clip_ball(OP, x, Some(&num(0)), None, prec)? {
+                    Some(b) => b,
+                    None => return Err(domain(OP, "an x ball misses [0, inf)")),
+                }
+            } else {
+                clone_ball(x, prec)?
+            };
+            if exact_point(&x, 0) {
+                return exact_ball(0, prec);
+            }
+            let Some(shape) = shape else {
+                return Ball::all_reals(prec);
+            };
+            let p = reg_gamma_ball(OP, false, &shape, &x, prec)?;
+            let value = p.mul(&shape.gamma(prec, &clip())?, prec)?;
+            clip_nonneg(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Upper incomplete gamma `Gamma_inc(self, x) = int_x^inf t^(self-1)
+    /// e^-t dt` over the shape and `x` balls, enclosed as
+    /// `Q(self, x) * Gamma(self)` as [`Ball::gammainc`]. `x = 0` is
+    /// `Gamma(self)` through the certified ball op.
+    ///
+    /// # Errors
+    /// As [`Ball::gammainc`].
+    pub fn gammainc_upper(
+        &self,
+        x: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::gammainc_upper";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let shape = require_pos(OP, self, prec, policy)?;
+            let (lo, hi) = endpoint_signs(x, 0);
+            if hi == Ordering::Less {
+                return Err(domain(OP, "an x ball misses [0, inf)"));
+            }
+            let x = if lo == Ordering::Less {
+                if is_strict(policy) {
+                    return Err(domain(OP, "an x ball straddles 0 under Strict"));
+                }
+                match clip_ball(OP, x, Some(&num(0)), None, prec)? {
+                    Some(b) => b,
+                    None => return Err(domain(OP, "an x ball misses [0, inf)")),
+                }
+            } else {
+                clone_ball(x, prec)?
+            };
+            let Some(shape) = shape else {
+                return Ball::all_reals(prec);
+            };
+            if exact_point(&x, 0) {
+                return clip_nonneg(OP, &shape.gamma(prec, &clip())?, prec);
+            }
+            let q = reg_gamma_ball(OP, true, &shape, &x, prec)?;
+            let value = q.mul(&shape.gamma(prec, &clip())?, prec)?;
+            clip_nonneg(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Regularized incomplete beta `I_x(self, b)` over the `self`, `b` and
+    /// `x` balls (slice (b) substrate, CONTRACT 16.DIST.7), by directed
+    /// corner evaluation of the correctly rounded num `betainc` kernel
+    /// (increasing in `x` and `b`, decreasing in `self`). Domain `self > 0`,
+    /// `b > 0`, `x in [0, 1]`; `x = 0` is exactly `0`, `x = 1` exactly `1`.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `Domain` when a
+    /// ball misses its valid set (both policies) or straddles its boundary
+    /// under `Strict`; under `Clip` an `x` straddle is clipped to `[0, 1]`
+    /// and a shape straddle is the unit hull `[0, 1]` (the value is bounded,
+    /// the corner form singular at shape `0`); `Resource` at the ceiling,
+    /// after the exact end answers.
+    pub fn betainc(
+        &self,
+        b: &Ball,
+        x: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::betainc";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let a = require_pos(OP, self, prec, policy)?;
+            let b = require_pos(OP, b, prec, policy)?;
+            let (lo0, hi0) = endpoint_signs(x, 0);
+            let (lo1, hi1) = endpoint_signs(x, 1);
+            if hi0 == Ordering::Less || lo1 == Ordering::Greater {
+                return Err(domain(OP, "an x ball misses [0, 1]"));
+            }
+            let x = if lo0 == Ordering::Less || hi1 == Ordering::Greater {
+                if is_strict(policy) {
+                    return Err(domain(OP, "an x ball straddles [0, 1] under Strict"));
+                }
+                match clip_ball(OP, x, Some(&num(0)), Some(&num(1)), prec)? {
+                    Some(v) => v,
+                    None => return Err(domain(OP, "an x ball misses [0, 1]")),
+                }
+            } else {
+                clone_ball(x, prec)?
+            };
+            if exact_point(&x, 0) {
+                return exact_ball(0, prec);
+            }
+            if exact_point(&x, 1) {
+                return exact_ball(1, prec);
+            }
+            let (Some(a), Some(b)) = (a, b) else {
+                return unit_ball(OP, prec);
+            };
+            betainc_ball(OP, &a, &b, &x, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+}
+
+impl Ball {
+    /// Normal CDF `Phi((x - mu) / sigma)` over the `x`, `mu` and `sigma`
+    /// balls, by the erfc form. Support all reals.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `Domain` when the
+    /// `sigma` ball misses `(0, inf)` (both policies) or reaches `0` under
+    /// `Strict` (under `Clip` the unit hull: a CDF is bounded, the step limit
+    /// at `sigma = 0` is not a formula value); `Resource` at the ceiling
+    /// (`prec + 64 > MAX_PRECISION`).
+    pub fn normal_cdf(
+        &self,
+        mu: &Ball,
+        sigma: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::normal_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let Some(sigma) = require_pos(OP, sigma, prec, policy)? else {
+                return unit_ball(OP, prec);
+            };
+            let z = clone_ball(self, prec)?.sub(mu, prec)?.div(&sigma, prec)?;
+            cdf_finish(OP, &phi_of_z(OP, &z, prec)?, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Gamma CDF `P(alpha, x / beta)` (scale `beta`) over the `x`, `alpha`
+    /// and `beta` balls, on the regularized incomplete gamma substrate.
+    /// Support `x >= 0`, `0` below it.
+    ///
+    /// # Errors
+    /// As [`Ball::normal_cdf`], with `alpha`/`beta` the positive parameters.
+    pub fn gamma_cdf(
+        &self,
+        alpha: &Ball,
+        beta: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::gamma_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let (Some(alpha), Some(beta)) = (
+                require_pos(OP, alpha, prec, policy)?,
+                require_pos(OP, beta, prec, policy)?,
+            ) else {
+                return unit_ball(OP, prec);
+            };
+            let (lo, hi) = endpoint_signs(self, 0);
+            if hi == Ordering::Less {
+                return exact_ball(0, prec);
+            }
+            let Some(x) = clip_ball(OP, self, Some(&num(0)), None, prec)? else {
+                return exact_ball(0, prec);
+            };
+            let t = clone_ball(&x, prec)?.div(&beta, prec)?;
+            let value = reg_gamma_ball(OP, false, &alpha, &t, prec)?;
+            let value = if lo == Ordering::Less {
+                hull_zero(OP, &value, prec)?
+            } else {
+                value
+            };
+            cdf_finish(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Beta CDF `I_x(alpha, beta)` over the `x`, `alpha` and `beta` balls,
+    /// on the regularized incomplete beta substrate. Support `x in [0, 1]`,
+    /// `0` below it and `1` above it.
+    ///
+    /// # Errors
+    /// As [`Ball::normal_cdf`], with `alpha`/`beta` the positive parameters.
+    pub fn beta_cdf(
+        &self,
+        alpha: &Ball,
+        beta: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::beta_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let (Some(alpha), Some(beta)) = (
+                require_pos(OP, alpha, prec, policy)?,
+                require_pos(OP, beta, prec, policy)?,
+            ) else {
+                return unit_ball(OP, prec);
+            };
+            let (lo0, hi0) = endpoint_signs(self, 0);
+            let (lo1, hi1) = endpoint_signs(self, 1);
+            if hi0 == Ordering::Less {
+                return exact_ball(0, prec);
+            }
+            if lo1 == Ordering::Greater {
+                return exact_ball(1, prec);
+            }
+            let Some(x) = clip_ball(OP, self, Some(&num(0)), Some(&num(1)), prec)? else {
+                return unit_ball(OP, prec);
+            };
+            let value = betainc_ball(OP, &alpha, &beta, &x, prec)?;
+            let value = if lo0 == Ordering::Less {
+                hull_zero(OP, &value, prec)?
+            } else {
+                value
+            };
+            let value = if hi1 == Ordering::Greater {
+                hull_one(OP, &value, prec)?
+            } else {
+                value
+            };
+            cdf_finish(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Chi-squared CDF `P(k / 2, x / 2)` over the `x` and `k` balls, on the
+    /// regularized incomplete gamma substrate. Support `x >= 0`, `0` below
+    /// it.
+    ///
+    /// # Errors
+    /// As [`Ball::normal_cdf`], with `k` the positive parameter.
+    pub fn chi_squared_cdf(
+        &self,
+        k: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::chi_squared_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let Some(k) = require_pos(OP, k, prec, policy)? else {
+                return unit_ball(OP, prec);
+            };
+            let (lo, hi) = endpoint_signs(self, 0);
+            if hi == Ordering::Less {
+                return exact_ball(0, prec);
+            }
+            let Some(x) = clip_ball(OP, self, Some(&num(0)), None, prec)? else {
+                return exact_ball(0, prec);
+            };
+            let value = reg_gamma_ball(OP, false, &half_of(&k, prec)?, &half_of(&x, prec)?, prec)?;
+            let value = if lo == Ordering::Less {
+                hull_zero(OP, &value, prec)?
+            } else {
+                value
+            };
+            cdf_finish(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Student-`t` CDF over the `x` and `nu` balls: with
+    /// `x_b = nu / (nu + x^2)`, `I_{x_b}(nu / 2, 1 / 2) / 2` at and below
+    /// `0`, `1` minus that at and above `0`, on the incomplete beta
+    /// substrate; an `x` ball straddling `0` encloses by the endpoint values
+    /// (the CDF is increasing in `x`). Support all reals.
+    ///
+    /// # Errors
+    /// As [`Ball::normal_cdf`], with `nu` the positive parameter.
+    pub fn student_t_cdf(
+        &self,
+        nu: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::student_t_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let Some(nu) = require_pos(OP, nu, prec, policy)? else {
+                return unit_ball(OP, prec);
+            };
+            let (lo, hi) = endpoint_signs(self, 0);
+            if lo == Ordering::Less && hi == Ordering::Greater {
+                let Some((x_lo, x_hi)) = endpoints(OP, self, prec)? else {
+                    return unit_ball(OP, prec);
+                };
+                let lower = point_ball(&x_lo, prec)?.student_t_cdf(&nu, prec, policy)?;
+                let upper = point_ball(&x_hi, prec)?.student_t_cdf(&nu, prec, policy)?;
+                return cdf_finish(OP, &hull_balls(OP, &lower, &upper, prec)?, prec);
+            }
+            let den = clone_ball(&nu, prec)?.add(&self.sqr(prec)?, prec)?;
+            let x_b = clone_ball(&nu, prec)?.div(&den, prec)?;
+            let half = exact_ball(1, prec)?.mul_2exp(-1, prec)?;
+            let tail =
+                betainc_ball(OP, &half_of(&nu, prec)?, &half, &x_b, prec)?.mul_2exp(-1, prec)?;
+            let value = if hi != Ordering::Greater {
+                tail
+            } else {
+                exact_ball(1, prec)?.sub(&tail, prec)?
+            };
+            cdf_finish(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Exponential CDF `1 - e^(-lambda x)` (rate `lambda`) over the `x` and
+    /// `lambda` balls, by `-expm1(-lambda x)`. Support `x >= 0`, `0` below
+    /// it.
+    ///
+    /// # Errors
+    /// As [`Ball::normal_cdf`], with `lambda` the positive parameter.
+    pub fn exponential_cdf(
+        &self,
+        lambda: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::exponential_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let Some(lambda) = require_pos(OP, lambda, prec, policy)? else {
+                return unit_ball(OP, prec);
+            };
+            let (lo, hi) = endpoint_signs(self, 0);
+            if hi == Ordering::Less {
+                return exact_ball(0, prec);
+            }
+            let Some(x) = clip_ball(OP, self, Some(&num(0)), None, prec)? else {
+                return exact_ball(0, prec);
+            };
+            let arg = clone_ball(&lambda, prec)?.mul(&x, prec)?;
+            let value = arg.negated().expm1(prec)?.negated();
+            let value = if lo == Ordering::Less {
+                hull_zero(OP, &value, prec)?
+            } else {
+                value
+            };
+            cdf_finish(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Uniform CDF on `[a, b]`: `0` at and below `a`, `(x - a) / (b - a)`
+    /// inside, `1` at and above `b`, over the `x`, `a` and `b` balls.
+    /// Arithmetic only: answers at every valid `prec`.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `Domain` when no
+    /// pair `a < b` exists in the endpoint balls (both policies) or some
+    /// pair has `a >= b` under `Strict`; under `Clip` a width that can reach
+    /// `0` is the unit hull, except `x` clear at or below every `a` is
+    /// exactly `0` and `x` clear at or above every `b` is exactly `1`.
+    pub fn uniform_cdf(
+        &self,
+        a: &Ball,
+        b: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::uniform_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            if a.ge(b) == Tri::True {
+                return Err(domain(OP, "no pair a < b in the endpoint balls"));
+            }
+            if self.le(a) == Tri::True {
+                if a.lt(b) != Tri::True && is_strict(policy) {
+                    return Err(domain(OP, "an endpoint pair has a >= b under Strict"));
+                }
+                return exact_ball(0, prec);
+            }
+            if self.ge(b) == Tri::True {
+                if a.lt(b) != Tri::True && is_strict(policy) {
+                    return Err(domain(OP, "an endpoint pair has a >= b under Strict"));
+                }
+                return exact_ball(1, prec);
+            }
+            if a.lt(b) != Tri::True {
+                if is_strict(policy) {
+                    return Err(domain(OP, "an endpoint pair has a >= b under Strict"));
+                }
+                return unit_ball(OP, prec);
+            }
+            let width = clone_ball(b, prec)?.sub(a, prec)?;
+            let value = clone_ball(self, prec)?.sub(a, prec)?.div(&width, prec)?;
+            let value = if self.lt(a) != Tri::False {
+                hull_zero(OP, &value, prec)?
+            } else {
+                value
+            };
+            let value = if self.gt(b) != Tri::False {
+                hull_one(OP, &value, prec)?
+            } else {
+                value
+            };
+            cdf_finish(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// F-distribution CDF `I_z(d1 / 2, d2 / 2)` at `z = d1 x / (d1 x + d2)`
+    /// over the `x`, `d1` and `d2` balls, on the incomplete beta substrate.
+    /// Support `x >= 0`, `0` below it.
+    ///
+    /// # Errors
+    /// As [`Ball::normal_cdf`], with `d1`/`d2` the positive parameters.
+    pub fn f_cdf(
+        &self,
+        d1: &Ball,
+        d2: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::f_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let (Some(d1), Some(d2)) = (
+                require_pos(OP, d1, prec, policy)?,
+                require_pos(OP, d2, prec, policy)?,
+            ) else {
+                return unit_ball(OP, prec);
+            };
+            let (lo, hi) = endpoint_signs(self, 0);
+            if hi == Ordering::Less {
+                return exact_ball(0, prec);
+            }
+            let Some(x) = clip_ball(OP, self, Some(&num(0)), None, prec)? else {
+                return exact_ball(0, prec);
+            };
+            let t = clone_ball(&d1, prec)?.mul(&x, prec)?;
+            let z = clone_ball(&t, prec)?.div(&t.add(&d2, prec)?, prec)?;
+            let value = betainc_ball(OP, &half_of(&d1, prec)?, &half_of(&d2, prec)?, &z, prec)?;
+            let value = if lo == Ordering::Less {
+                hull_zero(OP, &value, prec)?
+            } else {
+                value
+            };
+            cdf_finish(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+}
+
+impl Ball {
+    /// Weibull CDF `1 - e^(-(x / lambda)^k)` (shape `k`, scale `lambda`)
+    /// over the `x`, `k` and `lambda` balls, by `-expm1(-(x / lambda)^k)`.
+    /// Support `x >= 0`, `0` below it.
+    ///
+    /// # Errors
+    /// As [`Ball::normal_cdf`], with `k`/`lambda` the positive parameters.
+    pub fn weibull_cdf(
+        &self,
+        k: &Ball,
+        lambda: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::weibull_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let (Some(k), Some(lambda)) = (
+                require_pos(OP, k, prec, policy)?,
+                require_pos(OP, lambda, prec, policy)?,
+            ) else {
+                return unit_ball(OP, prec);
+            };
+            let (lo, hi) = endpoint_signs(self, 0);
+            if hi == Ordering::Less {
+                return exact_ball(0, prec);
+            }
+            let Some(x) = clip_ball(OP, self, Some(&num(0)), None, prec)? else {
+                return exact_ball(0, prec);
+            };
+            let t = clone_ball(&x, prec)?
+                .div(&lambda, prec)?
+                .pow(&k, prec, &clip())?;
+            let value = t.negated().expm1(prec)?.negated();
+            let value = if lo == Ordering::Less {
+                hull_zero(OP, &value, prec)?
+            } else {
+                value
+            };
+            cdf_finish(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Log-normal CDF `Phi((ln x - mu) / sigma)` over the `x`, `mu` and
+    /// `sigma` balls. Support `x > 0`, `0` at and below it; an `x` ball
+    /// straddling `0` encloses by `0` and the value at its upper endpoint
+    /// (the CDF is increasing in `x`, `ln` singular at the edge).
+    ///
+    /// # Errors
+    /// As [`Ball::normal_cdf`], with `sigma` the positive parameter.
+    pub fn lognormal_cdf(
+        &self,
+        mu: &Ball,
+        sigma: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::lognormal_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let Some(sigma) = require_pos(OP, sigma, prec, policy)? else {
+                return unit_ball(OP, prec);
+            };
+            let (lo, hi) = endpoint_signs(self, 0);
+            if hi != Ordering::Greater {
+                return exact_ball(0, prec);
+            }
+            if lo != Ordering::Greater {
+                let Some((_, x_hi)) = endpoints(OP, self, prec)? else {
+                    return unit_ball(OP, prec);
+                };
+                let upper = point_ball(&x_hi, prec)?.lognormal_cdf(mu, &sigma, prec, policy)?;
+                return cdf_finish(OP, &hull_zero(OP, &upper, prec)?, prec);
+            }
+            let z = ln_of(self, prec)?.sub(mu, prec)?.div(&sigma, prec)?;
+            cdf_finish(OP, &phi_of_z(OP, &z, prec)?, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Cauchy CDF `1 / 2 + atan((x - x0) / gamma) / pi` over the `x`, `x0`
+    /// and `gamma` balls. Support all reals.
+    ///
+    /// # Errors
+    /// As [`Ball::normal_cdf`], with `gamma` the positive parameter.
+    pub fn cauchy_cdf(
+        &self,
+        x0: &Ball,
+        gamma: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::cauchy_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let Some(gamma) = require_pos(OP, gamma, prec, policy)? else {
+                return unit_ball(OP, prec);
+            };
+            let z = clone_ball(self, prec)?.sub(x0, prec)?.div(&gamma, prec)?;
+            let tail = z
+                .atan(prec)?
+                .div(&const_of(OP, &Constant::Pi, prec)?, prec)?;
+            let half = exact_ball(1, prec)?.mul_2exp(-1, prec)?;
+            cdf_finish(OP, &half.add(&tail, prec)?, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Laplace CDF over the `x`, `mu` and `b` balls: `e^((x - mu) / b) / 2`
+    /// at and below `mu`, `1 - e^(-(x - mu) / b) / 2` at and above it; a
+    /// standardized ball straddling `0` encloses by the hull of the two
+    /// branch formulas. Support all reals.
+    ///
+    /// # Errors
+    /// As [`Ball::normal_cdf`], with `b` the positive parameter.
+    pub fn laplace_cdf(
+        &self,
+        mu: &Ball,
+        b: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::laplace_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let Some(b) = require_pos(OP, b, prec, policy)? else {
+                return unit_ball(OP, prec);
+            };
+            let d = clone_ball(self, prec)?.sub(mu, prec)?.div(&b, prec)?;
+            let (lo, hi) = endpoint_signs(&d, 0);
+            let lower = clone_ball(&d, prec)?.exp(prec)?.mul_2exp(-1, prec)?;
+            if hi != Ordering::Greater {
+                return cdf_finish(OP, &lower, prec);
+            }
+            let upper = exact_ball(1, prec)?.sub(
+                &clone_ball(&d, prec)?
+                    .negated()
+                    .exp(prec)?
+                    .mul_2exp(-1, prec)?,
+                prec,
+            )?;
+            if lo != Ordering::Less {
+                return cdf_finish(OP, &upper, prec);
+            }
+            cdf_finish(OP, &hull_balls(OP, &lower, &upper, prec)?, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Logistic CDF `1 / (1 + e^(-z))`, `z = (x - mu) / s`, over the `x`,
+    /// `mu` and `s` balls, by the branch whose exponential argument is
+    /// non-positive (the two forms are identical, so a straddling `z`
+    /// encloses by their hull). Support all reals.
+    ///
+    /// # Errors
+    /// As [`Ball::normal_cdf`], with `s` the positive parameter.
+    pub fn logistic_cdf(
+        &self,
+        mu: &Ball,
+        s: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::logistic_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let Some(s) = require_pos(OP, s, prec, policy)? else {
+                return unit_ball(OP, prec);
+            };
+            let z = clone_ball(self, prec)?.sub(mu, prec)?.div(&s, prec)?;
+            let (lo, hi) = endpoint_signs(&z, 0);
+            let e = clone_ball(&z, prec)?.exp(prec)?;
+            let lower = clone_ball(&e, prec)?.div(&exact_ball(1, prec)?.add(&e, prec)?, prec)?;
+            if hi != Ordering::Greater {
+                return cdf_finish(OP, &lower, prec);
+            }
+            let upper = exact_ball(1, prec)?.div(
+                &exact_ball(1, prec)?.add(&clone_ball(&z, prec)?.negated().exp(prec)?, prec)?,
+                prec,
+            )?;
+            if lo != Ordering::Less {
+                return cdf_finish(OP, &upper, prec);
+            }
+            cdf_finish(OP, &hull_balls(OP, &lower, &upper, prec)?, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Pareto (type I) CDF `1 - (xm / x)^alpha` over the `x`, `xm` and
+    /// `alpha` balls. Support `x >= xm`, `0` below it; an `x` ball possibly
+    /// below `xm` encloses by the hull of `0` and the formula (an `x` ball
+    /// reaching `0` is the unit hull, the formula singular there).
+    ///
+    /// # Errors
+    /// As [`Ball::normal_cdf`], with `xm`/`alpha` the positive parameters.
+    pub fn pareto_cdf(
+        &self,
+        xm: &Ball,
+        alpha: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::pareto_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let (Some(xm), Some(alpha)) = (
+                require_pos(OP, xm, prec, policy)?,
+                require_pos(OP, alpha, prec, policy)?,
+            ) else {
+                return unit_ball(OP, prec);
+            };
+            if self.lt(&xm) == Tri::True {
+                return exact_ball(0, prec);
+            }
+            if endpoint_signs(self, 0).0 != Ordering::Greater {
+                return unit_ball(OP, prec);
+            }
+            let ratio = clone_ball(&xm, prec)?.div(self, prec)?;
+            let value = exact_ball(1, prec)?.sub(&ratio.pow(&alpha, prec, &clip())?, prec)?;
+            let value = if self.ge(&xm) != Tri::True {
+                hull_zero(OP, &value, prec)?
+            } else {
+                value
+            };
+            cdf_finish(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Rayleigh CDF `1 - e^(-x^2 / (2 sigma^2))` over the `x` and `sigma`
+    /// balls, by `-expm1(-x^2 / (2 sigma^2))`. Support `x >= 0`, `0` below
+    /// it.
+    ///
+    /// # Errors
+    /// As [`Ball::normal_cdf`], with `sigma` the positive parameter.
+    pub fn rayleigh_cdf(
+        &self,
+        sigma: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::rayleigh_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let Some(sigma) = require_pos(OP, sigma, prec, policy)? else {
+                return unit_ball(OP, prec);
+            };
+            let (lo, hi) = endpoint_signs(self, 0);
+            if hi == Ordering::Less {
+                return exact_ball(0, prec);
+            }
+            let Some(x) = clip_ball(OP, self, Some(&num(0)), None, prec)? else {
+                return exact_ball(0, prec);
+            };
+            let quad = x.sqr(prec)?.div(&sigma.sqr(prec)?, prec)?;
+            let value = half_of(&quad, prec)?.negated().expm1(prec)?.negated();
+            let value = if lo == Ordering::Less {
+                hull_zero(OP, &value, prec)?
+            } else {
+                value
+            };
+            cdf_finish(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+}
+
+impl Ball {
+    /// Poisson CDF `P(X <= k) = Q(k + 1, lambda)` at the exact count `k`
+    /// over the `lambda` ball, on the regularized incomplete gamma
+    /// substrate (`lambda = 0` is the degenerate mass at `0`, CDF exactly
+    /// `1`).
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `Domain` when the
+    /// `lambda` ball misses `[0, inf)` (both policies) or straddles `0`
+    /// under `Strict` (under `Clip` it is clipped to `[0, inf)`);
+    /// `Resource` at the ceiling.
+    pub fn poisson_cdf(
+        k: u64,
+        lambda: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::poisson_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let (lo, hi) = endpoint_signs(lambda, 0);
+            if hi == Ordering::Less {
+                return Err(domain(OP, "a lambda ball misses [0, inf)"));
+            }
+            let lambda = if lo == Ordering::Less {
+                if is_strict(policy) {
+                    return Err(domain(OP, "a lambda ball straddles 0 under Strict"));
+                }
+                match clip_ball(OP, lambda, Some(&num(0)), None, prec)? {
+                    Some(b) => b,
+                    None => return Err(domain(OP, "a lambda ball misses [0, inf)")),
+                }
+            } else {
+                clone_ball(lambda, prec)?
+            };
+            let a = count_ball(
+                OP,
+                u128::from(k)
+                    .checked_add(1)
+                    .ok_or_else(|| resource(OP, "count overflow"))?,
+                prec,
+            )?;
+            reg_gamma_ball(OP, true, &a, &lambda, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Binomial CDF `P(X <= k) = I_{1 - prob}(n - k, k + 1)` at the exact
+    /// counts `k`, `n` over the `prob` ball, on the incomplete beta
+    /// substrate. `k >= n` is exactly `1` (parameter validation first).
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `Domain` when the
+    /// `prob` ball misses `[0, 1]` (both policies) or straddles an end under
+    /// `Strict` (under `Clip` it is clipped to `[0, 1]`); `Resource` at the
+    /// ceiling.
+    pub fn binomial_cdf(
+        k: u64,
+        n: u64,
+        prob: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::binomial_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let prob = require_prob(OP, prob, prec, policy)?;
+            if k >= n {
+                return exact_ball(1, prec);
+            }
+            let a = count_ball(
+                OP,
+                u128::from(
+                    n.checked_sub(k)
+                        .ok_or_else(|| resource(OP, "count overflow"))?,
+                ),
+                prec,
+            )?;
+            let b = count_ball(
+                OP,
+                u128::from(k)
+                    .checked_add(1)
+                    .ok_or_else(|| resource(OP, "count overflow"))?,
+                prec,
+            )?;
+            let x = exact_ball(1, prec)?.sub(&prob, prec)?;
+            betainc_ball(OP, &a, &b, &x, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Geometric CDF `P(X <= k) = 1 - (1 - prob)^(k + 1)` (failures before
+    /// the first success) at the exact count `k` over the `prob` ball.
+    /// Arithmetic only: answers at every valid `prec`, degenerate ends
+    /// included (`prob = 0` is `0`, `prob = 1` is `1`). At `k = u64::MAX`
+    /// the exponent itself overflows the count type and a non-degenerate
+    /// `prob` ball is the unit hull.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `Domain` when the
+    /// `prob` ball misses `[0, 1]` (both policies) or straddles an end under
+    /// `Strict` (under `Clip` it is clipped to `[0, 1]`).
+    pub fn geometric_cdf(
+        k: u64,
+        prob: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::geometric_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let prob = require_prob(OP, prob, prec, policy)?;
+            if exact_point(&prob, 0) {
+                return exact_ball(0, prec);
+            }
+            if exact_point(&prob, 1) {
+                return exact_ball(1, prec);
+            }
+            let Some(exp) = k.checked_add(1) else {
+                return unit_ball(OP, prec);
+            };
+            let one_minus = exact_ball(1, prec)?.sub(&prob, prec)?;
+            let value = exact_ball(1, prec)?.sub(&one_minus.powi(exp, prec)?, prec)?;
+            cdf_finish(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Negative-binomial CDF `P(X <= k) = I_prob(r, k + 1)` (failures before
+    /// the `r`-th success, `r > 0` real) at the exact count `k` over the
+    /// `r` and `prob` balls, on the incomplete beta substrate. Degenerate
+    /// `prob` ends are exact (`prob = 0` is `0`, `prob = 1` is `1`); an `r`
+    /// ball reaching `0` under `Clip` is the unit hull.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `Domain` when the
+    /// `r` ball misses `(0, inf)` or the `prob` ball misses `[0, 1]` (both
+    /// policies), or either straddles its boundary under `Strict`;
+    /// `Resource` at the ceiling.
+    pub fn negative_binomial_cdf(
+        k: u64,
+        r: &Ball,
+        prob: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::negative_binomial_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let r = require_pos(OP, r, prec, policy)?;
+            let prob = require_prob(OP, prob, prec, policy)?;
+            if exact_point(&prob, 0) {
+                return exact_ball(0, prec);
+            }
+            if exact_point(&prob, 1) {
+                return exact_ball(1, prec);
+            }
+            let Some(r) = r else {
+                return unit_ball(OP, prec);
+            };
+            let b = count_ball(
+                OP,
+                u128::from(k)
+                    .checked_add(1)
+                    .ok_or_else(|| resource(OP, "count overflow"))?,
+                prec,
+            )?;
+            betainc_ball(OP, &r, &b, &prob, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Hypergeometric CDF `P(X <= k)` (successes in `draws` draws without
+    /// replacement from a `population` holding `successes` success items) at
+    /// the exact counts, by the mass recurrence
+    /// `P(i + 1) / P(i) = (successes - i)(draws - i) / ((i + 1)(failures -
+    /// draws + i + 1))` summed from the support bottom, the first mass by
+    /// [`Ball::hypergeometric_pmf`]. Every input is an exact count, so there
+    /// is no domain to clip and no `DomainPolicy`: invalid counts are
+    /// `Domain`, a `k` below the support is exactly `0`, a `k` at or above
+    /// the support top is exactly `1`. The term count is capped at
+    /// `64 * prec + 65536` (the hypergeom series-cap form); past it the
+    /// answer is a stated `Resource` refusal, never a partial sum.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `Domain` when
+    /// `successes > population` or `draws > population`; `Resource` at the
+    /// ceiling or past the term cap.
+    pub fn hypergeometric_cdf(
+        k: u64,
+        draws: u64,
+        successes: u64,
+        population: u64,
+        prec: Precision,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::hypergeometric_cdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            if successes > population || draws > population {
+                return Err(domain(OP, "successes or draws above population"));
+            }
+            let failures = population
+                .checked_sub(successes)
+                .ok_or_else(|| resource(OP, "count overflow"))?;
+            let below = k.checked_add(failures).is_some_and(|s| s < draws);
+            let hi = draws.min(successes);
+            if below {
+                return exact_ball(0, prec);
+            }
+            if k >= hi {
+                return exact_ball(1, prec);
+            }
+            let lo = if draws >= failures {
+                draws
+                    .checked_sub(failures)
+                    .ok_or_else(|| resource(OP, "count overflow"))?
+            } else {
+                0
+            };
+            let terms = k
+                .checked_sub(lo)
+                .and_then(|v| v.checked_add(1))
+                .ok_or_else(|| resource(OP, "count overflow"))?;
+            let cap = prec
+                .checked_mul(64)
+                .and_then(|v| v.checked_add(65536))
+                .ok_or_else(|| resource(OP, "term cap"))?;
+            let cap = u64::try_from(cap).map_err(|_| resource(OP, "term cap"))?;
+            if terms > cap {
+                return Err(resource(OP, "hypergeometric CDF term cap"));
+            }
+            let mut term = Ball::hypergeometric_pmf(lo, draws, successes, population, prec)?;
+            let mut sum = clone_ball(&term, prec)?;
+            let mut i = lo;
+            while i < k {
+                let overflow = || resource(OP, "count overflow");
+                let num = u128::from(successes.checked_sub(i).ok_or_else(overflow)?)
+                    .checked_mul(u128::from(draws.checked_sub(i).ok_or_else(overflow)?))
+                    .ok_or_else(overflow)?;
+                let den_tail = u128::from(failures)
+                    .checked_add(u128::from(i))
+                    .and_then(|v| v.checked_add(1))
+                    .and_then(|v| v.checked_sub(u128::from(draws)))
+                    .ok_or_else(overflow)?;
+                let den = u128::from(i.checked_add(1).ok_or_else(overflow)?)
+                    .checked_mul(den_tail)
+                    .ok_or_else(overflow)?;
+                term = term
+                    .mul_exact(&ExactNum::from(num), prec)?
+                    .div(&count_ball(OP, den, prec)?, prec)?;
+                sum = sum.add(&term, prec)?;
+                i = i
+                    .checked_add(1)
+                    .ok_or_else(|| resource(OP, "count overflow"))?;
+            }
+            cdf_finish(OP, &sum, prec)
         };
         body().map_err(|e| e.with_op(OP))
     }
