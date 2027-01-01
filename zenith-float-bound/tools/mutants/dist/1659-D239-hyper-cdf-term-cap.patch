@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -2554,7 +2554,7 @@
+                 .ok_or_else(|| resource(OP, "count overflow"))?;
+             let cap = prec
+                 .checked_mul(64)
+-                .and_then(|v| v.checked_add(65536))
++                .and_then(|v| v.checked_add(65536000))
+                 .ok_or_else(|| resource(OP, "term cap"))?;
+             let cap = u64::try_from(cap).map_err(|_| resource(OP, "term cap"))?;
+             if terms > cap {

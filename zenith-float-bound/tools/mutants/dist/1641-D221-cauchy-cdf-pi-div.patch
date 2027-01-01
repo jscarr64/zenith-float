@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -2163,7 +2163,7 @@
+             let z = clone_ball(self, prec)?.sub(x0, prec)?.div(&gamma, prec)?;
+             let tail = z
+                 .atan(prec)?
+-                .div(&const_of(OP, &Constant::Pi, prec)?, prec)?;
++                .mul(&const_of(OP, &Constant::Pi, prec)?, prec)?;
+             let half = exact_ball(1, prec)?.mul_2exp(-1, prec)?;
+             cdf_finish(OP, &half.add(&tail, prec)?, prec)
+         };

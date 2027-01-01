@@ -1,6 +1,6 @@
 # range: 1600-1699
-# Ball dist slice (a) mutants (src/dist.rs), continuing the exact dist D-series at D181. Rows as in ../manifest.txt
-# (fn_path<TAB>mutant_id<TAB>patch<TAB>suite); ids 1601-1630 carry D181-D210; patches in tools/mutants/dist/;
+# Ball dist slices (a)/(b) mutants (src/dist.rs), continuing the exact dist D-series at D181. Rows as in ../manifest.txt
+# (fn_path<TAB>mutant_id<TAB>patch<TAB>suite); ids 1601-1660 carry D181-D240; patches in tools/mutants/dist/;
 # suite is the dedicated dist test target.
 src/dist.rs:Ball::normal_pdf	1601-D181-normal-quad-sign	dist/1601-D181-normal-quad-sign.patch	dist
 src/dist.rs:Ball::gamma_pdf	1602-D182-gamma-tail-sign	dist/1602-D182-gamma-tail-sign.patch	dist
@@ -32,3 +32,33 @@ src/dist.rs:Ball::hypergeometric_pmf	1627-D207-hyper-support-lo	dist/1627-D207-h
 src/dist.rs:Ball::beta_pdf	1628-D208-beta-singular-threshold	dist/1628-D208-beta-singular-threshold.patch	dist
 src/dist.rs:Ball::lognormal_pdf	1629-D209-lognormal-straddle-bound	dist/1629-D209-lognormal-straddle-bound.patch	dist
 src/dist.rs:clip_unit	1630-D210-clip-unit-hi	dist/1630-D210-clip-unit-hi.patch	dist
+src/dist.rs:Ball::normal_cdf	1631-D211-normal-cdf-mu-sign	dist/1631-D211-normal-cdf-mu-sign.patch	dist
+src/dist.rs:Ball::gamma_cdf	1632-D212-gamma-cdf-upper	dist/1632-D212-gamma-cdf-upper.patch	dist
+src/dist.rs:Ball::beta_cdf	1633-D213-beta-cdf-swap	dist/1633-D213-beta-cdf-swap.patch	dist
+src/dist.rs:Ball::chi_squared_cdf	1634-D214-chi-cdf-half-k	dist/1634-D214-chi-cdf-half-k.patch	dist
+src/dist.rs:Ball::student_t_cdf	1635-D215-student-cdf-tail-half	dist/1635-D215-student-cdf-tail-half.patch	dist
+src/dist.rs:Ball::exponential_cdf	1636-D216-exponential-cdf-arg-sign	dist/1636-D216-exponential-cdf-arg-sign.patch	dist
+src/dist.rs:Ball::uniform_cdf	1637-D217-uniform-cdf-width	dist/1637-D217-uniform-cdf-width.patch	dist
+src/dist.rs:Ball::f_cdf	1638-D218-f-cdf-denominator	dist/1638-D218-f-cdf-denominator.patch	dist
+src/dist.rs:Ball::weibull_cdf	1639-D219-weibull-cdf-tail-sign	dist/1639-D219-weibull-cdf-tail-sign.patch	dist
+src/dist.rs:Ball::lognormal_cdf	1640-D220-lognormal-cdf-mu-sign	dist/1640-D220-lognormal-cdf-mu-sign.patch	dist
+src/dist.rs:Ball::cauchy_cdf	1641-D221-cauchy-cdf-pi-div	dist/1641-D221-cauchy-cdf-pi-div.patch	dist
+src/dist.rs:Ball::laplace_cdf	1642-D222-laplace-cdf-lower-half	dist/1642-D222-laplace-cdf-lower-half.patch	dist
+src/dist.rs:Ball::logistic_cdf	1643-D223-logistic-cdf-lower-form	dist/1643-D223-logistic-cdf-lower-form.patch	dist
+src/dist.rs:Ball::pareto_cdf	1644-D224-pareto-cdf-complement	dist/1644-D224-pareto-cdf-complement.patch	dist
+src/dist.rs:Ball::rayleigh_cdf	1645-D225-rayleigh-cdf-half-quad	dist/1645-D225-rayleigh-cdf-half-quad.patch	dist
+src/dist.rs:Ball::poisson_cdf	1646-D226-poisson-cdf-lower	dist/1646-D226-poisson-cdf-lower.patch	dist
+src/dist.rs:Ball::binomial_cdf	1647-D227-binomial-cdf-prob	dist/1647-D227-binomial-cdf-prob.patch	dist
+src/dist.rs:Ball::geometric_cdf	1648-D228-geometric-cdf-exponent	dist/1648-D228-geometric-cdf-exponent.patch	dist
+src/dist.rs:Ball::negative_binomial_cdf	1649-D229-nb-cdf-swap	dist/1649-D229-nb-cdf-swap.patch	dist
+src/dist.rs:Ball::hypergeometric_cdf	1650-D230-hyper-cdf-ratio	dist/1650-D230-hyper-cdf-ratio.patch	dist
+src/dist.rs:Ball::gammainc	1651-D231-gammainc-upper	dist/1651-D231-gammainc-upper.patch	dist
+src/dist.rs:Ball::gammainc_upper	1652-D232-gammainc-upper-lower	dist/1652-D232-gammainc-upper-lower.patch	dist
+src/dist.rs:betainc_ball	1653-D233-betainc-corner	dist/1653-D233-betainc-corner.patch	dist
+src/dist.rs:reg_gamma_ball	1654-D234-reg-gamma-corner	dist/1654-D234-reg-gamma-corner.patch	dist
+src/dist.rs:cdf_finish	1655-D235-cdf-finish-clamp	dist/1655-D235-cdf-finish-clamp.patch	dist
+src/dist.rs:Ball::normal_cdf	1656-D236-normal-cdf-clip-unit	dist/1656-D236-normal-cdf-clip-unit.patch	dist
+src/dist.rs:Ball::beta_cdf	1657-D237-beta-cdf-hull-one	dist/1657-D237-beta-cdf-hull-one.patch	dist
+src/dist.rs:Ball::student_t_cdf	1658-D238-student-cdf-straddle-hull	dist/1658-D238-student-cdf-straddle-hull.patch	dist
+src/dist.rs:Ball::hypergeometric_cdf	1659-D239-hyper-cdf-term-cap	dist/1659-D239-hyper-cdf-term-cap.patch	dist
+src/dist.rs:Ball::geometric_cdf	1660-D240-geometric-cdf-k-max	dist/1660-D240-geometric-cdf-k-max.patch	dist

@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -2280,7 +2280,7 @@
+                 return unit_ball(OP, prec);
+             }
+             let ratio = clone_ball(&xm, prec)?.div(self, prec)?;
+-            let value = exact_ball(1, prec)?.sub(&ratio.pow(&alpha, prec, &clip())?, prec)?;
++            let value = exact_ball(0, prec)?.add(&ratio.pow(&alpha, prec, &clip())?, prec)?;
+             let value = if self.ge(&xm) != Tri::True {
+                 hull_zero(OP, &value, prec)?
+             } else {

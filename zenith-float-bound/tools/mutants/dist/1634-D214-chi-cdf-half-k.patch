@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1868,7 +1868,7 @@
+             let Some(x) = clip_ball(OP, self, Some(&num(0)), None, prec)? else {
+                 return exact_ball(0, prec);
+             };
+-            let value = reg_gamma_ball(OP, false, &half_of(&k, prec)?, &half_of(&x, prec)?, prec)?;
++            let value = reg_gamma_ball(OP, false, &k, &half_of(&x, prec)?, prec)?;
+             let value = if lo == Ordering::Less {
+                 hull_zero(OP, &value, prec)?
+             } else {

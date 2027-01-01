@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1661,7 +1661,7 @@
+             if exact_point(&x, 0) {
+                 return clip_nonneg(OP, &shape.gamma(prec, &clip())?, prec);
+             }
+-            let q = reg_gamma_ball(OP, true, &shape, &x, prec)?;
++            let q = reg_gamma_ball(OP, false, &shape, &x, prec)?;
+             let value = q.mul(&shape.gamma(prec, &clip())?, prec)?;
+             clip_nonneg(OP, &value, prec)
+         };

@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1827,7 +1827,7 @@
+             let Some(x) = clip_ball(OP, self, Some(&num(0)), Some(&num(1)), prec)? else {
+                 return unit_ball(OP, prec);
+             };
+-            let value = betainc_ball(OP, &alpha, &beta, &x, prec)?;
++            let value = betainc_ball(OP, &beta, &alpha, &x, prec)?;
+             let value = if lo0 == Ordering::Less {
+                 hull_zero(OP, &value, prec)?
+             } else {

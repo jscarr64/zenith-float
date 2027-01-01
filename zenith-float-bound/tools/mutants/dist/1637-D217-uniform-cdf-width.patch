@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -2001,7 +2001,7 @@
+                 }
+                 return unit_ball(OP, prec);
+             }
+-            let width = clone_ball(b, prec)?.sub(a, prec)?;
++            let width = clone_ball(b, prec)?.add(a, prec)?;
+             let value = clone_ball(self, prec)?.sub(a, prec)?.div(&width, prec)?;
+             let value = if self.lt(a) != Tri::False {
+                 hull_zero(OP, &value, prec)?

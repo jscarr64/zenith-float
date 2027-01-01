@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -2565,7 +2565,7 @@
+             let mut i = lo;
+             while i < k {
+                 let overflow = || resource(OP, "count overflow");
+-                let num = u128::from(successes.checked_sub(i).ok_or_else(overflow)?)
++                let num = u128::from(successes.checked_sub(i).ok_or_else(overflow)?.checked_sub(1).ok_or_else(overflow)?)
+                     .checked_mul(u128::from(draws.checked_sub(i).ok_or_else(overflow)?))
+                     .ok_or_else(overflow)?;
+                 let den_tail = u128::from(failures)

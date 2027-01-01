@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1526,7 +1526,7 @@
+     let (lo_a, lo_x, hi_a, hi_x) = if upper {
+         (&a_lo, &x_hi, &a_hi, &x_lo)
+     } else {
+-        (&a_hi, &x_lo, &a_lo, &x_hi)
++        (&a_lo, &x_lo, &a_hi, &x_hi)
+     };
+     let l = reg_gamma_point(lo_a, lo_x, upper, wp, RoundingMode::Down, &mut cc);
+     let h = reg_gamma_point(hi_a, hi_x, upper, wp, RoundingMode::Up, &mut cc);

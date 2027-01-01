@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -2048,7 +2048,7 @@
+                 return exact_ball(0, prec);
+             };
+             let t = clone_ball(&d1, prec)?.mul(&x, prec)?;
+-            let z = clone_ball(&t, prec)?.div(&t.add(&d2, prec)?, prec)?;
++            let z = clone_ball(&t, prec)?.div(&t.add(&d1, prec)?, prec)?;
+             let value = betainc_ball(OP, &half_of(&d1, prec)?, &half_of(&d2, prec)?, &z, prec)?;
+             let value = if lo == Ordering::Less {
+                 hull_zero(OP, &value, prec)?

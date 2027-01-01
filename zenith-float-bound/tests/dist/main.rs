@@ -797,7 +797,7 @@ fn cdf_support_straddles_and_degenerate() -> Result<(), String> {
         let v = ball(0, 1, 1, 1)?
             .laplace_cdf(&pt(0, 1)?, &pt(1, 1)?, PREC, &pol)
             .map_err(|e| format!("laplace cdf straddle: {e:?}"))?;
-        if !contains(&v, 1, 2) || !contains(&v, 4, 5) || !excludes(&v, 2, 1) {
+        if !contains(&v, 1, 2) || !contains(&v, 4, 5) || !excludes(&v, 11, 10) {
             return Err(format!("laplace cdf straddle enclosure {v:?}"));
         }
     }
@@ -931,6 +931,13 @@ fn substrate_rows() -> Result<(), String> {
         1,
         "betainc x 1",
     )?;
+    let wide_x = ball(1, 2, 1, 2)?;
+    let v = pt(2, 1)?
+        .betainc(&pt(2, 1)?, &wide_x, PREC, &strict())
+        .map_err(|e| format!("betainc wide x: {e:?}"))?;
+    if !contains(&v, 1, 2) || !contains(&v, 0, 1) || !contains(&v, 1, 1) {
+        return Err(format!("betainc wide x enclosure {v:?}"));
+    }
     let x = ball(1, 2, 1, 1)?;
     expect_domain(
         pt(2, 1)?.betainc(&pt(2, 1)?, &x, PREC, &strict()),
@@ -947,6 +954,18 @@ fn substrate_rows() -> Result<(), String> {
 
 #[test]
 fn cdf_enclosure_over_ball_inputs() -> Result<(), String> {
+    let v = pt(1, 1)?
+        .gamma_cdf(&ball(2, 1, 1, 1)?, &pt(1, 1)?, PREC, &strict())
+        .map_err(|e| format!("gamma cdf wide alpha: {e:?}"))?;
+    if !contains(&v, 63, 100) || !contains(&v, 9, 100) || !excludes(&v, 1, 1) {
+        return Err(format!("gamma cdf wide alpha enclosure {v:?}"));
+    }
+    let v = ball(1, 1, 1, 2)?
+        .beta_cdf(&pt(2, 1)?, &pt(2, 1)?, PREC, &strict())
+        .map_err(|e| format!("beta cdf above straddle: {e:?}"))?;
+    if !contains(&v, 1, 1) || !excludes(&v, 1, 4) {
+        return Err(format!("beta cdf above straddle enclosure {v:?}"));
+    }
     let v = ball(0, 1, 1, 1)?
         .normal_cdf(&pt(0, 1)?, &pt(1, 1)?, PREC, &strict())
         .map_err(|e| format!("normal cdf x ball: {e:?}"))?;

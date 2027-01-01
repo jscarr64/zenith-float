@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1616,7 +1616,7 @@
+             let Some(shape) = shape else {
+                 return Ball::all_reals(prec);
+             };
+-            let p = reg_gamma_ball(OP, false, &shape, &x, prec)?;
++            let p = reg_gamma_ball(OP, true, &shape, &x, prec)?;
+             let value = p.mul(&shape.gamma(prec, &clip())?, prec)?;
+             clip_nonneg(OP, &value, prec)
+         };
