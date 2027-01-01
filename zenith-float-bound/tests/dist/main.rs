@@ -1,9 +1,9 @@
-//! Ball distribution pdf/pmf rows (`src/dist.rs`, slice (a)).
+//! Ball distribution pdf/pmf/CDF rows (`src/dist.rs`, slices (a)/(b)).
 //! Oracle: tests/goldens/slices/dist/dist_rows.txt (scripts/gen_dist_goldens.py:
 //! mpmath at 80 digits from the definitions, exact dyadic inputs, 256-bit values),
-//! plus hand rows for parameter validation, support straddles, singularities,
+//! plus hand rows for parameter validation, support straddles, singularities, CDF
 //! degenerate masses and the precision ceiling.
-//! COVERS: Ball::normal_pdf, Ball::gamma_pdf, Ball::beta_pdf, Ball::chi_squared_pdf, Ball::student_t_pdf, Ball::exponential_pdf, Ball::uniform_pdf, Ball::f_pdf, Ball::weibull_pdf, Ball::lognormal_pdf, Ball::cauchy_pdf, Ball::laplace_pdf, Ball::logistic_pdf, Ball::pareto_pdf, Ball::rayleigh_pdf, Ball::poisson_pmf, Ball::binomial_pmf, Ball::geometric_pmf, Ball::negative_binomial_pmf, Ball::hypergeometric_pmf
+//! COVERS: Ball::normal_pdf, Ball::gamma_pdf, Ball::beta_pdf, Ball::chi_squared_pdf, Ball::student_t_pdf, Ball::exponential_pdf, Ball::uniform_pdf, Ball::f_pdf, Ball::weibull_pdf, Ball::lognormal_pdf, Ball::cauchy_pdf, Ball::laplace_pdf, Ball::logistic_pdf, Ball::pareto_pdf, Ball::rayleigh_pdf, Ball::poisson_pmf, Ball::binomial_pmf, Ball::geometric_pmf, Ball::negative_binomial_pmf, Ball::hypergeometric_pmf, Ball::gammainc, Ball::gammainc_upper, Ball::betainc, Ball::normal_cdf, Ball::gamma_cdf, Ball::beta_cdf, Ball::chi_squared_cdf, Ball::student_t_cdf, Ball::exponential_cdf, Ball::uniform_cdf, Ball::f_cdf, Ball::weibull_cdf, Ball::lognormal_cdf, Ball::cauchy_cdf, Ball::laplace_cdf, Ball::logistic_cdf, Ball::pareto_cdf, Ball::rayleigh_cdf, Ball::poisson_cdf, Ball::binomial_cdf, Ball::geometric_cdf, Ball::negative_binomial_cdf, Ball::hypergeometric_cdf
 
 use std::fs;
 use std::path::PathBuf;
@@ -18,7 +18,7 @@ use zenith_float_bound::MAX_PRECISION;
 use zenith_float_num::{ExactNum, RoundingMode};
 
 const PREC: usize = 128;
-const GOLD_ROWS: usize = 85;
+const GOLD_ROWS: usize = 172;
 
 fn rat(n: i64, d: i64) -> ExactNum {
     ExactNum::from(n).div(&ExactNum::from(d), 256, RoundingMode::ToEven)
@@ -184,6 +184,31 @@ fn call(
         "negative_binomial_pmf" => Ball::negative_binomial_pmf(count(x)?, &ab, &bb, p, &pol),
         "hypergeometric_pmf" => {
             Ball::hypergeometric_pmf(count(x)?, count(a)?, count(b)?, count(c)?, p)
+        }
+        "gammainc" => xb.gammainc(&ab, p, &pol),
+        "gammainc_upper" => xb.gammainc_upper(&ab, p, &pol),
+        "betainc" => xb.betainc(&ab, &bb, p, &pol),
+        "normal_cdf" => xb.normal_cdf(&ab, &bb, p, &pol),
+        "gamma_cdf" => xb.gamma_cdf(&ab, &bb, p, &pol),
+        "beta_cdf" => xb.beta_cdf(&ab, &bb, p, &pol),
+        "chi_squared_cdf" => xb.chi_squared_cdf(&ab, p, &pol),
+        "student_t_cdf" => xb.student_t_cdf(&ab, p, &pol),
+        "exponential_cdf" => xb.exponential_cdf(&ab, p, &pol),
+        "uniform_cdf" => xb.uniform_cdf(&ab, &bb, p, &pol),
+        "f_cdf" => xb.f_cdf(&ab, &bb, p, &pol),
+        "weibull_cdf" => xb.weibull_cdf(&ab, &bb, p, &pol),
+        "lognormal_cdf" => xb.lognormal_cdf(&ab, &bb, p, &pol),
+        "cauchy_cdf" => xb.cauchy_cdf(&ab, &bb, p, &pol),
+        "laplace_cdf" => xb.laplace_cdf(&ab, &bb, p, &pol),
+        "logistic_cdf" => xb.logistic_cdf(&ab, &bb, p, &pol),
+        "pareto_cdf" => xb.pareto_cdf(&ab, &bb, p, &pol),
+        "rayleigh_cdf" => xb.rayleigh_cdf(&ab, p, &pol),
+        "poisson_cdf" => Ball::poisson_cdf(count(x)?, &ab, p, &pol),
+        "binomial_cdf" => Ball::binomial_cdf(count(x)?, count(a)?, &bb, p, &pol),
+        "geometric_cdf" => Ball::geometric_cdf(count(x)?, &ab, p, &pol),
+        "negative_binomial_cdf" => Ball::negative_binomial_cdf(count(x)?, &ab, &bb, p, &pol),
+        "hypergeometric_cdf" => {
+            Ball::hypergeometric_cdf(count(x)?, count(a)?, count(b)?, count(c)?, p)
         }
         other => return Err(format!("unknown op {other:?}")),
     })
@@ -612,6 +637,442 @@ fn precision_ceiling_and_invalid_prec() -> Result<(), String> {
         .map_err(|e| format!("geometric ceiling: {e:?}"))?;
     if !contains(&v, 1, 16) {
         return Err(format!("geometric ceiling enclosure {v:?}"));
+    }
+    Ok(())
+}
+
+fn expect_unit_hull(r: BoundResult<Ball>, what: &str) -> Result<(), String> {
+    match r {
+        Ok(b)
+            if contains(&b, 0, 1)
+                && contains(&b, 1, 1)
+                && excludes(&b, -1, 1)
+                && excludes(&b, 2, 1) =>
+        {
+            Ok(())
+        }
+        other => Err(format!("want unit hull {what}, got {other:?}")),
+    }
+}
+
+#[test]
+fn cdf_parameter_validation_and_policy() -> Result<(), String> {
+    let sigma = ball(1, 2, 1, 2)?;
+    expect_domain(
+        pt(0, 1)?.normal_cdf(&pt(0, 1)?, &sigma, PREC, &strict()),
+        "Ball::normal_cdf",
+    )?;
+    expect_unit_hull(
+        pt(0, 1)?.normal_cdf(&pt(0, 1)?, &sigma, PREC, &clip()),
+        "normal sigma clip",
+    )?;
+    for pol in [strict(), clip()] {
+        expect_domain(
+            pt(0, 1)?.normal_cdf(&pt(0, 1)?, &pt(0, 1)?, PREC, &pol),
+            "Ball::normal_cdf",
+        )?;
+        expect_domain(
+            pt(1, 1)?.gamma_cdf(&pt(-1, 1)?, &pt(1, 1)?, PREC, &pol),
+            "Ball::gamma_cdf",
+        )?;
+        expect_domain(
+            Ball::geometric_cdf(0, &pt(2, 1)?, PREC, &pol),
+            "Ball::geometric_cdf",
+        )?;
+        expect_domain(
+            pt(1, 1)?.gammainc(&pt(-1, 1)?, PREC, &pol),
+            "Ball::gammainc",
+        )?;
+        expect_domain(pt(0, 1)?.gammainc(&pt(1, 1)?, PREC, &pol), "Ball::gammainc")?;
+        expect_domain(
+            pt(1, 1)?.betainc(&pt(1, 1)?, &pt(2, 1)?, PREC, &pol),
+            "Ball::betainc",
+        )?;
+    }
+    let prob = ball(1, 2, 1, 1)?;
+    expect_domain(
+        Ball::binomial_cdf(1, 2, &prob, PREC, &strict()),
+        "Ball::binomial_cdf",
+    )?;
+    let clipped = Ball::binomial_cdf(1, 2, &prob, PREC, &clip())
+        .map_err(|e| format!("binomial cdf clip: {e:?}"))?;
+    if !contains(&clipped, 3, 4) || !excludes(&clipped, 2, 1) {
+        return Err(format!("binomial cdf clip enclosure {clipped:?}"));
+    }
+    let lambda = ball(1, 2, 1, 1)?;
+    expect_domain(
+        Ball::poisson_cdf(0, &lambda, PREC, &strict()),
+        "Ball::poisson_cdf",
+    )?;
+    let clipped = Ball::poisson_cdf(0, &lambda, PREC, &clip())
+        .map_err(|e| format!("poisson cdf clip: {e:?}"))?;
+    if !contains(&clipped, 1, 1) || !contains(&clipped, 1, 4) || !excludes(&clipped, 2, 1) {
+        return Err(format!("poisson cdf clip enclosure {clipped:?}"));
+    }
+    let (a, b) = (ball(1, 2, 1, 2)?, ball(1, 1, 1, 2)?);
+    expect_domain(
+        pt(3, 4)?.uniform_cdf(&a, &b, PREC, &strict()),
+        "Ball::uniform_cdf",
+    )?;
+    expect_unit_hull(
+        pt(3, 4)?.uniform_cdf(&a, &b, PREC, &clip()),
+        "uniform cdf clip",
+    )?;
+    expect_exact(
+        pt(-1, 1)?.uniform_cdf(&a, &b, PREC, &clip()),
+        0,
+        1,
+        "uniform cdf below clip",
+    )?;
+    expect_exact(
+        pt(5, 1)?.uniform_cdf(&a, &b, PREC, &clip()),
+        1,
+        1,
+        "uniform cdf above clip",
+    )?;
+    expect_domain(
+        pt(5, 1)?.uniform_cdf(&a, &b, PREC, &strict()),
+        "Ball::uniform_cdf",
+    )?;
+    expect_domain(
+        Ball::hypergeometric_cdf(1, 2, 30, 20, PREC),
+        "Ball::hypergeometric_cdf",
+    )?;
+    expect_exact(
+        Ball::hypergeometric_cdf(6, 5, 10, 20, PREC),
+        1,
+        1,
+        "hyper cdf above support",
+    )?;
+    expect_exact(
+        Ball::hypergeometric_cdf(0, 18, 10, 20, PREC),
+        0,
+        1,
+        "hyper cdf below support",
+    )?;
+    match Ball::hypergeometric_cdf(500000, 1000000, 1000000, 2000000, PREC) {
+        Err(BoundError::Resource {
+            op: "Ball::hypergeometric_cdf",
+            ..
+        }) => Ok(()),
+        other => Err(format!("hyper cdf term cap: {other:?}")),
+    }
+}
+
+#[test]
+fn cdf_support_straddles_and_degenerate() -> Result<(), String> {
+    for pol in [strict(), clip()] {
+        let v = ball(0, 1, 1, 2)?
+            .gamma_cdf(&pt(2, 1)?, &pt(1, 1)?, PREC, &pol)
+            .map_err(|e| format!("gamma cdf straddle: {e:?}"))?;
+        if !excludes(&v, -1, 1) || !contains(&v, 9, 100) || !excludes(&v, 1, 2) {
+            return Err(format!("gamma cdf straddle enclosure {v:?}"));
+        }
+        let v = ball(1, 1, 1, 1)?
+            .beta_cdf(&pt(2, 1)?, &pt(2, 1)?, PREC, &pol)
+            .map_err(|e| format!("beta cdf straddle: {e:?}"))?;
+        if !contains(&v, 1, 1) || !contains(&v, 1, 2) || !excludes(&v, 2, 1) {
+            return Err(format!("beta cdf straddle enclosure {v:?}"));
+        }
+        let v = ball(0, 1, 1, 2)?
+            .lognormal_cdf(&pt(0, 1)?, &pt(1, 1)?, PREC, &pol)
+            .map_err(|e| format!("lognormal cdf straddle: {e:?}"))?;
+        if !contains(&v, 0, 1) || !contains(&v, 1, 5) || !excludes(&v, 1, 1) {
+            return Err(format!("lognormal cdf straddle enclosure {v:?}"));
+        }
+        let v = ball(1, 1, 1, 2)?
+            .pareto_cdf(&pt(1, 1)?, &pt(2, 1)?, PREC, &pol)
+            .map_err(|e| format!("pareto cdf straddle: {e:?}"))?;
+        if !contains(&v, 0, 1) || !contains(&v, 1, 2) || !excludes(&v, 2, 1) || !excludes(&v, -1, 1)
+        {
+            return Err(format!("pareto cdf straddle enclosure {v:?}"));
+        }
+        let v = ball(0, 1, 1, 1)?
+            .student_t_cdf(&pt(5, 1)?, PREC, &pol)
+            .map_err(|e| format!("student cdf straddle: {e:?}"))?;
+        if !contains(&v, 1, 2) || !contains(&v, 4, 5) || !contains(&v, 1, 5) || !excludes(&v, 1, 1)
+        {
+            return Err(format!("student cdf straddle enclosure {v:?}"));
+        }
+        let v = ball(0, 1, 1, 1)?
+            .laplace_cdf(&pt(0, 1)?, &pt(1, 1)?, PREC, &pol)
+            .map_err(|e| format!("laplace cdf straddle: {e:?}"))?;
+        if !contains(&v, 1, 2) || !contains(&v, 4, 5) || !excludes(&v, 2, 1) {
+            return Err(format!("laplace cdf straddle enclosure {v:?}"));
+        }
+    }
+    expect_exact(
+        pt(-1, 1)?.gamma_cdf(&pt(2, 1)?, &pt(1, 1)?, PREC, &strict()),
+        0,
+        1,
+        "gamma cdf below",
+    )?;
+    expect_exact(
+        pt(2, 1)?.beta_cdf(&pt(2, 1)?, &pt(2, 1)?, PREC, &strict()),
+        1,
+        1,
+        "beta cdf above",
+    )?;
+    expect_exact(
+        pt(0, 1)?.lognormal_cdf(&pt(0, 1)?, &pt(1, 1)?, PREC, &strict()),
+        0,
+        1,
+        "lognormal cdf at 0",
+    )?;
+    expect_exact(
+        pt(1, 2)?.pareto_cdf(&pt(1, 1)?, &pt(2, 1)?, PREC, &strict()),
+        0,
+        1,
+        "pareto cdf below xm",
+    )?;
+    expect_exact(
+        Ball::poisson_cdf(0, &pt(0, 1)?, PREC, &strict()),
+        1,
+        1,
+        "poisson cdf lambda 0",
+    )?;
+    expect_exact(
+        Ball::binomial_cdf(5, 5, &pt(1, 2)?, PREC, &strict()),
+        1,
+        1,
+        "binomial cdf k = n",
+    )?;
+    expect_exact(
+        Ball::binomial_cdf(9, 5, &pt(1, 2)?, PREC, &strict()),
+        1,
+        1,
+        "binomial cdf k > n",
+    )?;
+    expect_exact(
+        Ball::geometric_cdf(3, &pt(0, 1)?, PREC, &strict()),
+        0,
+        1,
+        "geometric cdf prob 0",
+    )?;
+    expect_exact(
+        Ball::geometric_cdf(3, &pt(1, 1)?, PREC, &strict()),
+        1,
+        1,
+        "geometric cdf prob 1",
+    )?;
+    expect_unit_hull(
+        Ball::geometric_cdf(u64::MAX, &pt(1, 2)?, PREC, &strict()),
+        "geometric cdf k max",
+    )?;
+    expect_exact(
+        Ball::negative_binomial_cdf(3, &pt(2, 1)?, &pt(0, 1)?, PREC, &strict()),
+        0,
+        1,
+        "nb cdf prob 0",
+    )?;
+    expect_exact(
+        Ball::negative_binomial_cdf(3, &pt(2, 1)?, &pt(1, 1)?, PREC, &strict()),
+        1,
+        1,
+        "nb cdf prob 1",
+    )?;
+    let r = ball(1, 2, 1, 2)?;
+    expect_domain(
+        Ball::negative_binomial_cdf(1, &r, &pt(1, 2)?, PREC, &strict()),
+        "Ball::negative_binomial_cdf",
+    )?;
+    expect_unit_hull(
+        Ball::negative_binomial_cdf(1, &r, &pt(1, 2)?, PREC, &clip()),
+        "nb cdf r clip",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn substrate_rows() -> Result<(), String> {
+    expect_exact(
+        pt(2, 1)?.gammainc(&pt(0, 1)?, PREC, &strict()),
+        0,
+        1,
+        "gammainc x 0",
+    )?;
+    let v = pt(1, 1)?
+        .gammainc_upper(&pt(0, 1)?, PREC, &strict())
+        .map_err(|e| format!("gammainc_upper x 0: {e:?}"))?;
+    if !contains(&v, 1, 1) || !(v.rad().is_zero() || v.rad().exp().is_some_and(|e| e <= -100)) {
+        return Err(format!("gammainc_upper x 0 enclosure {v:?}"));
+    }
+    // Wide shape ball: P is decreasing in the shape, so the corner enclosure
+    // of I_x / P over a in [1, 3] must contain both endpoint values.
+    let a = ball(2, 1, 1, 1)?;
+    let v = a
+        .betainc(&pt(2, 1)?, &pt(1, 2)?, PREC, &strict())
+        .map_err(|e| format!("betainc wide a: {e:?}"))?;
+    if !contains(&v, 3, 4) || !contains(&v, 5, 16) || !excludes(&v, 1, 1) {
+        return Err(format!("betainc wide a enclosure {v:?}"));
+    }
+    let s = ball(1, 2, 1, 2)?;
+    expect_domain(s.gammainc(&pt(1, 1)?, PREC, &strict()), "Ball::gammainc")?;
+    expect_all_reals(s.gammainc(&pt(1, 1)?, PREC, &clip()), "gammainc shape clip")?;
+    expect_exact(
+        s.gammainc(&pt(0, 1)?, PREC, &clip()),
+        0,
+        1,
+        "gammainc shape clip x 0",
+    )?;
+    expect_unit_hull(
+        s.betainc(&pt(2, 1)?, &pt(1, 2)?, PREC, &clip()),
+        "betainc shape clip",
+    )?;
+    expect_exact(
+        pt(2, 1)?.betainc(&pt(3, 1)?, &pt(0, 1)?, PREC, &strict()),
+        0,
+        1,
+        "betainc x 0",
+    )?;
+    expect_exact(
+        pt(2, 1)?.betainc(&pt(3, 1)?, &pt(1, 1)?, PREC, &strict()),
+        1,
+        1,
+        "betainc x 1",
+    )?;
+    let x = ball(1, 2, 1, 1)?;
+    expect_domain(
+        pt(2, 1)?.betainc(&pt(2, 1)?, &x, PREC, &strict()),
+        "Ball::betainc",
+    )?;
+    let v = pt(2, 1)?
+        .betainc(&pt(2, 1)?, &x, PREC, &clip())
+        .map_err(|e| format!("betainc x clip: {e:?}"))?;
+    if !contains(&v, 1, 1) || !contains(&v, 0, 1) || !excludes(&v, 2, 1) {
+        return Err(format!("betainc x clip enclosure {v:?}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn cdf_enclosure_over_ball_inputs() -> Result<(), String> {
+    let v = ball(0, 1, 1, 1)?
+        .normal_cdf(&pt(0, 1)?, &pt(1, 1)?, PREC, &strict())
+        .map_err(|e| format!("normal cdf x ball: {e:?}"))?;
+    if !contains(&v, 84, 100) || !contains(&v, 16, 100) || v.is_exact() {
+        return Err(format!("normal cdf x ball enclosure {v:?}"));
+    }
+    let v = pt(0, 1)?
+        .student_t_cdf(&pt(5, 1)?, PREC, &strict())
+        .map_err(|e| format!("student cdf at 0: {e:?}"))?;
+    if !contains(&v, 1, 2) || !(v.rad().is_zero() || v.rad().exp().is_some_and(|e| e <= -100)) {
+        return Err(format!("student cdf at 0 enclosure {v:?}"));
+    }
+    let v = pt(0, 1)?
+        .cauchy_cdf(&pt(0, 1)?, &pt(1, 1)?, PREC, &strict())
+        .map_err(|e| format!("cauchy cdf at 0: {e:?}"))?;
+    if !contains(&v, 1, 2) || !(v.rad().is_zero() || v.rad().exp().is_some_and(|e| e <= -100)) {
+        return Err(format!("cauchy cdf at 0 enclosure {v:?}"));
+    }
+    let r64 = pt(1, 2)?
+        .normal_cdf(&pt(0, 1)?, &pt(1, 1)?, 64, &strict())
+        .map_err(|e| format!("normal cdf prec 64: {e:?}"))?;
+    let r256 = pt(1, 2)?
+        .normal_cdf(&pt(0, 1)?, &pt(1, 1)?, 256, &strict())
+        .map_err(|e| format!("normal cdf prec 256: {e:?}"))?;
+    match (r64.rad().exp(), r256.rad().exp()) {
+        (Some(a), Some(b)) if b < a => Ok(()),
+        other => Err(format!("cdf radius does not shrink: {other:?}")),
+    }
+}
+
+#[test]
+fn cdf_precision_ceiling_and_invalid_prec() -> Result<(), String> {
+    for bad in [0, MAX_PRECISION.checked_add(1).ok_or("prec")?] {
+        match pt(0, 1)?.normal_cdf(&pt(0, 1)?, &pt(1, 1)?, bad, &strict()) {
+            Err(BoundError::InvalidArgument {
+                op: "Ball::normal_cdf",
+                ..
+            }) => {}
+            other => return Err(format!("normal cdf prec {bad}: {other:?}")),
+        }
+        match Ball::hypergeometric_cdf(1, 2, 3, 10, bad) {
+            Err(BoundError::InvalidArgument {
+                op: "Ball::hypergeometric_cdf",
+                ..
+            }) => {}
+            other => return Err(format!("hyper cdf prec {bad}: {other:?}")),
+        }
+    }
+    for prec in [MAX_PRECISION, MAX_PRECISION.checked_sub(63).ok_or("prec")?] {
+        match pt(1, 1)?.gamma_cdf(&pt(2, 1)?, &pt(1, 1)?, prec, &strict()) {
+            Err(BoundError::Resource {
+                op: "Ball::gamma_cdf",
+                ..
+            }) => {}
+            other => return Err(format!("gamma cdf ceiling {prec}: {other:?}")),
+        }
+        match pt(2, 1)?.gammainc(&pt(1, 1)?, prec, &strict()) {
+            Err(BoundError::Resource {
+                op: "Ball::gammainc",
+                ..
+            }) => {}
+            other => return Err(format!("gammainc ceiling {prec}: {other:?}")),
+        }
+        match Ball::hypergeometric_cdf(1, 2, 3, 10, prec) {
+            Err(BoundError::Resource {
+                op: "Ball::hypergeometric_cdf",
+                ..
+            }) => {}
+            other => return Err(format!("hyper cdf ceiling {prec}: {other:?}")),
+        }
+    }
+    let v = pt(1, 2)?
+        .uniform_cdf(&pt(0, 1)?, &pt(1, 1)?, MAX_PRECISION, &strict())
+        .map_err(|e| format!("uniform cdf ceiling: {e:?}"))?;
+    if !contains(&v, 1, 2) {
+        return Err(format!("uniform cdf ceiling enclosure {v:?}"));
+    }
+    let v = Ball::geometric_cdf(3, &pt(1, 2)?, 4096, &strict())
+        .map_err(|e| format!("geometric cdf ceiling: {e:?}"))?;
+    if !contains(&v, 15, 16) {
+        return Err(format!("geometric cdf ceiling enclosure {v:?}"));
+    }
+    Ok(())
+}
+
+fn rad_tiny(v: &Ball) -> bool {
+    v.rad().exp().is_some_and(|e| e <= -100)
+}
+
+#[test]
+fn cdf_formula_spot_rows() -> Result<(), String> {
+    let v = pt(2, 1)?
+        .chi_squared_cdf(&pt(2, 1)?, PREC, &strict())
+        .map_err(|e| format!("chi cdf spot: {e:?}"))?;
+    if !excludes(&v, 63, 100) || !excludes(&v, 64, 100) || !rad_tiny(&v) {
+        return Err(format!("chi cdf spot enclosure {v:?}"));
+    }
+    let v = pt(1, 1)?
+        .exponential_cdf(&pt(1, 1)?, PREC, &strict())
+        .map_err(|e| format!("exponential cdf spot: {e:?}"))?;
+    if !excludes(&v, 63, 100) || !excludes(&v, 64, 100) || !rad_tiny(&v) {
+        return Err(format!("exponential cdf spot enclosure {v:?}"));
+    }
+    let v = pt(1, 1)?
+        .f_cdf(&pt(2, 1)?, &pt(2, 1)?, PREC, &strict())
+        .map_err(|e| format!("f cdf spot: {e:?}"))?;
+    if !contains(&v, 1, 2) || !excludes(&v, 1, 1) {
+        return Err(format!("f cdf spot enclosure {v:?}"));
+    }
+    let v = pt(0, 1)?
+        .logistic_cdf(&pt(0, 1)?, &pt(1, 1)?, PREC, &strict())
+        .map_err(|e| format!("logistic cdf spot: {e:?}"))?;
+    if !contains(&v, 1, 2) || !excludes(&v, 1, 1) {
+        return Err(format!("logistic cdf spot enclosure {v:?}"));
+    }
+    let v = pt(1, 1)?
+        .rayleigh_cdf(&pt(1, 1)?, PREC, &strict())
+        .map_err(|e| format!("rayleigh cdf spot: {e:?}"))?;
+    if !excludes(&v, 39, 100) || !excludes(&v, 40, 100) || !rad_tiny(&v) {
+        return Err(format!("rayleigh cdf spot enclosure {v:?}"));
+    }
+    let v = pt(1, 1)?
+        .weibull_cdf(&pt(1, 1)?, &pt(1, 1)?, PREC, &strict())
+        .map_err(|e| format!("weibull cdf spot: {e:?}"))?;
+    if !excludes(&v, 63, 100) || !excludes(&v, 64, 100) || !rad_tiny(&v) {
+        return Err(format!("weibull cdf spot enclosure {v:?}"));
     }
     Ok(())
 }
