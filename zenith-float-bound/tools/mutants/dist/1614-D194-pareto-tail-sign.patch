@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1069,7 +1069,7 @@
+                 prec,
+             )?;
+             let tail = plus_one(&alpha, prec)?.mul(&ln_of(self, prec)?, prec)?;
+-            let log_value = head.sub(&tail, prec)?;
++            let log_value = head.add(&tail, prec)?;
+             exp_density(OP, &log_value, prec)
+         };
+         body().map_err(|e| e.with_op(OP))

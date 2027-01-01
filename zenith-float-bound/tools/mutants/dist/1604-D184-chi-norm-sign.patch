@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -623,7 +623,7 @@
+                 let tail = half_of(self, prec)?;
+                 let norm =
+                     clone_ball(&half_k, prec)?.mul(&const_of(OP, &Constant::Ln2, prec)?, prec)?;
+-                let log_value = head.sub(&tail, prec)?.sub(&norm, prec)?;
++                let log_value = head.sub(&tail, prec)?.add(&norm, prec)?;
+                 let log_value = log_value.sub(&ln_gamma_of(&half_k, prec)?, prec)?;
+                 return exp_density(OP, &log_value, prec);
+             }

@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1100,7 +1100,7 @@
+                 return exact_ball(0, prec);
+             };
+             let sig2 = sigma.sqr(prec)?;
+-            let head = clone_ball(&x, prec)?.div(&sig2, prec)?;
++            let head = clone_ball(&x, prec)?.mul(&sig2, prec)?;
+             let quad = x.sqr(prec)?.div(&sig2, prec)?;
+             let value = head.mul(&half_of(&quad, prec)?.negated().exp(prec)?, prec)?;
+             let value = clip_nonneg(OP, &value, prec)?;

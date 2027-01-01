@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1253,7 +1253,7 @@
+         let body = || -> BoundResult<Ball> {
+             check_prec(OP, prec)?;
+             let prob = require_prob(OP, prob, prec, policy)?;
+-            let one_minus = exact_ball(1, prec)?.sub(&prob, prec)?;
++            let one_minus = exact_ball(1, prec)?.add(&prob, prec)?;
+             let value = prob.mul(&one_minus.powi(k, prec)?, prec)?;
+             clip_unit(OP, &value, prec)
+         };

@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -757,7 +757,7 @@
+             if outside {
+                 return exact_ball(0, prec);
+             }
+-            let width = clone_ball(b, prec)?.sub(a, prec)?;
++            let width = clone_ball(b, prec)?.add(a, prec)?;
+             let value = clip_nonneg(OP, &width.inv(prec)?, prec)?;
+             if self.ge(a) == Tri::True && self.le(b) == Tri::True {
+                 Ok(value)

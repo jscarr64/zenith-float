@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1209,7 +1209,7 @@
+             check_prec(OP, prec)?;
+             let prob = require_prob(OP, prob, prec, policy)?;
+             if k > n {
+-                return exact_ball(0, prec);
++                return exact_ball(1, prec);
+             }
+             let nmk = n
+                 .checked_sub(k)

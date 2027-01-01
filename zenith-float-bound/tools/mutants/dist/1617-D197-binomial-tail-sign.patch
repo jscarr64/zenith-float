@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1222,7 +1222,7 @@
+                 let tail = ln_of(&one_minus, prec)?.mul_exact(&ExactNum::from(nmk), prec)?;
+                 let log_value = ln_binom(OP, n, k, prec)?
+                     .add(&head, prec)?
+-                    .add(&tail, prec)?;
++                    .sub(&tail, prec)?;
+                 let value = log_value.exp(prec)?;
+                 return clip_unit(OP, &value, prec);
+             }

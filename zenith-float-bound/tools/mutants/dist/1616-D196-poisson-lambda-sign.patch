@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1174,7 +1174,7 @@
+             };
+             if endpoint_signs(&lambda, 0).0 == Ordering::Greater {
+                 let head = ln_of(&lambda, prec)?.mul_exact(&ExactNum::from(k), prec)?;
+-                let log_value = head.sub(&lambda, prec)?;
++                let log_value = head.add(&lambda, prec)?;
+                 let log_value = log_value.sub(&ln_factorial(OP, k, prec)?, prec)?;
+                 let value = log_value.exp(prec)?;
+                 return clip_unit(OP, &value, prec);

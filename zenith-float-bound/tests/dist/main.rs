@@ -284,6 +284,13 @@ fn parameter_validation_and_policy() -> Result<(), String> {
     if !contains(&clipped, 1, 2) || clipped.gt(&pt(1, 1)?) == Tri::True {
         return Err(format!("binomial clip enclosure {clipped:?}"));
     }
+    // prob over all of [0, 1]: the direct form overestimates past 1 and clip_unit
+    // is what brings the hull back inside the unit interval.
+    let wide = Ball::binomial_pmf(1, 2, &ball(1, 2, 1, 2)?, PREC, &strict())
+        .map_err(|e| format!("binomial wide prob: {e:?}"))?;
+    if !contains(&wide, 1, 2) || !excludes(&wide, 3, 2) {
+        return Err(format!("binomial wide prob enclosure {wide:?}"));
+    }
     expect_domain(
         Ball::binomial_pmf(5, 2, &pt(2, 1)?, PREC, &strict()),
         "Ball::binomial_pmf",

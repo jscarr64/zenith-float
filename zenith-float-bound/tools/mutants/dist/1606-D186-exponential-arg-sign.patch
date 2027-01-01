@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -710,7 +710,7 @@
+                 return exact_ball(0, prec);
+             };
+             let arg = clone_ball(&lambda, prec)?.mul(&x, prec)?;
+-            let value = lambda.mul(&arg.negated().exp(prec)?, prec)?;
++            let value = lambda.mul(&arg.exp(prec)?, prec)?;
+             let value = clip_nonneg(OP, &value, prec)?;
+             if lo == Ordering::Less {
+                 hull_zero(OP, &value, prec)

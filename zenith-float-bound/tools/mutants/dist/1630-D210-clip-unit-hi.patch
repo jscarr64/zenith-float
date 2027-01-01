@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -329,7 +329,7 @@
+                 l
+             };
+             let h = if cmp(&h, &num(1)) == Some(Ordering::Greater) {
+-                num(1)
++                h
+             } else {
+                 h
+             };

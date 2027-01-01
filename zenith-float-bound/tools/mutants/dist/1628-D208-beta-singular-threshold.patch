@@ -1,0 +1,12 @@
+diff --git a/src/dist.rs b/src/dist.rs
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -558,7 +558,7 @@
+             }
+             let singular = (lo0 != Ordering::Greater
+                 && endpoint_signs(&alpha, 1).0 == Ordering::Less)
+-                || (hi1 != Ordering::Less && endpoint_signs(&beta, 1).0 == Ordering::Less);
++                || (hi1 != Ordering::Less && endpoint_signs(&beta, 2).0 == Ordering::Less);
+             if singular {
+                 return Ball::all_reals(prec);
+             }
