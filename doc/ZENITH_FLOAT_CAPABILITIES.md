@@ -256,6 +256,8 @@ All take `(p, rm, cc)` except `hypot` (no cache needed).
 | `poisson_quantile` / `binomial_quantile` / `geometric_quantile` / `negative_binomial_quantile` / `hypergeometric_quantile` | yes | Discrete inverse CDFs, `q` first; smallest support integer `k` with `CDF(k) >= q`, no interpolation. \(\mathrm{binomial\_quantile}(3/4,2,1/2)=1\), \(\mathrm{geometric\_quantile}(1/2,1/2)=0\) |
 | `geometric_pmf` / `geometric_cdf` / `negative_binomial_pmf` / `negative_binomial_cdf` | yes | Failures before first / r-th success, \(r>0\) real. \(\mathrm{geometric\_cdf}(2,1/2)=7/8\) |
 | `hypergeometric_pmf` / `hypergeometric_cdf` | yes | Draws without replacement; CDF by PMF recurrence. \(\mathrm{hypergeometric\_cdf}(1,2,3,5)=7/10\) |
+| `multivariate_normal_pdf` / `multivariate_normal_log_pdf` | no | Multivariate normal on slices, row-major covariance; private Cholesky + forward solve. Asymmetric/singular covariance is NaN. \(\mathrm{multivariate\_normal\_pdf}((0,0),(0,0),I)=1/(2\pi)\) |
+| `dirichlet_pdf` / `dirichlet_log_pdf` | no | Dirichlet on slices; exact-simplex support (components sum to exactly 1 as dyadic values, else 0). \(\mathrm{dirichlet\_pdf}((1/2,1/4,1/4),(1,1,1))=2\) |
 
 ---
 

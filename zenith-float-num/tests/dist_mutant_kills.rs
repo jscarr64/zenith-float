@@ -1,4 +1,4 @@
-//! Mutation kill rows for the dist domain contract and Slice A-D + quantiles E1-E3 kernels.
+//! Mutation kill rows for the dist domain contract and Slice A-D + quantiles E1-E3 + multivariate slice 1 kernels.
 //!
 //! Manifest (bound-layer column style: fn_path, mutant_id, mutation, suite).
 //! `scripts/check_dist_mutants.py` applies each mutation to dist.rs, runs the
@@ -145,6 +145,26 @@
 //! zenith-float-num/src/dist.rs:geometric_quantile_body D138 invalid prob NaN -> 0 dist_mutant_kills
 //! zenith-float-num/src/dist.rs:negative_binomial_quantile_body D139 invalid r/prob NaN -> 0 dist_mutant_kills
 //! zenith-float-num/src/dist.rs:hypergeometric_quantile_body D140 invalid params NaN -> 0 dist_mutant_kills
+//! zenith-float-num/src/dist.rs:multivariate_normal_log_pdf_value D141 drop asymmetry check dist_mutant_kills
+//! zenith-float-num/src/dist.rs:cholesky_lower        D142 singular pivot accepted dist_mutant_kills
+//! zenith-float-num/src/dist.rs:cholesky_lower        D143 recurrence sign flip dist_mutant_kills
+//! zenith-float-num/src/dist.rs:multivariate_normal_log_pdf_value D144 forward-solve sign flip dist_mutant_kills
+//! zenith-float-num/src/dist.rs:multivariate_normal_log_pdf_value D145 quadratic form sign dist_mutant_kills
+//! zenith-float-num/src/dist.rs:multivariate_normal_log_pdf_value D146 log-det factor 2 -> 1 dist_mutant_kills
+//! zenith-float-num/src/dist.rs:multivariate_normal_log_pdf_value D147 dimension factor n -> 1 dist_mutant_kills
+//! zenith-float-num/src/dist.rs:multivariate_normal_log_pdf_value D148 x-mean -> x+mean dist_mutant_kills
+//! zenith-float-num/src/dist.rs:multivariate_normal_log_pdf_value D149 inf x 0 -> NaN dist_mutant_kills
+//! zenith-float-num/src/dist.rs:multivariate_normal_log_pdf_value D150 n = 1 accepted dist_mutant_kills
+//! zenith-float-num/src/dist.rs:dirichlet_log_pdf_value D151 drop alpha check dist_mutant_kills
+//! zenith-float-num/src/dist.rs:on_exact_simplex      D152 simplex sum inverted dist_mutant_kills
+//! zenith-float-num/src/dist.rs:on_exact_simplex      D153 drop negative check dist_mutant_kills
+//! zenith-float-num/src/dist.rs:dirichlet_log_pdf_value D154 exponent a-1 -> a dist_mutant_kills
+//! zenith-float-num/src/dist.rs:dirichlet_log_pdf_value D155 ln_gamma(a0) sign dist_mutant_kills
+//! zenith-float-num/src/dist.rs:dirichlet_log_pdf_value D156 singular -> vanishing dist_mutant_kills
+//! zenith-float-num/src/dist.rs:dirichlet_log_pdf_value D157 vanishing -> singular dist_mutant_kills
+//! zenith-float-num/src/dist.rs:dirichlet_log_pdf_value D158 k = 1 accepted dist_mutant_kills
+//! zenith-float-num/src/dist.rs:multivariate_normal_pdf_body D159 pdf exp dropped dist_mutant_kills
+//! zenith-float-num/src/dist.rs:dirichlet_log_pdf_body D160 log-pdf exp added dist_mutant_kills
 
 use zenith_float_num::{Consts, ExactNum, Radix, RoundingMode, INF_POS};
 
@@ -935,5 +955,97 @@ fn dist_mutant_kill_rows() -> Result<(), Box<dyn std::error::Error>> {
             .is_nan(),
         "D140"
     );
+    // D141-D160: multivariate slice 1 (MVN + Dirichlet pdf/log-pdf).
+    // MVN identity at the mean is 1/(2*pi), log form -ln(2*pi); correlated and
+    // diagonal rows pin the Cholesky recurrence, forward solve, quadratic form,
+    // log-det and dimension factors against the mpmath goldens' bands.
+    let mvn = |x: &[ExactNum], mean: &[ExactNum], cov: &[ExactNum], cc: &mut Consts| {
+        ExactNum::multivariate_normal_pdf(x, mean, cov, P, RM, cc)
+    };
+    let mvn_log = |x: &[ExactNum], mean: &[ExactNum], cov: &[ExactNum], cc: &mut Consts| {
+        ExactNum::multivariate_normal_log_pdf(x, mean, cov, P, RM, cc)
+    };
+    let dir = |x: &[ExactNum], alpha: &[ExactNum], cc: &mut Consts| {
+        ExactNum::dirichlet_pdf(x, alpha, P, RM, cc)
+    };
+    let dir_log = |x: &[ExactNum], alpha: &[ExactNum], cc: &mut Consts| {
+        ExactNum::dirichlet_log_pdf(x, alpha, P, RM, cc)
+    };
+    let origin = || [n(0), n(0)];
+    let ident = || [n(1), n(0), n(0), n(1)];
+    let mvn0 = mvn(&origin(), &origin(), &ident(), &mut cc);
+    assert!(
+        mvn0.compare(&frac(15, 100)) == Some(1) && mvn0.compare(&frac(17, 100)) == Some(-1),
+        "D147/D159 {mvn0:?}"
+    );
+    let corr = || [n(2), frac(1, 2), frac(1, 2), n(1)];
+    let mvn_corr = mvn_log(&[n(1), frac(1, 2)], &origin(), &corr(), &mut cc);
+    assert!(
+        mvn_corr.compare(&frac(-25, 10)) == Some(1) && mvn_corr.compare(&frac(-23, 10)) == Some(-1),
+        "D143/D144/D145/D146 {mvn_corr:?}"
+    );
+    let mvn_mean = mvn(
+        &[n(1), n(-1)],
+        &[frac(1, 2), frac(1, 4)],
+        &[n(4), n(1), n(1), n(2)],
+        &mut cc,
+    );
+    assert!(
+        mvn_mean.compare(&frac(3, 100)) == Some(1) && mvn_mean.compare(&frac(4, 100)) == Some(-1),
+        "D148 {mvn_mean:?}"
+    );
+    assert!(
+        mvn(
+            &origin(),
+            &origin(),
+            &[n(1), frac(1, 2), frac(1, 4), n(1)],
+            &mut cc
+        )
+        .is_nan(),
+        "D141"
+    );
+    assert!(
+        mvn(&origin(), &origin(), &[n(1), n(1), n(1), n(1)], &mut cc).is_nan(),
+        "D142"
+    );
+    assert!(
+        mvn(&[INF_POS, n(0)], &origin(), &ident(), &mut cc).is_zero(),
+        "D149"
+    );
+    assert!(mvn(&[n(0)], &[n(0)], &[n(1)], &mut cc).is_nan(), "D150");
+    // Dirichlet: (1,1,1) is the constant 2, (2,2) at halves is 3/2, log form
+    // of (2,3,4) at (1/2,1/4,1/4) is in (0.49, 0.50) per the mpmath golden.
+    let ones3 = || [n(1), n(1), n(1)];
+    let dir_const = dir(&[frac(1, 2), frac(1, 4), frac(1, 4)], &ones3(), &mut cc);
+    assert!(near(&dir_const, &two, 200), "D152/D154/D155 {dir_const:?}");
+    let dir_log_val = dir_log(
+        &[frac(1, 2), frac(1, 4), frac(1, 4)],
+        &[n(2), n(3), n(4)],
+        &mut cc,
+    );
+    assert!(
+        dir_log_val.compare(&frac(49, 100)) == Some(1)
+            && dir_log_val.compare(&frac(50, 100)) == Some(-1),
+        "D160 {dir_log_val:?}"
+    );
+    assert!(
+        dir(
+            &[frac(1, 2), frac(1, 2), frac(1, 4)],
+            &[n(0), n(1), n(1)],
+            &mut cc
+        )
+        .is_nan(),
+        "D151"
+    );
+    assert!(
+        dir(&[frac(-1, 2), frac(3, 4), frac(3, 4)], &ones3(), &mut cc).is_zero(),
+        "D153"
+    );
+    assert!(
+        dir(&[n(0), n(1)], &[frac(1, 2), n(1)], &mut cc).is_inf(),
+        "D156"
+    );
+    assert!(dir(&[n(0), n(1)], &[n(2), n(1)], &mut cc).is_zero(), "D157");
+    assert!(dir(&[n(1)], &[n(1)], &mut cc).is_nan(), "D158");
     Ok(())
 }

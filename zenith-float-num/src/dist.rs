@@ -14,6 +14,14 @@
 //! `k` reaches `q`, e.g. `prob = 0` geometric), and `q = 0` is the lower support bound.
 //! A degenerate mass therefore answers its mass point at `q = 1` (Poisson `lambda = 0`,
 //! geometric / negative-binomial `prob = 1`, binomial `prob = 0`), not the nominal top.
+//!
+//! Multivariate kernels (Jeff 2026-01-01) are associated functions on slices:
+//! `multivariate_normal_pdf` / `multivariate_normal_log_pdf` (row-major covariance,
+//! private Cholesky substrate) and `dirichlet_pdf` / `dirichlet_log_pdf` (exact
+//! simplex support). An asymmetric or singular covariance and any invalid parameter
+//! are NaN with parameter validation first; outside the support the density is the
+//! true `0` and the log density `-∞`. They are not wired into `expr!`, which is
+//! scalar-only.
 
 use crate::defs::WORD_BIT_SIZE;
 use crate::Consts;
@@ -3728,6 +3736,410 @@ impl ExactNum {
         })
         .set_prec_val(p, rm)
     }
+    /// Multivariate normal density
+    /// \((2\pi)^{-n/2}|\Sigma|^{-1/2}\exp(-(x-\mu)^T\Sigma^{-1}(x-\mu)/2)\),
+    /// `x` and `mean` of length `n ≥ 2`, `cov` the `n × n` covariance in row-major order.
+    ///
+    /// Contract (Jeff 2026-01-01): a shape mismatch, `n < 2`, a non-finite `mean` or
+    /// `cov` entry, an asymmetric `cov` (exact comparison), or a singular / not
+    /// positive-definite `cov` is `NaN`; parameter validation wins over the support
+    /// check, so an infinite `x` component with a singular `cov` is `NaN`, while with a
+    /// valid `cov` it is the true `0`. A Cholesky pivot at or below
+    /// `cov[i][i] · 2^-(pw - 32)` at the working width `pw` is treated as singular:
+    /// an exactly singular dyadic `cov` can leave a pivot of that size from rounding,
+    /// and a true pivot ratio under it is below the working precision. Not wired into
+    /// `expr!` (scalar-only).
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: private Cholesky factor `Σ = L L^T` at the working width, forward
+    ///   solve `L y = x - μ`, then `exp` of the log density; one final rounding to `p`.
+    /// - Bound: working precision `p + 128 + 16·⌈log2(n + 1)⌉` (not a
+    ///   correct-rounding claim).
+    /// - MPFR oracle: no (composite of `exp` / `ln` / `sqrt` / `π`).
+    pub fn multivariate_normal_pdf(
+        x: &[Self],
+        mean: &[Self],
+        cov: &[Self],
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::multivariate_normal_pdf_body(x, mean, cov, p, rm, cc)
+    }
+
+    /// Body of [`Self::multivariate_normal_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn multivariate_normal_pdf_body(
+        x: &[Self],
+        mean: &[Self],
+        cov: &[Self],
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        match multivariate_normal_log_pdf_value(x, mean, cov, p, cc) {
+            MvValue::Finite(log_pdf, _pw) => log_pdf.exp_body(p, rm, cc),
+            MvValue::Zero => zero_at(p),
+            MvValue::PosInf => crate::INF_POS,
+            MvValue::Nan => dist_nan(),
+            MvValue::InputNan => NAN,
+        }
+    }
+
+    /// Log of the multivariate normal density; see [`Self::multivariate_normal_pdf`]
+    /// for the contract. An infinite `x` component with a valid `cov` is `-∞`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: private Cholesky factor and forward solve at the working width,
+    ///   `-(n·ln(2π) + 2·Σ ln L[i][i] + ‖y‖²)/2`; one final rounding to `p`.
+    /// - Bound: working precision `p + 128 + 16·⌈log2(n + 1)⌉` (not a
+    ///   correct-rounding claim).
+    /// - MPFR oracle: no (composite of `ln` / `sqrt` / `π`).
+    pub fn multivariate_normal_log_pdf(
+        x: &[Self],
+        mean: &[Self],
+        cov: &[Self],
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::multivariate_normal_log_pdf_body(x, mean, cov, p, rm, cc)
+    }
+
+    /// Body of [`Self::multivariate_normal_log_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn multivariate_normal_log_pdf_body(
+        x: &[Self],
+        mean: &[Self],
+        cov: &[Self],
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        match multivariate_normal_log_pdf_value(x, mean, cov, p, cc) {
+            MvValue::Finite(log_pdf, _pw) => log_pdf.set_prec_val(p, rm),
+            MvValue::Zero => crate::INF_NEG,
+            MvValue::PosInf => crate::INF_POS,
+            MvValue::Nan => dist_nan(),
+            MvValue::InputNan => NAN,
+        }
+    }
+
+    /// Dirichlet density \(\Gamma(\alpha_0)\prod_i x_i^{\alpha_i-1}/\Gamma(\alpha_i)\),
+    /// `α0 = Σ αi`, `x` and `alpha` of length `k ≥ 2`.
+    ///
+    /// Contract (Jeff 2026-01-01): a shape mismatch, `k < 2`, or an `alpha` entry that
+    /// is not finite and strictly positive is `NaN`, with parameter validation first.
+    /// Support is the exact simplex: every `x_i ∈ [0, 1]` and `Σ x_i = 1` exactly, as
+    /// dyadic values; outside it the density is the true `0`. Thirds are not dyadic,
+    /// so a caller wanting `(1/3, 1/3, 1/3)` must pass components that sum to exactly
+    /// `1` at their stored precision or the answer is `0`. On the boundary a zero
+    /// component with `alpha_i < 1` is `+∞` (a singular factor wins over a vanishing
+    /// one), with `alpha_i > 1` and no singular factor it is `0`, and `alpha_i = 1`
+    /// contributes a factor of `1`. Not wired into `expr!` (scalar-only).
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `exp` of the log density (`ln_gamma` / `ln` sums) at the working
+    ///   width; one final rounding to `p`.
+    /// - Bound: working precision `p + 128 + 16·⌈log2(k + 1)⌉` (not a
+    ///   correct-rounding claim).
+    /// - MPFR oracle: no (composite of `exp` / `ln` / `ln_gamma`).
+    pub fn dirichlet_pdf(
+        x: &[Self],
+        alpha: &[Self],
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::dirichlet_pdf_body(x, alpha, p, rm, cc)
+    }
+
+    /// Body of [`Self::dirichlet_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn dirichlet_pdf_body(
+        x: &[Self],
+        alpha: &[Self],
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        match dirichlet_log_pdf_value(x, alpha, p, cc) {
+            MvValue::Finite(log_pdf, _pw) => log_pdf.exp_body(p, rm, cc),
+            MvValue::Zero => zero_at(p),
+            MvValue::PosInf => crate::INF_POS,
+            MvValue::Nan => dist_nan(),
+            MvValue::InputNan => NAN,
+        }
+    }
+
+    /// Log of the Dirichlet density; see [`Self::dirichlet_pdf`] for the contract.
+    /// Outside the exact simplex it is `-∞`; a singular boundary point is `+∞`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: `ln_gamma(α0) - Σ ln_gamma(αi) + Σ (αi - 1)·ln x_i` at the
+    ///   working width; one final rounding to `p`.
+    /// - Bound: working precision `p + 128 + 16·⌈log2(k + 1)⌉` (not a
+    ///   correct-rounding claim).
+    /// - MPFR oracle: no (composite of `ln` / `ln_gamma`).
+    pub fn dirichlet_log_pdf(
+        x: &[Self],
+        alpha: &[Self],
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        Self::dirichlet_log_pdf_body(x, alpha, p, rm, cc)
+    }
+
+    /// Body of [`Self::dirichlet_log_pdf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn dirichlet_log_pdf_body(
+        x: &[Self],
+        alpha: &[Self],
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        match dirichlet_log_pdf_value(x, alpha, p, cc) {
+            MvValue::Finite(log_pdf, _pw) => log_pdf.set_prec_val(p, rm),
+            MvValue::Zero => crate::INF_NEG,
+            MvValue::PosInf => crate::INF_POS,
+            MvValue::Nan => dist_nan(),
+            MvValue::InputNan => NAN,
+        }
+    }
+}
+
+/// Outcome of a multivariate log-density evaluation at the working width: a finite
+/// value with its width, the true zero density (`0` / `-∞` for the log form), a
+/// singular Dirichlet boundary (`+∞` in both forms), an invalid parameter, or a NaN
+/// input.
+enum MvValue {
+    Finite(ExactNum, usize),
+    Zero,
+    PosInf,
+    Nan,
+    InputNan,
+}
+
+/// Working width of the multivariate kernels: guard bits grow with the dimension so
+/// the `n`-term sums and the Cholesky recurrence stay under the output grid.
+fn mv_work_p(p: usize, n: usize) -> usize {
+    let mut guard = 128usize;
+    let mut m = n.saturating_add(1);
+    while m > 1 {
+        guard = guard.saturating_add(16);
+        m /= 2;
+    }
+    p.saturating_add(guard)
+}
+
+/// Private Cholesky factor `L` (row-major, lower triangular) of the symmetric
+/// positive-definite `cov` at width `pw`, or `None` when a pivot is not positive
+/// past the working-width tolerance (singular or not positive-definite). The
+/// caller has already checked exact symmetry and finiteness.
+fn cholesky_lower(cov: &[ExactNum], n: usize, pw: usize) -> Option<alloc::vec::Vec<ExactNum>> {
+    let none = RoundingMode::None;
+    let mut l: alloc::vec::Vec<ExactNum> = alloc::vec::Vec::with_capacity(n * n);
+    for _ in 0..n * n {
+        l.push(zero_at(pw));
+    }
+    for i in 0..n {
+        for j in 0..=i {
+            let mut acc = ExactNum::add_ref_body(&cov[i * n + j], &zero_at(pw), pw, none);
+            for k in 0..j {
+                let term = ExactNum::mul_ref_body(&l[i * n + k], &l[j * n + k], pw, none);
+                acc = acc.sub_body(&term, pw, none);
+            }
+            if i == j {
+                let tol = ExactNum::add_ref_body(&cov[i * n + i], &zero_at(pw), pw, none)
+                    .ldexp_body(-(pw as i64 - 32), pw, none);
+                if acc.is_nan() || matches!(acc.compare(&tol), Some(c) if c <= 0) {
+                    return None;
+                }
+                l[i * n + i] = acc.sqrt_body(pw, none);
+            } else {
+                l[i * n + j] = acc.div_body(&l[j * n + j], pw, none);
+            }
+        }
+    }
+    Some(l)
+}
+
+/// Multivariate normal log density at the working width, with the contract of
+/// [`ExactNum::multivariate_normal_pdf`]: parameters (shape, finiteness, exact
+/// symmetry, positive-definiteness) are validated before the `x` support check.
+fn multivariate_normal_log_pdf_value(
+    x: &[ExactNum],
+    mean: &[ExactNum],
+    cov: &[ExactNum],
+    p: usize,
+    cc: &mut Consts,
+) -> MvValue {
+    let n = x.len();
+    if n < 2 || mean.len() != n || cov.len() != n * n {
+        return MvValue::Nan;
+    }
+    if x.iter().chain(mean).chain(cov).any(|v| v.is_nan()) {
+        return MvValue::InputNan;
+    }
+    if mean.iter().chain(cov).any(|v| v.is_inf()) {
+        return MvValue::Nan;
+    }
+    for i in 0..n {
+        for j in 0..i {
+            if cov[i * n + j].compare(&cov[j * n + i]) != Some(0) {
+                return MvValue::Nan;
+            }
+        }
+    }
+    let pw = mv_work_p(p, n);
+    let none = RoundingMode::None;
+    let Some(l) = cholesky_lower(cov, n, pw) else {
+        return MvValue::Nan;
+    };
+    if x.iter().any(|v| v.is_inf()) {
+        return MvValue::Zero;
+    }
+    // Forward solve L y = x - mean; the quadratic form is ||y||^2.
+    let mut y: alloc::vec::Vec<ExactNum> = alloc::vec::Vec::with_capacity(n);
+    for i in 0..n {
+        let mut acc = ExactNum::sub_ref_body(&x[i], &mean[i], pw, none);
+        for k in 0..i {
+            let term = ExactNum::mul_ref_body(&l[i * n + k], &y[k], pw, none);
+            acc = acc.sub_body(&term, pw, none);
+        }
+        y.push(acc.div_body(&l[i * n + i], pw, none));
+    }
+    let mut quad = zero_at(pw);
+    for yi in &y {
+        quad = quad.add_body(&yi.sqr_body(pw, none), pw, none);
+    }
+    let mut log_det_half = zero_at(pw);
+    for i in 0..n {
+        log_det_half = log_det_half.add_body(&l[i * n + i].ln_body(pw, none, cc), pw, none);
+    }
+    let two = ExactNum::from_u8_body(2, pw);
+    let ln_two_pi =
+        ExactNum::mul_ref_body(&two, &cc.pi_body(pw, none), pw, none).ln_body(pw, none, cc);
+    let n_val = ExactNum::from_word_body(n as crate::defs::Word, pw);
+    let head = ExactNum::mul_ref_body(&n_val, &ln_two_pi, pw, none)
+        .add_body(
+            &ExactNum::mul_ref_body(&two, &log_det_half, pw, none),
+            pw,
+            none,
+        )
+        .add_body(&quad, pw, none);
+    let log_pdf = head.div_body(&two, pw, none).neg();
+    MvValue::Finite(log_pdf, pw)
+}
+
+/// Whether `x` lies on the exact simplex: every component in `[0, 1]` and the
+/// components summing to exactly `1` as dyadic values. The sum is formed at a
+/// width covering the components' exponent spread and stored precisions (capped
+/// at `MAX_PRECISION`), so the comparison is exact, not a tolerance.
+fn on_exact_simplex(x: &[ExactNum], p: usize) -> bool {
+    if x.iter().any(|v| below_zero(v) || gt_one(v, p)) {
+        return false;
+    }
+    let mut lo: i64 = 0;
+    let mut hi: i64 = 0;
+    for v in x {
+        if v.is_zero() {
+            continue;
+        }
+        let Some(e) = v.exponent() else {
+            return false;
+        };
+        let prec = v.precision().unwrap_or(p) as i64;
+        lo = lo.min(e - prec);
+        hi = hi.max(e);
+    }
+    let spread = usize::try_from(hi - lo).unwrap_or(usize::MAX);
+    let w = spread
+        .saturating_add(64)
+        .max(mv_work_p(p, x.len()))
+        .min(crate::defs::MAX_PRECISION);
+    let none = RoundingMode::None;
+    let mut sum = zero_at(w);
+    for v in x {
+        sum = sum.add_body(v, w, none);
+    }
+    sum.compare(&one_at(w)) == Some(0)
+}
+
+/// Dirichlet log density at the working width, with the contract of
+/// [`ExactNum::dirichlet_pdf`]: `alpha` is validated before the simplex support
+/// check.
+fn dirichlet_log_pdf_value(
+    x: &[ExactNum],
+    alpha: &[ExactNum],
+    p: usize,
+    cc: &mut Consts,
+) -> MvValue {
+    let k = x.len();
+    if k < 2 || alpha.len() != k {
+        return MvValue::Nan;
+    }
+    if x.iter().chain(alpha).any(|v| v.is_nan()) {
+        return MvValue::InputNan;
+    }
+    if alpha.iter().any(|a| !finite_pos(a)) {
+        return MvValue::Nan;
+    }
+    if !on_exact_simplex(x, p) {
+        return MvValue::Zero;
+    }
+    let pw = mv_work_p(p, k);
+    let none = RoundingMode::None;
+    let one = one_at(pw);
+    let mut singular = false;
+    let mut vanishing = false;
+    for (xi, ai) in x.iter().zip(alpha) {
+        if xi.is_zero() {
+            match ai.compare(&one) {
+                Some(c) if c < 0 => singular = true,
+                Some(c) if c > 0 => vanishing = true,
+                _ => {}
+            }
+        }
+    }
+    if singular {
+        return MvValue::PosInf;
+    }
+    if vanishing {
+        return MvValue::Zero;
+    }
+    let mut alpha0 = zero_at(pw);
+    for ai in alpha {
+        alpha0 = alpha0.add_body(ai, pw, none);
+    }
+    let mut acc = alpha0.ln_gamma_body(pw, none, cc);
+    for (xi, ai) in x.iter().zip(alpha) {
+        acc = acc.sub_body(&ai.ln_gamma_body(pw, none, cc), pw, none);
+        if !xi.is_zero() {
+            let am1 = ExactNum::sub_ref_body(ai, &one, pw, none);
+            let term = ExactNum::mul_ref_body(&am1, &xi.ln_body(pw, none, cc), pw, none);
+            acc = acc.add_body(&term, pw, none);
+        }
+    }
+    MvValue::Finite(acc, pw)
 }
 
 /// Working width of the inverse-special quantile kernels (E2): the forward leaves are
@@ -4426,6 +4838,125 @@ mod tests {
         assert!(NAN.gamma_pdf(&one, &one, p, rm, &mut cc).is_nan());
         assert!(NAN.chi_squared_cdf(&two, p, rm, &mut cc).is_nan());
         assert!(NAN.poisson_pmf(&one, p, rm, &mut cc).is_nan());
+        Ok(())
+    }
+    /// Jeff 2026-01-01: multivariate contract -- asymmetric / singular covariance
+    /// and invalid parameters are NaN (parameter validation first), outside the
+    /// support the density is the true 0 and the log density -inf, Dirichlet
+    /// support is the exact simplex.
+    #[test]
+    fn dist_multivariate_contract() -> Result<(), crate::Error> {
+        let p = 128;
+        let rm = RoundingMode::ToEven;
+        let mut cc = Consts::new()?;
+        let z = || ExactNum::from_u8(0, p);
+        let o = || ExactNum::from_u8(1, p);
+        let t = || ExactNum::from_u8(2, p);
+        let h = || ExactNum::div_ref(&o(), &t(), p, rm);
+        let q = || ExactNum::div_ref(&o(), &ExactNum::from_u8(4, p), p, rm);
+        let mvn = |x: &[ExactNum], mean: &[ExactNum], cov: &[ExactNum], cc: &mut Consts| {
+            ExactNum::multivariate_normal_pdf(x, mean, cov, p, rm, cc)
+        };
+        let mvn_log = |x: &[ExactNum], mean: &[ExactNum], cov: &[ExactNum], cc: &mut Consts| {
+            ExactNum::multivariate_normal_log_pdf(x, mean, cov, p, rm, cc)
+        };
+        let dir = |x: &[ExactNum], alpha: &[ExactNum], cc: &mut Consts| {
+            ExactNum::dirichlet_pdf(x, alpha, p, rm, cc)
+        };
+        let dir_log = |x: &[ExactNum], alpha: &[ExactNum], cc: &mut Consts| {
+            ExactNum::dirichlet_log_pdf(x, alpha, p, rm, cc)
+        };
+        let origin = || [z(), z()];
+        let ident = || [o(), z(), z(), o()];
+        // Identity covariance at the mean is 1/(2*pi); log form is -ln(2*pi).
+        let two_pi = t().mul(&cc.pi(p, rm), p, rm);
+        let want = two_pi.reciprocal(p, rm);
+        assert!(near(
+            &mvn(&origin(), &origin(), &ident(), &mut cc),
+            &want,
+            p,
+            100
+        ));
+        let want_log = two_pi.ln(p, rm, &mut cc).neg();
+        assert!(near(
+            &mvn_log(&origin(), &origin(), &ident(), &mut cc),
+            &want_log,
+            p,
+            100
+        ));
+        // Diagonal covariance factors as a product of univariate densities.
+        let diag = [ExactNum::from_u8(4, p), z(), z(), q()];
+        let prod = o().normal_pdf(&z(), &t(), p, rm, &mut cc).mul(
+            &h().normal_pdf(&z(), &h(), p, rm, &mut cc),
+            p,
+            rm,
+        );
+        assert!(near(
+            &mvn(&[o(), h()], &origin(), &diag, &mut cc),
+            &prod,
+            p,
+            100
+        ));
+        // Invalid parameters are NaN: asymmetric, singular, indefinite, shape,
+        // n = 1, non-finite mean/cov, NaN input.
+        assert!(mvn(&origin(), &origin(), &[o(), h(), q(), o()], &mut cc).is_nan());
+        let singular = || [o(), o(), o(), o()];
+        assert!(mvn(&origin(), &origin(), &singular(), &mut cc).is_nan());
+        assert!(mvn_log(&origin(), &origin(), &[t(), o(), o(), h()], &mut cc).is_nan());
+        assert!(mvn(&origin(), &origin(), &[o(), t(), t(), o()], &mut cc).is_nan());
+        assert!(mvn(&origin(), &origin(), &ident()[..3], &mut cc).is_nan());
+        assert!(mvn(&[z()], &[z()], &[o()], &mut cc).is_nan());
+        assert!(mvn(&origin(), &[crate::INF_POS, z()], &ident(), &mut cc).is_nan());
+        assert!(mvn(
+            &origin(),
+            &origin(),
+            &[crate::INF_POS, z(), z(), o()],
+            &mut cc
+        )
+        .is_nan());
+        assert!(mvn(&[NAN, z()], &origin(), &ident(), &mut cc).is_nan());
+        // Parameter validation wins over the support check; valid cov + inf x is 0 / -inf.
+        assert!(mvn(&[crate::INF_POS, z()], &origin(), &singular(), &mut cc).is_nan());
+        assert!(mvn(&[crate::INF_POS, z()], &origin(), &ident(), &mut cc).is_zero());
+        let log_inf = mvn_log(&[crate::INF_NEG, z()], &origin(), &ident(), &mut cc);
+        assert!(log_inf.is_inf() && log_inf.is_negative());
+        // Dirichlet(1,1,1) is the constant 2 on the simplex; (2,2) at (1/2,1/2)
+        // is the beta(2,2) density 3/2.
+        let ones3 = || [o(), o(), o()];
+        assert!(near(
+            &dir(&[h(), q(), q()], &ones3(), &mut cc),
+            &t(),
+            p,
+            100
+        ));
+        let want_log2 = t().ln(p, rm, &mut cc);
+        assert!(near(
+            &dir_log(&[h(), q(), q()], &ones3(), &mut cc),
+            &want_log2,
+            p,
+            100
+        ));
+        let halves = || [h(), h()];
+        let twos = || [t(), t()];
+        let three_half = ExactNum::div_ref(&ExactNum::from_u8(3, p), &t(), p, rm);
+        assert!(near(&dir(&halves(), &twos(), &mut cc), &three_half, p, 100));
+        // Off the exact simplex: 0 / -inf, including a sum off 1 and a negative
+        // component; invalid alpha wins over support.
+        let off = || [h(), h(), q()];
+        assert!(dir(&off(), &ones3(), &mut cc).is_zero());
+        let off_log = dir_log(&off(), &ones3(), &mut cc);
+        assert!(off_log.is_inf() && off_log.is_negative());
+        assert!(dir(&[ExactNum::from_i8(-1, p), t()], &twos(), &mut cc).is_zero());
+        assert!(dir(&off(), &[z(), o(), o()], &mut cc).is_nan());
+        assert!(dir(&halves(), &[o(), crate::INF_POS], &mut cc).is_nan());
+        assert!(dir(&[NAN, h()], &twos(), &mut cc).is_nan());
+        assert!(dir(&[o()], &[o()], &mut cc).is_nan());
+        assert!(dir(&halves(), &ones3(), &mut cc).is_nan());
+        // Boundary: singular factor +inf, vanishing factor 0, alpha = 1 neutral.
+        assert!(dir(&[z(), o()], &[h(), o()], &mut cc).is_inf());
+        assert!(dir_log(&[z(), o()], &[h(), t()], &mut cc).is_inf());
+        assert!(dir(&[z(), o()], &[t(), o()], &mut cc).is_zero());
+        assert!(near(&dir(&[z(), o()], &[o(), o()], &mut cc), &o(), p, 100));
         Ok(())
     }
     fn near(a: &ExactNum, b: &ExactNum, p: usize, shift: i64) -> bool {

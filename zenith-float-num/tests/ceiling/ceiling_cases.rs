@@ -178,6 +178,8 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::cos", false),
     ("ExactNum::cosh", false),
     ("ExactNum::digamma", false),
+    ("ExactNum::dirichlet_log_pdf", false),
+    ("ExactNum::dirichlet_pdf", false),
     ("ExactNum::dim", false),
     ("ExactNum::div", false),
     ("ExactNum::div_exact", false),
@@ -299,6 +301,8 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::mul", false),
     ("ExactNum::mul_add", false),
     ("ExactNum::mul_ref", false),
+    ("ExactNum::multivariate_normal_log_pdf", false),
+    ("ExactNum::multivariate_normal_pdf", false),
     ("ExactNum::negative_binomial_cdf", false),
     ("ExactNum::negative_binomial_pmf", false),
     ("ExactNum::negative_binomial_quantile", false),
@@ -833,6 +837,20 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::cos" => show(&x0.cos(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::cosh" => show(&x0.cosh(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::digamma" => show(&x0.digamma(p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::dirichlet_log_pdf" => show(&ExactNum::dirichlet_log_pdf(
+            &[mk(1, 2), mk(1, 2)],
+            &[fx_x1(), fx_x2()],
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "ExactNum::dirichlet_pdf" => show(&ExactNum::dirichlet_pdf(
+            &[mk(1, 2), mk(1, 2)],
+            &[fx_x1(), fx_x2()],
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
         "ExactNum::dim" => show(&x0.dim(&x0, p, RoundingMode::ToEven)),
         "ExactNum::div" => show(&fx_x0().div(&x0, p, RoundingMode::ToEven)),
         "ExactNum::div_exact" => show(&x0.div_exact(&x0, p)),
@@ -1127,6 +1145,22 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactNum::hypergeometric_pmf" => {
             show(&x0.hypergeometric_pmf(&x0, &x1, &x1, p, RoundingMode::ToEven, &mut cc))
         }
+        "ExactNum::multivariate_normal_log_pdf" => show(&ExactNum::multivariate_normal_log_pdf(
+            &[fx_x0(), fx_x1()],
+            &[fx_x2(), fx_x0()],
+            &[mk(2, 1), mk(1, 4), mk(1, 4), mk(1, 1)],
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
+        "ExactNum::multivariate_normal_pdf" => show(&ExactNum::multivariate_normal_pdf(
+            &[fx_x0(), fx_x1()],
+            &[fx_x2(), fx_x0()],
+            &[mk(2, 1), mk(1, 4), mk(1, 4), mk(1, 1)],
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
         "ExactNum::negative_binomial_cdf" => {
             show(&x0.negative_binomial_cdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
         }

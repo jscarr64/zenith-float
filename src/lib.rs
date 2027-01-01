@@ -257,6 +257,11 @@ compile_error!("zenith-float requires a 64-bit target (target_pointer_width = 64
 ///  - `acosh(x)`: hyperbolic arccosine of `x`.
 ///  - `atanh(x)`: hyperbolic arctangent of `x`.
 ///
+/// The multivariate distribution kernels `ExactNum::multivariate_normal_pdf`,
+/// `ExactNum::multivariate_normal_log_pdf`, `ExactNum::dirichlet_pdf`, and
+/// `ExactNum::dirichlet_log_pdf` take slices and are not `expr!` leaves
+/// (`expr!` is scalar-only); call them as associated functions.
+///
 /// Constants:
 ///  - `pi`: pi number.
 ///  - `e`: Euler number.
