@@ -1,0 +1,16 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1901,11 +1901,11 @@
+             };
+             let (lo, hi) = endpoint_signs(self, 0);
+             if lo == Ordering::Less && hi == Ordering::Greater {
+-                let Some((x_lo, x_hi)) = endpoints(OP, self, prec)? else {
++                let Some((x_lo, _x_hi)) = endpoints(OP, self, prec)? else {
+                     return unit_ball(OP, prec);
+                 };
+                 let lower = point_ball(&x_lo, prec)?.student_t_cdf(&nu, prec, policy)?;
+-                let upper = point_ball(&x_hi, prec)?.student_t_cdf(&nu, prec, policy)?;
++                let upper = point_ball(&x_lo, prec)?.student_t_cdf(&nu, prec, policy)?;
+                 return cdf_finish(OP, &hull_balls(OP, &lower, &upper, prec)?, prec);
+             }
+             let den = clone_ball(&nu, prec)?.add(&self.sqr(prec)?, prec)?;

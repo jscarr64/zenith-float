@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -2414,7 +2414,7 @@
+                     .ok_or_else(|| resource(OP, "count overflow"))?,
+                 prec,
+             )?;
+-            let x = exact_ball(1, prec)?.sub(&prob, prec)?;
++            let x = clone_ball(&prob, prec)?;
+             betainc_ball(OP, &a, &b, &x, prec)
+         };
+         body().map_err(|e| e.with_op(OP))

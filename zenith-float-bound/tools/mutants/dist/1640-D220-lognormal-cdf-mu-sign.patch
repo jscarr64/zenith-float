@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -2136,7 +2136,7 @@
+                 let upper = point_ball(&x_hi, prec)?.lognormal_cdf(mu, &sigma, prec, policy)?;
+                 return cdf_finish(OP, &hull_zero(OP, &upper, prec)?, prec);
+             }
+-            let z = ln_of(self, prec)?.sub(mu, prec)?.div(&sigma, prec)?;
++            let z = ln_of(self, prec)?.add(mu, prec)?.div(&sigma, prec)?;
+             cdf_finish(OP, &phi_of_z(OP, &z, prec)?, prec)
+         };
+         body().map_err(|e| e.with_op(OP))

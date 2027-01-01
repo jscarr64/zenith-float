@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1745,7 +1745,7 @@
+         let body = || -> BoundResult<Ball> {
+             check_prec(OP, prec)?;
+             let Some(sigma) = require_pos(OP, sigma, prec, policy)? else {
+-                return unit_ball(OP, prec);
++                return exact_ball(0, prec);
+             };
+             let z = clone_ball(self, prec)?.sub(mu, prec)?.div(&sigma, prec)?;
+             cdf_finish(OP, &phi_of_z(OP, &z, prec)?, prec)

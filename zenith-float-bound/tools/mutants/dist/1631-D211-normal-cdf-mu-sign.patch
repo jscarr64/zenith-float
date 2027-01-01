@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1747,7 +1747,7 @@
+             let Some(sigma) = require_pos(OP, sigma, prec, policy)? else {
+                 return unit_ball(OP, prec);
+             };
+-            let z = clone_ball(self, prec)?.sub(mu, prec)?.div(&sigma, prec)?;
++            let z = clone_ball(self, prec)?.add(mu, prec)?.div(&sigma, prec)?;
+             cdf_finish(OP, &phi_of_z(OP, &z, prec)?, prec)
+         };
+         body().map_err(|e| e.with_op(OP))

@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -2234,7 +2234,7 @@
+             let z = clone_ball(self, prec)?.sub(mu, prec)?.div(&s, prec)?;
+             let (lo, hi) = endpoint_signs(&z, 0);
+             let e = clone_ball(&z, prec)?.exp(prec)?;
+-            let lower = clone_ball(&e, prec)?.div(&exact_ball(1, prec)?.add(&e, prec)?, prec)?;
++            let lower = exact_ball(1, prec)?.div(&exact_ball(1, prec)?.add(&e, prec)?, prec)?;
+             if hi != Ordering::Greater {
+                 return cdf_finish(OP, &lower, prec);
+             }

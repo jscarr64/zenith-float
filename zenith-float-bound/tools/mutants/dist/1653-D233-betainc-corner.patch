@@ -1,0 +1,20 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1557,7 +1557,7 @@
+         return exact_ball(1, prec);
+     }
+     let wp = working_prec(op, prec)?;
+-    let (Some((a_lo, a_hi)), Some((b_lo, b_hi)), Some((x_lo, x_hi))) = (
++    let (Some((a_lo, a_hi)), Some((b_lo, b_hi)), Some((_x_lo, x_hi))) = (
+         endpoints(op, a, prec)?,
+         endpoints(op, b, prec)?,
+         endpoints(op, &x, prec)?,
+@@ -1565,7 +1565,7 @@
+         return unit_ball(op, prec);
+     };
+     let mut cc = consts(op)?;
+-    let l = a_hi.betainc(&b_lo, &x_lo, wp, RoundingMode::Down, &mut cc);
++    let l = a_hi.betainc(&b_lo, &x_hi, wp, RoundingMode::Down, &mut cc);
+     let h = a_lo.betainc(&b_hi, &x_hi, wp, RoundingMode::Up, &mut cc);
+     cdf_finish(op, &interval_ball(op, &l, &h, prec)?, prec)
+ }

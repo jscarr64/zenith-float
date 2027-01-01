@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1912,7 +1912,7 @@
+             let x_b = clone_ball(&nu, prec)?.div(&den, prec)?;
+             let half = exact_ball(1, prec)?.mul_2exp(-1, prec)?;
+             let tail =
+-                betainc_ball(OP, &half_of(&nu, prec)?, &half, &x_b, prec)?.mul_2exp(-1, prec)?;
++                betainc_ball(OP, &half_of(&nu, prec)?, &half, &x_b, prec)?.mul_2exp(0, prec)?;
+             let value = if hi != Ordering::Greater {
+                 tail
+             } else {

@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -1435,7 +1435,7 @@
+             let clamp = |v: ExactNum| {
+                 if cmp(&v, &num(0)) == Some(Ordering::Less) {
+                     num(0)
+-                } else if cmp(&v, &num(1)) == Some(Ordering::Greater) {
++                } else if cmp(&v, &num(2)) == Some(Ordering::Greater) {
+                     num(1)
+                 } else {
+                     v

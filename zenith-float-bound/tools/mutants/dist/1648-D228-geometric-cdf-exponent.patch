@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -2451,7 +2451,7 @@
+                 return unit_ball(OP, prec);
+             };
+             let one_minus = exact_ball(1, prec)?.sub(&prob, prec)?;
+-            let value = exact_ball(1, prec)?.sub(&one_minus.powi(exp, prec)?, prec)?;
++            let value = exact_ball(1, prec)?.sub(&one_minus.powi(exp.checked_sub(1).ok_or_else(|| resource(OP, "count overflow"))?, prec)?, prec)?;
+             cdf_finish(OP, &value, prec)
+         };
+         body().map_err(|e| e.with_op(OP))

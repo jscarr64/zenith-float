@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -2496,7 +2496,7 @@
+                     .ok_or_else(|| resource(OP, "count overflow"))?,
+                 prec,
+             )?;
+-            betainc_ball(OP, &r, &b, &prob, prec)
++            betainc_ball(OP, &b, &r, &prob, prec)
+         };
+         body().map_err(|e| e.with_op(OP))
+     }
