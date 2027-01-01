@@ -690,6 +690,221 @@ MUTANTS = [
         let b = ExactNum::div_ref_body(d2, &two, pw, none);""",
      """        let a = ExactNum::div_ref_body(d2, &two, pw, none);
         let b = ExactNum::div_ref_body(d1, &two, pw, none);"""),
+    ("D123", """        if self.is_zero() || lambda.is_zero() {
+            return zero_at(p);
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }""",
+     """        if self.is_zero() || lambda.is_zero() {
+            return zero_at(p);
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return zero_at(p);
+        }"""),
+    ("D124", "|k, w, cc| k.poisson_cdf_body(lambda, w, none, cc)",
+     "|k, w, cc| k.poisson_cdf_body(&one_at(w), w, none, cc)"),
+    ("D125", """        if self.compare(&one_at(p)) == Some(0) || prob.compare(&one_at(p)) == Some(0) {
+            return ExactNum::add_ref_body(n, &zero_at(work_p(p)), p, rm);
+        }""",
+     """        if self.compare(&one_at(p)) == Some(0) || prob.compare(&one_at(p)) == Some(0) {
+            return zero_at(p);
+        }"""),
+    ("D126", "k.binomial_cdf_body(n, prob, w, none, cc)",
+     "k.binomial_cdf_body(n, &ExactNum::sub_ref_body(&one_at(w), prob, w, none), w, none, cc)"),
+    ("D127", """        if prob.is_zero() || self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let seed = ExactNum::sub_ref_body(&one_at(pw), prob, pw, none)""",
+     """        if prob.is_zero() || self.compare(&one_at(p)) == Some(0) {
+            return zero_at(p);
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let seed = ExactNum::sub_ref_body(&one_at(pw), prob, pw, none)"""),
+    ("D128", "k.geometric_cdf_body(prob, w, none, cc)",
+     "k.geometric_cdf_body(&ExactNum::sub_ref_body(&one_at(w), prob, w, none), w, none, cc)"),
+    ("D129", "k.negative_binomial_cdf_body(r, prob, w, none, cc)",
+     "k.negative_binomial_cdf_body(&one_at(w), prob, w, none, cc)"),
+    ("D130", """        if self.is_zero() || prob.compare(&one_at(p)) == Some(0) {
+            return zero_at(p);
+        }
+        if prob.is_zero() || self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let seed = ExactNum::mul_ref_body(
+            r,""",
+     """        if self.is_zero() || prob.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        if prob.is_zero() || self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let seed = ExactNum::mul_ref_body(
+            r,"""),
+    ("D131", """        let failures = ExactNum::sub_ref_body(population, successes, pw, none);
+        let lo_raw = ExactNum::sub_ref_body(draws, &failures, pw, none);
+        let lo = if below_zero(&lo_raw) { zero_at(pw) } else { lo_raw };
+        let hi = if matches!(draws.compare(successes), Some(c) if c < 0) {
+            draws
+        } else {
+            successes
+        };
+        if self.is_zero() {
+            return lo.set_prec_val(p, rm);
+        }""",
+     """        let failures = ExactNum::sub_ref_body(population, successes, pw, none);
+        let lo_raw = ExactNum::add_ref_body(draws, &failures, pw, none);
+        let lo = if below_zero(&lo_raw) { zero_at(pw) } else { lo_raw };
+        let hi = if matches!(draws.compare(successes), Some(c) if c < 0) {
+            draws
+        } else {
+            successes
+        };
+        if self.is_zero() {
+            return lo.set_prec_val(p, rm);
+        }"""),
+    ("D132", """        let hi = if matches!(draws.compare(successes), Some(c) if c < 0) {
+            draws
+        } else {
+            successes
+        };
+        if self.is_zero() {
+            return lo.set_prec_val(p, rm);
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return ExactNum::add_ref_body(hi, &zero_at(pw), p, rm);
+        }""",
+     """        let hi = if matches!(draws.compare(successes), Some(c) if c > 0) {
+            draws
+        } else {
+            successes
+        };
+        if self.is_zero() {
+            return lo.set_prec_val(p, rm);
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return ExactNum::add_ref_body(hi, &zero_at(pw), p, rm);
+        }"""),
+    ("D133", "matches!(gap2.compare(&tol2), Some(c) if c <= 0)",
+     "false"),
+    ("D134", """        if discrete_cdf_reaches(q, &mid, pw, cc, &mut cdf) {
+            b = mid;
+        } else {
+            a = mid;
+        }
+    }
+    b
+}""",
+     """        if discrete_cdf_reaches(q, &mid, pw, cc, &mut cdf) {
+            b = mid;
+        } else {
+            a = mid;
+        }
+    }
+    a
+}"""),
+    ("D135", """        let mid = ExactNum::add_ref_body(&a, &b, pw, none)
+            .div_body(&two, pw, none)
+            .floor_ref();""",
+     """        let mid = ExactNum::add_ref_body(&a, &b, pw, none)
+            .div_body(&two, pw, none)
+            .floor_ref()
+            .add_body(&one, pw, none);"""),
+    ("D136", """        if below_zero(lambda) || lambda.is_inf() {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() || lambda.is_zero() {""",
+     """        if below_zero(lambda) || lambda.is_inf() {
+            return zero_at(p);
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() || lambda.is_zero() {"""),
+    ("D137", """        if !nn_int(n) || below_zero(prob) || gt_one(prob, p) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() || prob.is_zero() {""",
+     """        if !nn_int(n) || below_zero(prob) || gt_one(prob, p) {
+            return zero_at(p);
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() || prob.is_zero() {"""),
+    ("D138", """        if below_zero(prob) || gt_one(prob, p) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() || prob.compare(&one_at(p)) == Some(0) {
+            return zero_at(p);
+        }
+        if prob.is_zero() || self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let seed = ExactNum::sub_ref_body(&one_at(pw), prob, pw, none)""",
+     """        if below_zero(prob) || gt_one(prob, p) {
+            return zero_at(p);
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() || prob.compare(&one_at(p)) == Some(0) {
+            return zero_at(p);
+        }
+        if prob.is_zero() || self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let seed = ExactNum::sub_ref_body(&one_at(pw), prob, pw, none)"""),
+    ("D139", """        if !finite_pos(r) || below_zero(prob) || gt_one(prob, p) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }""",
+     """        if !finite_pos(r) || below_zero(prob) || gt_one(prob, p) {
+            return zero_at(p);
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }"""),
+    ("D140", """        {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let failures = ExactNum::sub_ref_body(population, successes, pw, none);""",
+     """        {
+            return zero_at(p);
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let failures = ExactNum::sub_ref_body(population, successes, pw, none);"""),
 ]
 
 def main():

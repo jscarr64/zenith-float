@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Independent oracle goldens for the dist kernels (Slices A-D, quantiles E1-E2, + the eight present kernels).
+"""Independent oracle goldens for the dist kernels (Slices A-D, quantiles E1-E3, + the eight present kernels).
 
 mpmath at 80 digits, formulas written from the definitions, independent of the Rust
 kernels: discrete CDFs are direct PMF sums, and the continuous CDFs are cross-checked
 against numerical quadrature of the corresponding mpmath density, and quantile rows
-against CDF(quantile(q)) = q, before a row is emitted.
+against CDF(quantile(q)) = q (discrete rows: CDF(k) >= q and CDF(k-1) < q for the
+smallest such support integer k, no interpolation), before a row is emitted.
 
   python3 scripts/gen_dist_goldens.py > /tmp/dist_cases.rs
 
@@ -234,6 +235,46 @@ def t_quantile(q, nu):
 def f_quantile(q, d1, d2):
     return invert_log_cdf(lambda x: f_cdf(x, d1, d2), q)
 
+def search_quantile(cdf, q, lo, hi, *args):
+    k = lo
+    while cdf(k, *args) < q:
+        k += 1
+        assert hi is None or k <= hi, (q, lo, hi, args)
+    return mpf(k)
+
+def poisson_quantile(q, lam):
+    if q == 0 or lam == 0:
+        return mpf(0)
+    if q == 1:
+        return inf
+    return search_quantile(poisson_cdf, q, 0, None, lam)
+
+def binomial_quantile(q, n, pr):
+    if q == 0 or pr == 0:
+        return mpf(0)
+    return search_quantile(binomial_cdf, q, 0, int(n), n, pr)
+
+def geometric_quantile(q, pr):
+    if q == 0 or pr == 1:
+        return mpf(0)
+    if pr == 0 or q == 1:
+        return inf
+    return search_quantile(geometric_cdf, q, 0, None, pr)
+
+def negative_binomial_quantile(q, r, pr):
+    if q == 0 or pr == 1:
+        return mpf(0)
+    if pr == 0 or q == 1:
+        return inf
+    return search_quantile(negative_binomial_cdf, q, 0, None, r, pr)
+
+def hypergeometric_quantile(q, n, big_k, big_n):
+    lo = max(0, int(n) - (int(big_n) - int(big_k)))
+    hi = min(int(n), int(big_k))
+    if q == 0:
+        return mpf(lo)
+    return search_quantile(hypergeometric_cdf, q, lo, hi, n, big_k, big_n)
+
 OPS = {
     "normal_pdf": normal_pdf, "normal_cdf": normal_cdf,
     "gamma_pdf": gamma_pdf, "gamma_cdf": gamma_cdf,
@@ -272,6 +313,11 @@ OPS = {
     "beta_quantile": beta_quantile,
     "student_t_quantile": t_quantile,
     "f_quantile": f_quantile,
+    "poisson_quantile": poisson_quantile,
+    "binomial_quantile": binomial_quantile,
+    "geometric_quantile": geometric_quantile,
+    "negative_binomial_quantile": negative_binomial_quantile,
+    "hypergeometric_quantile": hypergeometric_quantile,
 }
 
 # Quantile rows cross-checked by CDF(quantile(q)) = q:
@@ -285,6 +331,15 @@ QUANTILE_CHECK = {
     "gamma_quantile": "gamma_cdf", "chi_squared_quantile": "chi_squared_cdf",
     "beta_quantile": "beta_cdf", "student_t_quantile": "student_t_cdf",
     "f_quantile": "f_cdf",
+}
+
+# Discrete quantile rows cross-checked by CDF(k) >= q and CDF(k-1) < q:
+# (quantile op, cdf op)
+DISCRETE_QUANTILE_CHECK = {
+    "poisson_quantile": "poisson_cdf", "binomial_quantile": "binomial_cdf",
+    "geometric_quantile": "geometric_cdf",
+    "negative_binomial_quantile": "negative_binomial_cdf",
+    "hypergeometric_quantile": "hypergeometric_cdf",
 }
 
 # CDF rows cross-checked by quadrature of the density over the smaller tail:
@@ -502,6 +557,36 @@ CASES = [
     ("f_quantile", "0.9921875", "10", "5"),
     ("f_quantile", "0.25", "3", "7"),
     ("f_quantile", "0.9990234375", "2", "2"),
+    ("poisson_quantile", "0", "1", ""),
+    ("poisson_quantile", "0.5", "1", ""),
+    ("poisson_quantile", "0.0078125", "10", ""),
+    ("poisson_quantile", "0.9921875", "3.5", ""),
+    ("poisson_quantile", "0.9990234375", "1", ""),
+    ("poisson_quantile", "0.25", "0.01", ""),
+    ("binomial_quantile", "0", "10", "0.3"),
+    ("binomial_quantile", "0.5", "10", "0.3"),
+    ("binomial_quantile", "0.0078125", "100", "0.5"),
+    ("binomial_quantile", "0.9921875", "100", "0.5"),
+    ("binomial_quantile", "1", "10", "0.75"),
+    ("binomial_quantile", "0.75", "2", "0.5"),
+    ("geometric_quantile", "0", "0.5", ""),
+    ("geometric_quantile", "0.5", "0.5", ""),
+    ("geometric_quantile", "0.875", "0.5", ""),
+    ("geometric_quantile", "0.0078125", "0.001", ""),
+    ("geometric_quantile", "0.9921875", "0.1", ""),
+    ("geometric_quantile", "0.9990234375", "0.5", ""),
+    ("negative_binomial_quantile", "0", "2", "0.5"),
+    ("negative_binomial_quantile", "0.25", "2", "0.5"),
+    ("negative_binomial_quantile", "0.6875", "2", "0.5"),
+    ("negative_binomial_quantile", "0.0078125", "5", "0.3"),
+    ("negative_binomial_quantile", "0.9921875", "5", "0.3"),
+    ("negative_binomial_quantile", "0.9990234375", "10", "0.5"),
+    ("hypergeometric_quantile", "0", "4", "3", "5"),
+    ("hypergeometric_quantile", "0.5", "4", "3", "5"),
+    ("hypergeometric_quantile", "0.75", "4", "3", "5"),
+    ("hypergeometric_quantile", "1", "10", "20", "50"),
+    ("hypergeometric_quantile", "0.0078125", "20", "30", "100"),
+    ("hypergeometric_quantile", "0.9921875", "20", "30", "100"),
 ]
 
 def main():
@@ -514,6 +599,15 @@ def main():
             back = OPS[QUANTILE_CHECK[op]](val, *args[1:])
             if abs(back - args[0]) > mpf(10) ** -55:
                 raise SystemExit(f"quantile cross-check failed: {op}{tuple(args)} {val} -> {back}")
+        if op in DISCRETE_QUANTILE_CHECK:
+            cdf_op = DISCRETE_QUANTILE_CHECK[op]
+            k = int(val)
+            lo = max(0, int(args[1]) - (int(args[3]) - int(args[2]))) if c_s else 0
+            if args[0] > 0:
+                if OPS[cdf_op](k, *args[1:]) < args[0]:
+                    raise SystemExit(f"discrete quantile CDF(k) < q: {op}{tuple(args)} k={k}")
+                if k > lo and not OPS[cdf_op](k - 1, *args[1:]) < args[0]:
+                    raise SystemExit(f"discrete quantile CDF(k-1) >= q: {op}{tuple(args)} k={k}")
         if op in QUAD_CHECK:
             pdf_op, lo, hi = QUAD_CHECK[op]
             if lo is None:  # Pareto: support starts at xm

@@ -9,6 +9,11 @@
 //! Quantile kernels take the probability `q` as `self` (Jeff 2026-12-30): `q` outside
 //! `[0, 1]` is NaN, `q = 0` and `q = 1` are the support bounds (finite where the support
 //! is bounded, `±∞` where it is not), and parameter validation wins over the `q` check.
+//! Discrete quantiles (E3) are the generalized inverse with no interpolation: for
+//! `0 < q ≤ 1` the smallest support integer `k` with `CDF(k) ≥ q` (`+∞` when no finite
+//! `k` reaches `q`, e.g. `prob = 0` geometric), and `q = 0` is the lower support bound.
+//! A degenerate mass therefore answers its mass point at `q = 1` (Poisson `lambda = 0`,
+//! geometric / negative-binomial `prob = 1`, binomial `prob = 0`), not the nominal top.
 
 use crate::defs::WORD_BIT_SIZE;
 use crate::Consts;
@@ -3373,6 +3378,356 @@ impl ExactNum {
         }
         sum.set_prec_val(p, rm)
     }
+
+    /// Poisson quantile: the smallest integer `k >= 0` with `poisson_cdf(k, lambda) >= q`.
+    ///
+    /// `self` is the probability `q`. `q = 0` is `0`; `q = 1` is `+inf`, except the
+    /// degenerate `lambda = 0` mass at `0`, which answers `0` for every `q > 0`.
+    /// `q` outside `[0, 1]`, `lambda < 0`, or `lambda = +inf` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: bracket expansion from the mean seed `floor(lambda)`, then integer
+    ///   bisection on the existing `poisson_cdf` at `p + 128`; no interpolation.
+    /// - Bound: working precision `p + 384` (CDF at `p + 128`, a close decision re-evaluated at `p + 384`, not a
+    ///   correct-rounding claim); the integer result is then rounded to `p`.
+    /// - MPFR oracle: no.
+    pub fn poisson_quantile(
+        &self,
+        lambda: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.poisson_quantile_body(lambda, p, rm, cc)
+    }
+
+    /// Body of [`Self::poisson_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn poisson_quantile_body(
+        &self,
+        lambda: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || lambda.is_nan() {
+            return NAN;
+        }
+        if below_zero(lambda) || lambda.is_inf() {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() || lambda.is_zero() {
+            return zero_at(p);
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        discrete_quantile_search(
+            self,
+            zero_at(pw),
+            None,
+            lambda.floor_ref(),
+            pw,
+            cc,
+            |k, w, cc| k.poisson_cdf_body(lambda, w, none, cc),
+        )
+        .set_prec_val(p, rm)
+    }
+
+    /// Binomial quantile: the smallest integer `0 <= k <= n` with
+    /// `binomial_cdf(k, n, prob) >= q`.
+    ///
+    /// `self` is the probability `q`. `q = 0` is `0`; `q = 1` is `n`, except the
+    /// degenerate `prob = 0` mass at `0`, which answers `0` for every `q > 0`
+    /// (`prob = 1` answers `n` for every `q > 0`). `q` outside `[0, 1]`, a
+    /// non-integer or negative `n`, or `prob` outside `[0, 1]` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: bracket expansion from the mean seed `floor(n * prob)`, then
+    ///   integer bisection on the existing `binomial_cdf` at `p + 128`.
+    /// - Bound: working precision `p + 384` (CDF at `p + 128`, a close decision re-evaluated at `p + 384`, not a
+    ///   correct-rounding claim); the integer result is then rounded to `p`.
+    /// - MPFR oracle: no.
+    pub fn binomial_quantile(
+        &self,
+        n: &Self,
+        prob: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.binomial_quantile_body(n, prob, p, rm, cc)
+    }
+
+    /// Body of [`Self::binomial_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn binomial_quantile_body(
+        &self,
+        n: &Self,
+        prob: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || n.is_nan() || prob.is_nan() {
+            return NAN;
+        }
+        if !nn_int(n) || below_zero(prob) || gt_one(prob, p) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() || prob.is_zero() {
+            return zero_at(p);
+        }
+        if self.compare(&one_at(p)) == Some(0) || prob.compare(&one_at(p)) == Some(0) {
+            return ExactNum::add_ref_body(n, &zero_at(work_p(p)), p, rm);
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let seed = ExactNum::mul_ref_body(n, prob, pw, none).floor_ref();
+        let top = ExactNum::add_ref_body(n, &zero_at(pw), pw, none);
+        discrete_quantile_search(self, zero_at(pw), Some(top), seed, pw, cc, |k, w, cc| {
+            k.binomial_cdf_body(n, prob, w, none, cc)
+        })
+        .set_prec_val(p, rm)
+    }
+
+    /// Geometric quantile: the smallest integer `k >= 0` with
+    /// `geometric_cdf(k, prob) >= q`, failures before the first success (the
+    /// `negative_binomial_quantile` case `r = 1`).
+    ///
+    /// `self` is the probability `q`. `q = 0` is `0`; `q = 1` is `+inf`, except the
+    /// degenerate `prob = 1` mass at `0`, which answers `0` for every `q > 0`.
+    /// `prob = 0` answers `+inf` for every `q > 0` (no finite `k` reaches `q`).
+    /// `q` outside `[0, 1]` or `prob` outside `[0, 1]` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: bracket expansion from the mean seed `floor((1 - prob) / prob)`,
+    ///   then integer bisection on the existing `geometric_cdf` at `p + 128`.
+    /// - Bound: working precision `p + 384` (CDF at `p + 128`, a close decision re-evaluated at `p + 384`, not a
+    ///   correct-rounding claim); the integer result is then rounded to `p`.
+    /// - MPFR oracle: no.
+    pub fn geometric_quantile(
+        &self,
+        prob: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.geometric_quantile_body(prob, p, rm, cc)
+    }
+
+    /// Body of [`Self::geometric_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn geometric_quantile_body(
+        &self,
+        prob: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || prob.is_nan() {
+            return NAN;
+        }
+        if below_zero(prob) || gt_one(prob, p) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() || prob.compare(&one_at(p)) == Some(0) {
+            return zero_at(p);
+        }
+        if prob.is_zero() || self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let seed = ExactNum::sub_ref_body(&one_at(pw), prob, pw, none)
+            .div_body(prob, pw, none)
+            .floor_ref();
+        discrete_quantile_search(self, zero_at(pw), None, seed, pw, cc, |k, w, cc| {
+            k.geometric_cdf_body(prob, w, none, cc)
+        })
+        .set_prec_val(p, rm)
+    }
+
+    /// Negative-binomial quantile: the smallest integer `k >= 0` with
+    /// `negative_binomial_cdf(k, r, prob) >= q`, failures before the `r`-th success.
+    /// `r` may be any positive real (the generalized form).
+    ///
+    /// `self` is the probability `q`. `q = 0` is `0`; `q = 1` is `+inf`, except the
+    /// degenerate `prob = 1` mass at `0`, which answers `0` for every `q > 0`.
+    /// `prob = 0` answers `+inf` for every `q > 0`. `q` outside `[0, 1]`, `r <= 0`,
+    /// a non-finite `r`, or `prob` outside `[0, 1]` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: bracket expansion from the mean seed `floor(r (1 - prob) / prob)`,
+    ///   then integer bisection on the existing `negative_binomial_cdf` at `p + 128`.
+    /// - Bound: working precision `p + 384` (CDF at `p + 128`, a close decision re-evaluated at `p + 384`, not a
+    ///   correct-rounding claim); the integer result is then rounded to `p`.
+    /// - MPFR oracle: no.
+    pub fn negative_binomial_quantile(
+        &self,
+        r: &Self,
+        prob: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.negative_binomial_quantile_body(r, prob, p, rm, cc)
+    }
+
+    /// Body of [`Self::negative_binomial_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn negative_binomial_quantile_body(
+        &self,
+        r: &Self,
+        prob: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || r.is_nan() || prob.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(r) || below_zero(prob) || gt_one(prob, p) {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        if self.is_zero() || prob.compare(&one_at(p)) == Some(0) {
+            return zero_at(p);
+        }
+        if prob.is_zero() || self.compare(&one_at(p)) == Some(0) {
+            return crate::INF_POS;
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let seed = ExactNum::mul_ref_body(
+            r,
+            &ExactNum::sub_ref_body(&one_at(pw), prob, pw, none),
+            pw,
+            none,
+        )
+        .div_body(prob, pw, none)
+        .floor_ref();
+        discrete_quantile_search(self, zero_at(pw), None, seed, pw, cc, |k, w, cc| {
+            k.negative_binomial_cdf_body(r, prob, w, none, cc)
+        })
+        .set_prec_val(p, rm)
+    }
+
+    /// Hypergeometric quantile: the smallest support integer `k` with
+    /// `hypergeometric_cdf(k, draws, successes, population) >= q`: successes in
+    /// `draws` draws without replacement from a `population` holding `successes`
+    /// success items. The support is
+    /// `max(0, draws - (population - successes)) <= k <= min(draws, successes)`.
+    ///
+    /// `self` is the probability `q`. `q = 0` is the support bottom, `q = 1` the
+    /// support top. `q` outside `[0, 1]`, a non-integer or negative parameter,
+    /// `successes > population`, or `draws > population` is `NaN`.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: bracket expansion from the mean seed
+    ///   `floor(draws * successes / population)`, then integer bisection on the
+    ///   existing `hypergeometric_cdf` at `p + 128`.
+    /// - Bound: working precision `p + 384` (CDF at `p + 128`, a close decision re-evaluated at `p + 384`, not a
+    ///   correct-rounding claim); the integer result is then rounded to `p`.
+    /// - MPFR oracle: no.
+    pub fn hypergeometric_quantile(
+        &self,
+        draws: &Self,
+        successes: &Self,
+        population: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.hypergeometric_quantile_body(draws, successes, population, p, rm, cc)
+    }
+
+    /// Body of [`Self::hypergeometric_quantile`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn hypergeometric_quantile_body(
+        &self,
+        draws: &Self,
+        successes: &Self,
+        population: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || draws.is_nan() || successes.is_nan() || population.is_nan() {
+            return NAN;
+        }
+        if !nn_int(draws)
+            || !nn_int(successes)
+            || !nn_int(population)
+            || matches!(successes.compare(population), Some(c) if c > 0)
+            || matches!(draws.compare(population), Some(c) if c > 0)
+        {
+            return dist_nan();
+        }
+        if q_out_of_range(self, p) {
+            return dist_nan();
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let failures = ExactNum::sub_ref_body(population, successes, pw, none);
+        let lo_raw = ExactNum::sub_ref_body(draws, &failures, pw, none);
+        let lo = if below_zero(&lo_raw) { zero_at(pw) } else { lo_raw };
+        let hi = if matches!(draws.compare(successes), Some(c) if c < 0) {
+            draws
+        } else {
+            successes
+        };
+        if self.is_zero() {
+            return lo.set_prec_val(p, rm);
+        }
+        if self.compare(&one_at(p)) == Some(0) {
+            return ExactNum::add_ref_body(hi, &zero_at(pw), p, rm);
+        }
+        if lo.compare(hi) == Some(0) {
+            return lo.set_prec_val(p, rm);
+        }
+        let seed = ExactNum::mul_ref_body(draws, successes, pw, none)
+            .div_body(population, pw, none)
+            .floor_ref();
+        let top = ExactNum::add_ref_body(hi, &zero_at(pw), pw, none);
+        discrete_quantile_search(self, lo, Some(top), seed, pw, cc, |k, w, cc| {
+            k.hypergeometric_cdf_body(draws, successes, population, w, none, cc)
+        })
+        .set_prec_val(p, rm)
+    }
 }
 
 /// Working width of the inverse-special quantile kernels (E2): the forward leaves are
@@ -3380,6 +3735,139 @@ impl ExactNum {
 /// the output grid, so `p + 128` is the stated bound (not a correct-rounding claim).
 fn quantile_work_p(p: usize) -> usize {
     p.saturating_add(128)
+}
+
+/// Whether `CDF(k)` reaches `q`, decided at width `pw`. A decision closer than
+/// `2^-(pw - 32)` is re-evaluated at `pw + 256` and accepted within
+/// `2^-(pw + 224)` there, so an exact boundary `q = CDF(k)` (geometric `q = 1/2`,
+/// binomial `q = 3/4`, ...) answers `k` even when the `pw`-width CDF rounds a hair
+/// below `q`; a true gap under that second tolerance is below the decision width.
+fn discrete_cdf_reaches<F>(
+    q: &ExactNum,
+    k: &ExactNum,
+    pw: usize,
+    cc: &mut Consts,
+    cdf: &mut F,
+) -> bool
+where
+    F: FnMut(&ExactNum, usize, &mut Consts) -> ExactNum,
+{
+    let none = RoundingMode::None;
+    let value = cdf(k, pw, cc);
+    if matches!(value.compare(q), Some(c) if c >= 0) {
+        return true;
+    }
+    let gap = ExactNum::sub_ref_body(q, &value, pw, none);
+    let tol = one_at(pw).ldexp_body(-(pw as i64 - 32), pw, none);
+    if matches!(gap.compare(&tol), Some(c) if c > 0) {
+        return false;
+    }
+    let pw2 = pw.saturating_add(256);
+    let value2 = cdf(k, pw2, cc);
+    let gap2 = ExactNum::sub_ref_body(q, &value2, pw2, none);
+    let tol2 = one_at(pw2).ldexp_body(-(pw2 as i64 - 32), pw2, none);
+    matches!(gap2.compare(&tol2), Some(c) if c <= 0)
+}
+
+/// Smallest support integer `k >= lo` (and `k <= hi` when bounded) whose CDF at
+/// width `pw` reaches `q` in `(0, 1)`: bracket expansion by doubling steps from the
+/// mean `seed` (first step an eighth of the seed, so a large mean is bracketed in a
+/// few CDF evaluations), then integer bisection. The expansion and bisection caps
+/// are self-kill bounds: the bracket reaches the support ends, and bisection halves
+/// the bracket, long before either cap; a midpoint that stops moving at width `pw`
+/// (bracket under the `pw` grid) also stops the bisection at the bracket top.
+fn discrete_quantile_search<F>(
+    q: &ExactNum,
+    lo: ExactNum,
+    hi: Option<ExactNum>,
+    seed: ExactNum,
+    pw: usize,
+    cc: &mut Consts,
+    mut cdf: F,
+) -> ExactNum
+where
+    F: FnMut(&ExactNum, usize, &mut Consts) -> ExactNum,
+{
+    let none = RoundingMode::None;
+    let zero = zero_at(pw);
+    let one = one_at(pw);
+    let mut seed = seed;
+    if matches!(seed.compare(&lo), Some(c) if c < 0) {
+        seed = ExactNum::add_ref_body(&lo, &zero, pw, none);
+    }
+    if let Some(top) = &hi {
+        if matches!(seed.compare(top), Some(c) if c > 0) {
+            seed = ExactNum::add_ref_body(top, &zero, pw, none);
+        }
+    }
+    if discrete_cdf_reaches(q, &lo, pw, cc, &mut cdf) {
+        return lo;
+    }
+    let eight = ExactNum::from_u8_body(8, pw);
+    let mut step = ExactNum::div_ref_body(&seed, &eight, pw, none)
+        .floor_ref()
+        .add_body(&one, pw, none);
+    let (mut a, mut b);
+    if discrete_cdf_reaches(q, &seed, pw, cc, &mut cdf) {
+        b = seed;
+        let mut expansions = 0usize;
+        loop {
+            expansions += 1;
+            let cand = ExactNum::sub_ref_body(&b, &step, pw, none);
+            if expansions > 8192 || matches!(cand.compare(&lo), Some(c) if c <= 0) {
+                a = lo;
+                break;
+            }
+            if !discrete_cdf_reaches(q, &cand, pw, cc, &mut cdf) {
+                a = cand;
+                break;
+            }
+            b = cand;
+            step = ExactNum::add_ref_body(&step, &step, pw, none);
+        }
+    } else {
+        a = seed;
+        let mut expansions = 0usize;
+        loop {
+            expansions += 1;
+            let cand = ExactNum::add_ref_body(&a, &step, pw, none);
+            if let Some(top) = &hi {
+                if matches!(cand.compare(top), Some(c) if c >= 0) {
+                    b = ExactNum::add_ref_body(top, &zero, pw, none);
+                    break;
+                }
+            }
+            if expansions > 8192 || discrete_cdf_reaches(q, &cand, pw, cc, &mut cdf) {
+                b = cand;
+                break;
+            }
+            a = cand;
+            step = ExactNum::add_ref_body(&step, &step, pw, none);
+        }
+    }
+    let two = ExactNum::from_u8_body(2, pw);
+    let mut halvings = 0usize;
+    loop {
+        halvings += 1;
+        let width = ExactNum::sub_ref_body(&b, &a, pw, none);
+        if halvings > 100000 || width.compare(&one) != Some(1) {
+            break;
+        }
+        let mid = ExactNum::add_ref_body(&a, &b, pw, none)
+            .div_body(&two, pw, none)
+            .floor_ref();
+        if matches!(mid.compare(&a), Some(c) if c <= 0)
+            || matches!(mid.compare(&b), Some(c) if c >= 0)
+        {
+            break;
+        }
+        if discrete_cdf_reaches(q, &mid, pw, cc, &mut cdf) {
+            b = mid;
+        } else {
+            a = mid;
+        }
+    }
+    b
 }
 
 /// The smaller tail of a quantile probability `q` in `(0, 1)` at width `pw`, with the
@@ -5162,6 +5650,145 @@ mod tests {
             .is_nan());
         assert!(NAN
             .hypergeometric_cdf(&two, &three, &five, p, rm, &mut cc)
+            .is_nan());
+        Ok(())
+    }
+    #[test]
+    fn discrete_quantiles() -> Result<(), crate::Error> {
+        let p = 256;
+        let rm = RoundingMode::ToEven;
+        let mut cc = Consts::new()?;
+        let zero = ExactNum::from_u8(0, p);
+        let one = ExactNum::from_u8(1, p);
+        let two = ExactNum::from_u8(2, p);
+        let three = ExactNum::from_u8(3, p);
+        let four = ExactNum::from_u8(4, p);
+        let five = ExactNum::from_u8(5, p);
+        let ten = ExactNum::from_u8(10, p);
+        let fifty = ExactNum::from_u8(50, p);
+        let hundred = ExactNum::from_u8(100, p);
+        let m1 = ExactNum::from_i8(-1, p);
+        let half = ExactNum::div_ref(&one, &two, p, rm);
+        let quarter = ExactNum::div_ref(&one, &four, p, rm);
+        let three_quarter = ExactNum::div_ref(&three, &four, p, rm);
+        let eq = |v: &ExactNum, k: &ExactNum| v.compare(k) == Some(0);
+        // Poisson(1): CDF(0) = e^-1 < 1/2 <= CDF(1); Poisson(100) median is 100.
+        assert!(eq(&half.poisson_quantile(&one, p, rm, &mut cc), &one));
+        assert!(eq(
+            &half.poisson_quantile(&hundred, p, rm, &mut cc),
+            &hundred
+        ));
+        assert!(zero.poisson_quantile(&one, p, rm, &mut cc).is_zero());
+        assert!(one.poisson_quantile(&one, p, rm, &mut cc).is_inf());
+        assert!(one.poisson_quantile(&zero, p, rm, &mut cc).is_zero());
+        assert!(half.poisson_quantile(&zero, p, rm, &mut cc).is_zero());
+        assert!(zero.poisson_quantile(&m1, p, rm, &mut cc).is_nan());
+        assert!(half
+            .poisson_quantile(&crate::INF_POS, p, rm, &mut cc)
+            .is_nan());
+        assert!(two.poisson_quantile(&one, p, rm, &mut cc).is_nan());
+        assert!(NAN.poisson_quantile(&one, p, rm, &mut cc).is_nan());
+        // Binomial(2, 1/2): CDF(1) = 3/4 exactly, so q = 3/4 answers 1, not 2.
+        // Binomial(100, 1/2) median is 50; degenerate prob ends answer the mass.
+        assert!(eq(
+            &three_quarter.binomial_quantile(&two, &half, p, rm, &mut cc),
+            &one
+        ));
+        assert!(eq(
+            &half.binomial_quantile(&hundred, &half, p, rm, &mut cc),
+            &fifty
+        ));
+        assert!(zero
+            .binomial_quantile(&ten, &half, p, rm, &mut cc)
+            .is_zero());
+        assert!(eq(
+            &one.binomial_quantile(&ten, &three_quarter, p, rm, &mut cc),
+            &ten
+        ));
+        assert!(one.binomial_quantile(&ten, &zero, p, rm, &mut cc).is_zero());
+        assert!(eq(
+            &half.binomial_quantile(&ten, &one, p, rm, &mut cc),
+            &ten
+        ));
+        assert!(zero.binomial_quantile(&ten, &one, p, rm, &mut cc).is_zero());
+        assert!(half
+            .binomial_quantile(&half, &half, p, rm, &mut cc)
+            .is_nan());
+        assert!(half.binomial_quantile(&ten, &two, p, rm, &mut cc).is_nan());
+        // Geometric(1/2): CDF(0) = 1/2 and CDF(2) = 7/8 exactly at the boundary q.
+        let seven_eighths =
+            ExactNum::div_ref(&ExactNum::from_u8(7, p), &ExactNum::from_u8(8, p), p, rm);
+        assert!(half.geometric_quantile(&half, p, rm, &mut cc).is_zero());
+        assert!(eq(
+            &seven_eighths.geometric_quantile(&half, p, rm, &mut cc),
+            &two
+        ));
+        assert!(zero.geometric_quantile(&half, p, rm, &mut cc).is_zero());
+        assert!(one.geometric_quantile(&half, p, rm, &mut cc).is_inf());
+        assert!(half.geometric_quantile(&zero, p, rm, &mut cc).is_inf());
+        assert!(one.geometric_quantile(&one, p, rm, &mut cc).is_zero());
+        assert!(half.geometric_quantile(&two, p, rm, &mut cc).is_nan());
+        assert!(m1.geometric_quantile(&half, p, rm, &mut cc).is_nan());
+        // Negative binomial(r=2, prob=1/2): CDF(0) = 1/4, CDF(2) = 11/16 exactly;
+        // r = 1 is geometric. Degenerate prob ends as geometric.
+        let eleven_sixteenths =
+            ExactNum::div_ref(&ExactNum::from_u8(11, p), &ExactNum::from_u8(16, p), p, rm);
+        assert!(quarter
+            .negative_binomial_quantile(&two, &half, p, rm, &mut cc)
+            .is_zero());
+        assert!(eq(
+            &eleven_sixteenths.negative_binomial_quantile(&two, &half, p, rm, &mut cc),
+            &two
+        ));
+        assert!(eq(
+            &seven_eighths.negative_binomial_quantile(&one, &half, p, rm, &mut cc),
+            &two
+        ));
+        assert!(zero
+            .negative_binomial_quantile(&two, &half, p, rm, &mut cc)
+            .is_zero());
+        assert!(one
+            .negative_binomial_quantile(&two, &half, p, rm, &mut cc)
+            .is_inf());
+        assert!(half
+            .negative_binomial_quantile(&two, &zero, p, rm, &mut cc)
+            .is_inf());
+        assert!(half
+            .negative_binomial_quantile(&two, &one, p, rm, &mut cc)
+            .is_zero());
+        assert!(half
+            .negative_binomial_quantile(&zero, &half, p, rm, &mut cc)
+            .is_nan());
+        assert!(half
+            .negative_binomial_quantile(&crate::INF_POS, &half, p, rm, &mut cc)
+            .is_nan());
+        // Hypergeometric(draws=4, successes=3, population=5): support 2..=3,
+        // CDF(2) = 3/5; q = 0 is the forced bottom 2, q = 1 the top 3. (q = 3/5
+        // itself is not dyadic, so its p-bit rounding can sit above CDF(2).)
+        assert!(eq(
+            &zero.hypergeometric_quantile(&four, &three, &five, p, rm, &mut cc),
+            &two
+        ));
+        assert!(eq(
+            &half.hypergeometric_quantile(&four, &three, &five, p, rm, &mut cc),
+            &two
+        ));
+        assert!(eq(
+            &three_quarter.hypergeometric_quantile(&four, &three, &five, p, rm, &mut cc),
+            &three
+        ));
+        assert!(eq(
+            &one.hypergeometric_quantile(&four, &three, &five, p, rm, &mut cc),
+            &three
+        ));
+        assert!(half
+            .hypergeometric_quantile(&zero, &zero, &zero, p, rm, &mut cc)
+            .is_zero());
+        assert!(zero
+            .hypergeometric_quantile(&two, &ten, &five, p, rm, &mut cc)
+            .is_nan());
+        assert!(two
+            .hypergeometric_quantile(&two, &three, &five, p, rm, &mut cc)
             .is_nan());
         Ok(())
     }
