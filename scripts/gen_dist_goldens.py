@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent oracle goldens for the dist kernels (Slices A-D, quantiles E1-E3, + the eight present kernels).
+"""Independent oracle goldens for the dist kernels (Slices A-D, quantiles E1-E3, multivariate slice 1, + the eight present kernels).
 
 mpmath at 80 digits, formulas written from the definitions, independent of the Rust
 kernels: discrete CDFs are direct PMF sums, and the continuous CDFs are cross-checked
@@ -589,6 +589,76 @@ CASES = [
     ("hypergeometric_quantile", "0.9921875", "20", "30", "100"),
 ]
 
+# Multivariate rows (Jeff 2026-01-01): MVN via mpmath matrix inverse/determinant,
+# cross-checked against the Cholesky forward-solve form; Dirichlet via log-gamma
+# sums, cross-checked against the direct gamma-ratio product. Dirichlet x rows
+# are dyadic and sum to exactly 1. Rows are (op, x, mean-or-alpha, cov-row-major)
+# with comma-separated decimal strings; cov is "" for Dirichlet.
+def mvn_log_pdf(xs, mean, cov):
+    n = len(xs)
+    d = mp.matrix([mpf(xs[i]) - mpf(mean[i]) for i in range(n)])
+    sigma = mp.matrix(n, n)
+    for i in range(n):
+        for j in range(n):
+            sigma[i, j] = mpf(cov[i * n + j])
+    quad = (d.T * sigma**-1 * d)[0]
+    val = -(n * log(2 * pi) + log(mp.det(sigma)) + quad) / 2
+    chol = mp.cholesky(sigma)
+    y = mp.lu_solve(chol, d)
+    alt = -(n * log(2 * pi) + 2 * mp.fsum([log(chol[i, i]) for i in range(n)])
+            + mp.fsum([y[i] ** 2 for i in range(n)])) / 2
+    if abs(val - alt) > mpf(10) ** -60:
+        raise SystemExit(f"mvn cross-check failed: {xs} {mean} {cov} {val} vs {alt}")
+    return val
+
+def dirichlet_log_pdf(xs, alpha):
+    val = mp.loggamma(mp.fsum([mpf(a) for a in alpha]))
+    for x_s, a_s in zip(xs, alpha):
+        val -= mp.loggamma(mpf(a_s))
+        val += (mpf(a_s) - 1) * log(mpf(x_s))
+    direct = gamma(mp.fsum([mpf(a) for a in alpha]))
+    for x_s, a_s in zip(xs, alpha):
+        direct *= mpf(x_s) ** (mpf(a_s) - 1) / gamma(mpf(a_s))
+    if abs(exp(val) - direct) > mpf(10) ** -60 * max(1, abs(direct)):
+        raise SystemExit(f"dirichlet cross-check failed: {xs} {alpha} {exp(val)} vs {direct}")
+    return val
+
+MV_CASES = [
+    ("multivariate_normal_pdf", "0,0", "0,0", "1,0,0,1"),
+    ("multivariate_normal_log_pdf", "1,0.5", "0,0", "2,0.5,0.5,1"),
+    ("multivariate_normal_pdf", "1,-1", "0.5,0.25", "4,1,1,2"),
+    ("multivariate_normal_log_pdf", "0.5,-0.5,1", "0,0,0", "2,0.5,0,0.5,1,0.25,0,0.25,3"),
+    ("multivariate_normal_pdf", "0.5,1,-2", "0,1,0", "0.25,0,0,0,1,0,0,0,4"),
+    ("multivariate_normal_log_pdf", "1,1", "0,0", "1,0.9,0.9,1"),
+    ("multivariate_normal_pdf", "3,3", "0,0", "1,0.5,0.5,1"),
+    ("multivariate_normal_log_pdf", "0.25,0.5,-0.75,1", "0,0,0,0",
+     "2,0.5,0,0,0.5,2,0.5,0,0,0.5,2,0.5,0,0,0.5,2"),
+    ("multivariate_normal_pdf", "0.1,-0.1", "0,0", "0.01,0,0,0.01"),
+    ("multivariate_normal_log_pdf", "1.5,1.5,2.5", "1,2,3", "3,1,0.5,1,2,0.25,0.5,0.25,1"),
+    ("dirichlet_pdf", "0.5,0.5", "2,2", ""),
+    ("dirichlet_log_pdf", "0.25,0.75", "0.5,1.5", ""),
+    ("dirichlet_pdf", "0.5,0.25,0.25", "1,1,1", ""),
+    ("dirichlet_log_pdf", "0.5,0.25,0.25", "2,3,4", ""),
+    ("dirichlet_pdf", "0.125,0.375,0.5", "0.5,0.5,0.5", ""),
+    ("dirichlet_log_pdf", "0.25,0.25,0.25,0.25", "1,2,3,4", ""),
+    ("dirichlet_pdf", "0.5,0.25,0.125,0.125", "5,1,1,1", ""),
+    ("dirichlet_log_pdf", "0.75,0.25", "10,2", ""),
+    ("dirichlet_pdf", "0.625,0.25,0.125", "2.5,1.5,0.75", ""),
+    ("dirichlet_log_pdf", "0.5,0.25,0.125,0.0625,0.0625", "1,1,2,2,3", ""),
+]
+
+def print_mv_cases():
+    for i, (op, xs, params, cov) in enumerate(MV_CASES):
+        x_list = xs.split(",")
+        param_list = params.split(",")
+        if op.startswith("multivariate"):
+            log_val = mvn_log_pdf(x_list, param_list, cov.split(","))
+        else:
+            log_val = dirichlet_log_pdf(x_list, param_list)
+        val = log_val if op.endswith("log_pdf") else exp(log_val)
+        p = 256 if i % 2 == 0 else 128
+        print(f'    ("{op}", {p}, "{xs}", "{params}", "{cov}", "{mp.nstr(val, 50, strip_zeros=False)}"),')
+
 def main():
     for i, case in enumerate(CASES):
         op, xs, a_s, b_s = case[:4]
@@ -626,4 +696,8 @@ def main():
             print(f'    ("{op}", {p}, "{xs}", "{a_s}", "{b_s}", "{mp.nstr(val, 50, strip_zeros=False)}"),')
 
 if __name__ == "__main__":
-    main()
+    import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "--mv":
+        print_mv_cases()
+    else:
+        main()
