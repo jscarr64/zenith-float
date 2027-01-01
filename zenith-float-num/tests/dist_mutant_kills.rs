@@ -1,4 +1,4 @@
-//! Mutation kill rows for the dist domain contract and Slice A-D + quantiles E1-E2 kernels.
+//! Mutation kill rows for the dist domain contract and Slice A-D + quantiles E1-E3 kernels.
 //!
 //! Manifest (bound-layer column style: fn_path, mutant_id, mutation, suite).
 //! `scripts/check_dist_mutants.py` applies each mutation to dist.rs, runs the
@@ -127,6 +127,24 @@
 //! zenith-float-num/src/dist.rs:beta_quantile_body     D120 sigmoid sign         dist_mutant_kills
 //! zenith-float-num/src/dist.rs:student_t_quantile_body D121 drop nu factor      dist_mutant_kills
 //! zenith-float-num/src/dist.rs:f_quantile_body        D122 swap halves d1/d2    dist_mutant_kills
+//! zenith-float-num/src/dist.rs:poisson_quantile_body  D123 q=1 +inf -> 0        dist_mutant_kills
+//! zenith-float-num/src/dist.rs:poisson_quantile_body  D124 CDF lambda -> 1      dist_mutant_kills
+//! zenith-float-num/src/dist.rs:binomial_quantile_body D125 q=1 n -> 0           dist_mutant_kills
+//! zenith-float-num/src/dist.rs:binomial_quantile_body D126 CDF prob -> 1-prob   dist_mutant_kills
+//! zenith-float-num/src/dist.rs:geometric_quantile_body D127 prob=0 +inf -> 0    dist_mutant_kills
+//! zenith-float-num/src/dist.rs:geometric_quantile_body D128 CDF prob -> 1-prob  dist_mutant_kills
+//! zenith-float-num/src/dist.rs:negative_binomial_quantile_body D129 CDF r -> 1 dist_mutant_kills
+//! zenith-float-num/src/dist.rs:negative_binomial_quantile_body D130 prob=1 0 -> +inf dist_mutant_kills
+//! zenith-float-num/src/dist.rs:hypergeometric_quantile_body D131 support lo shift dist_mutant_kills
+//! zenith-float-num/src/dist.rs:hypergeometric_quantile_body D132 support hi min -> max dist_mutant_kills
+//! zenith-float-num/src/dist.rs:discrete_cdf_reaches   D133 close decision -> false dist_mutant_kills
+//! zenith-float-num/src/dist.rs:discrete_quantile_search D134 return a not b     dist_mutant_kills
+//! zenith-float-num/src/dist.rs:discrete_quantile_search D135 midpoint + 1       dist_mutant_kills
+//! zenith-float-num/src/dist.rs:poisson_quantile_body  D136 invalid lambda NaN -> 0 dist_mutant_kills
+//! zenith-float-num/src/dist.rs:binomial_quantile_body D137 invalid n/prob NaN -> 0 dist_mutant_kills
+//! zenith-float-num/src/dist.rs:geometric_quantile_body D138 invalid prob NaN -> 0 dist_mutant_kills
+//! zenith-float-num/src/dist.rs:negative_binomial_quantile_body D139 invalid r/prob NaN -> 0 dist_mutant_kills
+//! zenith-float-num/src/dist.rs:hypergeometric_quantile_body D140 invalid params NaN -> 0 dist_mutant_kills
 
 use zenith_float_num::{Consts, ExactNum, Radix, RoundingMode, INF_POS};
 
@@ -821,6 +839,101 @@ fn dist_mutant_kill_rows() -> Result<(), Box<dyn std::error::Error>> {
     assert!(
         tq75.compare(&frac(7, 10)) == Some(1) && tq75.compare(&frac(8, 10)) == Some(-1),
         "D121 {tq75:?}"
+    );
+    // D123-D140: discrete quantiles (E3), smallest k with CDF(k) >= q.
+    // Poisson(100) median 100, Binomial(10, 3/10) median 3, geometric(1/4)
+    // q = 7/8 is 7, NB(2, 1/2) q = 11/16 is 2, hypergeometric support 2..=3,
+    // geometric(1/2) q = 1/2 is the exact boundary 0, Binomial(100, 1/2)
+    // q = 1/128 is 38; invalid parameters stay NaN.
+    assert!(one.poisson_quantile(&one, P, RM, &mut cc).is_inf(), "D123");
+    assert_eq!(
+        half.poisson_quantile(&n(100), P, RM, &mut cc)
+            .compare(&n(100)),
+        Some(0),
+        "D124"
+    );
+    assert_eq!(
+        one.binomial_quantile(&n(10), &frac(3, 4), P, RM, &mut cc)
+            .compare(&n(10)),
+        Some(0),
+        "D125"
+    );
+    assert_eq!(
+        half.binomial_quantile(&n(10), &frac(3, 10), P, RM, &mut cc)
+            .compare(&three),
+        Some(0),
+        "D126"
+    );
+    assert!(
+        half.geometric_quantile(&zero, P, RM, &mut cc).is_inf(),
+        "D127"
+    );
+    assert_eq!(
+        frac(7, 8)
+            .geometric_quantile(&frac(1, 4), P, RM, &mut cc)
+            .compare(&n(7)),
+        Some(0),
+        "D128"
+    );
+    assert_eq!(
+        frac(11, 16)
+            .negative_binomial_quantile(&two, &half, P, RM, &mut cc)
+            .compare(&two),
+        Some(0),
+        "D129"
+    );
+    assert!(
+        half.negative_binomial_quantile(&two, &one, P, RM, &mut cc)
+            .is_zero(),
+        "D130"
+    );
+    assert_eq!(
+        zero.hypergeometric_quantile(&four, &three, &five, P, RM, &mut cc)
+            .compare(&two),
+        Some(0),
+        "D131"
+    );
+    assert_eq!(
+        one.hypergeometric_quantile(&four, &three, &five, P, RM, &mut cc)
+            .compare(&three),
+        Some(0),
+        "D132"
+    );
+    assert!(
+        half.geometric_quantile(&half, P, RM, &mut cc).is_zero(),
+        "D133"
+    );
+    assert_eq!(
+        half.poisson_quantile(&one, P, RM, &mut cc).compare(&one),
+        Some(0),
+        "D134"
+    );
+    assert_eq!(
+        frac(1, 128)
+            .binomial_quantile(&n(100), &half, P, RM, &mut cc)
+            .compare(&n(38)),
+        Some(0),
+        "D135"
+    );
+    assert!(half.poisson_quantile(&m1, P, RM, &mut cc).is_nan(), "D136");
+    assert!(
+        half.binomial_quantile(&half, &half, P, RM, &mut cc)
+            .is_nan(),
+        "D137"
+    );
+    assert!(
+        half.geometric_quantile(&two, P, RM, &mut cc).is_nan(),
+        "D138"
+    );
+    assert!(
+        half.negative_binomial_quantile(&zero, &half, P, RM, &mut cc)
+            .is_nan(),
+        "D139"
+    );
+    assert!(
+        half.hypergeometric_quantile(&two, &n(10), &five, P, RM, &mut cc)
+            .is_nan(),
+        "D140"
     );
     Ok(())
 }
