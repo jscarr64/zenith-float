@@ -259,7 +259,8 @@ All take `(p, rm, cc)` except `hypot` (no cache needed).
 | `multivariate_normal_pdf` / `multivariate_normal_log_pdf` | no | Multivariate normal on slices, row-major covariance; private Cholesky + forward solve. Asymmetric/singular covariance is NaN. \(\mathrm{multivariate\_normal\_pdf}((0,0),(0,0),I)=1/(2\pi)\) |
 | `dirichlet_pdf` / `dirichlet_log_pdf` | no | Dirichlet on slices; exact-simplex support (components sum to exactly 1 as dyadic values, else 0). \(\mathrm{dirichlet\_pdf}((1/2,1/4,1/4),(1,1,1))=2\) |
 | `wishart_pdf` / `wishart_log_pdf` | no | Wishart on slices, row-major matrix and scale matrix, real `nu > n - 1` (scale-`V`, mean `nu·V`); private Cholesky + trace solves, pivoted `LDLᵀ` log-det/classification. Asymmetric/singular scale is NaN; singular `x` by formula limit. \(\mathrm{wishart\_pdf}(I,3,I)=e^{-1}/(4\pi)\) |
-| Ball pdf/pmf (bound layer) | no | Twenty univariate densities/masses as `Ball` methods by composition, full enclosure over ball `x`/parameters, `Strict`/`Clip` parameter semantics, exact 0 outside support, all reals at edge singularities. Ball CDFs/quantiles/multivariate are later slices |
+| Ball pdf/pmf (bound layer) | no | Twenty univariate densities/masses as `Ball` methods by composition, full enclosure over ball `x`/parameters, `Strict`/`Clip` parameter semantics, exact 0 outside support, all reals at edge singularities. Ball quantiles/multivariate are later slices |
+| Ball CDFs + incomplete substrate (bound layer) | no | Twenty univariate CDFs as `Ball` methods on a ball incomplete gamma/beta substrate (`gammainc`/`gammainc_upper`/`betainc`, regularized P/Q by directed corner evaluation), full enclosure over ball `x`/parameters, `Strict`/`Clip` parameter semantics, unit hull at bounded boundary straddles, exact 0/1 clear of support. Ball quantiles/multivariate are later slices |
 
 ---
 
