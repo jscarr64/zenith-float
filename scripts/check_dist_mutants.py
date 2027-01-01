@@ -957,6 +957,26 @@ MUTANTS = [
             MvValue::Finite(log_pdf, _pw) => log_pdf.set_prec_val(p, rm),""",
      """        match dirichlet_log_pdf_value(x, alpha, p, cc) {
             MvValue::Finite(log_pdf, _pw) => log_pdf.exp_body(p, rm, cc),"""),
+    ("D161", "if scale[i * n + j].compare(&scale[j * n + i]) != Some(0) {", "if false {"),
+    ("D162", "if nu.is_inf() || nu.compare(&nm1) != Some(1) {", "if nu.is_inf() || nu.compare(&nm1) == Some(-1) {"),
+    ("D163", "Some(c) if c < 0 => return MvValue::PosInf,", "Some(c) if c < 0 => return MvValue::Zero,"),
+    ("D164", "            _ => return MvValue::Zero,\n        },\n    };", "            _ => return MvValue::PosInf,\n        },\n    };"),
+    ("D165", "PsdClass::Indefinite => return MvValue::Zero,", "PsdClass::Indefinite => return MvValue::PosInf,"),
+    ("D166", "if x[i * n + j].compare(&x[j * n + i]) != Some(0) {", "if false {"),
+    ("D167", "acc = acc.sub_body(&trace.div_body(&two, pw, none), pw, none);", "acc = acc.add_body(&trace.div_body(&two, pw, none), pw, none);"),
+    ("D168", "        let expo = ExactNum::sub_ref_body(nu, &n_val, pw, none)\n            .sub_body(&one, pw, none)", "        let expo = ExactNum::sub_ref_body(nu, &n_val, pw, none)\n            .add_body(&one, pw, none)"),
+    ("D169", "&ExactNum::mul_ref_body(&nu_half, &log_det_scale, pw, none)", "&ExactNum::mul_ref_body(&nu_half, &log_det_scale_half, pw, none)"),
+    ("D170", "let nu_n_half = ExactNum::mul_ref_body(nu, &n_val, pw, none).div_body(&two, pw, none);", "let nu_n_half = ExactNum::mul_ref_body(nu, &one_at(pw), pw, none).div_body(&two, pw, none);"),
+    ("D171", "let pi_coeff = ExactNum::mul_ref_body(&n_val, &nm1, pw, none).div_body(&four, pw, none);", "let pi_coeff = ExactNum::mul_ref_body(&n_val, &nm1, pw, none).div_body(&two, pw, none);"),
+    ("D172", "let arg = ExactNum::sub_ref_body(&nu_half, &shift, pw, none);", "let arg = ExactNum::add_ref_body(&nu_half, &shift, pw, none);"),
+    ("D173", "acc = acc.sub_body(&arg.ln_gamma_body(pw, none, cc), pw, none);", "acc = acc.add_body(&arg.ln_gamma_body(pw, none, cc), pw, none);"),
+    ("D174", "                let term = ExactNum::mul_ref_body(&l[i * n + k], &z[k * n + j], pw, none);\n                acc = acc.sub_body(&term, pw, none);", "                let term = ExactNum::mul_ref_body(&l[i * n + k], &z[k * n + j], pw, none);\n                acc = acc.add_body(&term, pw, none);"),
+    ("D175", "                let term = ExactNum::mul_ref_body(&l[k * n + i], &y[k * n + j], pw, none);\n                acc = acc.sub_body(&term, pw, none);", "                let term = ExactNum::mul_ref_body(&l[k * n + i], &y[k * n + j], pw, none);\n                acc = acc.add_body(&term, pw, none);"),
+    ("D176", "if n < 2 || n * n != x.len() || scale.len() != x.len() {", "if n < 1 || n * n != x.len() || scale.len() != x.len() {"),
+    ("D177", "        match wishart_log_pdf_value(x, nu, scale, p, cc) {\n            MvValue::Finite(log_pdf, _pw) => log_pdf.exp_body(p, rm, cc),", "        match wishart_log_pdf_value(x, nu, scale, p, cc) {\n            MvValue::Finite(log_pdf, _pw) => log_pdf.set_prec_val(p, rm),"),
+    ("D178", "        match wishart_log_pdf_value(x, nu, scale, p, cc) {\n            MvValue::Finite(log_pdf, _pw) => log_pdf.set_prec_val(p, rm),", "        match wishart_log_pdf_value(x, nu, scale, p, cc) {\n            MvValue::Finite(log_pdf, _pw) => log_pdf.exp_body(p, rm, cc),"),
+    ("D179", "if a[i * n + j].abs_cmp(&tol) == Some(1) {", "if false {"),
+    ("D180", "let log_det_scale = ExactNum::mul_ref_body(&two, &log_det_scale_half, pw, none);", "let log_det_scale = ExactNum::mul_ref_body(&one_at(pw), &log_det_scale_half, pw, none);"),
 ]
 
 def main():

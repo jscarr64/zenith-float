@@ -1,4 +1,4 @@
-//! Mutation kill rows for the dist domain contract and Slice A-D + quantiles E1-E3 + multivariate slice 1 kernels.
+//! Mutation kill rows for the dist domain contract and Slice A-D + quantiles E1-E3 + multivariate slice 1 + Wishart kernels.
 //!
 //! Manifest (bound-layer column style: fn_path, mutant_id, mutation, suite).
 //! `scripts/check_dist_mutants.py` applies each mutation to dist.rs, runs the
@@ -165,6 +165,26 @@
 //! zenith-float-num/src/dist.rs:dirichlet_log_pdf_value D158 k = 1 accepted dist_mutant_kills
 //! zenith-float-num/src/dist.rs:multivariate_normal_pdf_body D159 pdf exp dropped dist_mutant_kills
 //! zenith-float-num/src/dist.rs:dirichlet_log_pdf_body D160 log-pdf exp added dist_mutant_kills
+//! zenith-float-num/src/dist.rs:wishart_log_pdf_value D161 drop scale asymmetry check dist_mutant_kills
+//! zenith-float-num/src/dist.rs:wishart_log_pdf_value D162 nu = n-1 accepted dist_mutant_kills
+//! zenith-float-num/src/dist.rs:wishart_log_pdf_value D163 singular nu<n+1 +inf -> 0 dist_mutant_kills
+//! zenith-float-num/src/dist.rs:wishart_log_pdf_value D164 singular nu>n+1 0 -> +inf dist_mutant_kills
+//! zenith-float-num/src/dist.rs:wishart_log_pdf_value D165 indefinite 0 -> +inf dist_mutant_kills
+//! zenith-float-num/src/dist.rs:wishart_log_pdf_value D166 drop x asymmetry check dist_mutant_kills
+//! zenith-float-num/src/dist.rs:wishart_log_pdf_value D167 trace sign dist_mutant_kills
+//! zenith-float-num/src/dist.rs:wishart_log_pdf_value D168 determinant exponent shift dist_mutant_kills
+//! zenith-float-num/src/dist.rs:wishart_log_pdf_value D169 scale log-det halved dist_mutant_kills
+//! zenith-float-num/src/dist.rs:wishart_log_pdf_value D170 ln2 dimension factor dropped dist_mutant_kills
+//! zenith-float-num/src/dist.rs:wishart_log_pdf_value D171 multivariate-gamma pi factor doubled dist_mutant_kills
+//! zenith-float-num/src/dist.rs:wishart_log_pdf_value D172 ln_gamma shift sign dist_mutant_kills
+//! zenith-float-num/src/dist.rs:wishart_log_pdf_value D173 ln_gamma sum sign dist_mutant_kills
+//! zenith-float-num/src/dist.rs:wishart_log_pdf_value D174 forward-solve sign flip dist_mutant_kills
+//! zenith-float-num/src/dist.rs:wishart_log_pdf_value D175 back-solve sign flip dist_mutant_kills
+//! zenith-float-num/src/dist.rs:wishart_log_pdf_value D176 n = 1 accepted dist_mutant_kills
+//! zenith-float-num/src/dist.rs:wishart_pdf_body D177 pdf exp dropped dist_mutant_kills
+//! zenith-float-num/src/dist.rs:wishart_log_pdf_body D178 log-pdf exp added dist_mutant_kills
+//! zenith-float-num/src/dist.rs:psd_log_det D179 indefinite residual accepted dist_mutant_kills
+//! zenith-float-num/src/dist.rs:wishart_log_pdf_value D180 scale log-det factor 2 -> 1 dist_mutant_kills
 
 use zenith_float_num::{Consts, ExactNum, Radix, RoundingMode, INF_POS};
 
@@ -1047,5 +1067,61 @@ fn dist_mutant_kill_rows() -> Result<(), Box<dyn std::error::Error>> {
     );
     assert!(dir(&[n(0), n(1)], &[n(2), n(1)], &mut cc).is_zero(), "D157");
     assert!(dir(&[n(1)], &[n(1)], &mut cc).is_nan(), "D158");
+    // D161-D180: Wishart pdf/log-pdf. Identity scale at nu = 3, x = I is
+    // exp(-1)/(4 pi) in (0.029, 0.030), log form in (-3.54, -3.53); the
+    // correlated rows pin the determinant exponent, trace solves, scale
+    // log-det, ln2 / pi / ln_gamma factors against the mpmath goldens' bands.
+    let wish = |x: &[ExactNum], nu: &ExactNum, scale: &[ExactNum], cc: &mut Consts| {
+        ExactNum::wishart_pdf(x, nu, scale, P, RM, cc)
+    };
+    let wish_log = |x: &[ExactNum], nu: &ExactNum, scale: &[ExactNum], cc: &mut Consts| {
+        ExactNum::wishart_log_pdf(x, nu, scale, P, RM, cc)
+    };
+    let wish_id = wish(&ident(), &n(3), &ident(), &mut cc);
+    assert!(
+        wish_id.compare(&frac(29, 1000)) == Some(1) && wish_id.compare(&frac(30, 1000)) == Some(-1),
+        "D170/D171/D172/D173/D177 {wish_id:?}"
+    );
+    let wish_id_log = wish_log(&ident(), &n(3), &ident(), &mut cc);
+    assert!(
+        wish_id_log.compare(&frac(-354, 100)) == Some(1)
+            && wish_id_log.compare(&frac(-353, 100)) == Some(-1),
+        "D178 {wish_id_log:?}"
+    );
+    let wish_corr = wish_log(&corr(), &n(5), &ident(), &mut cc);
+    assert!(
+        wish_corr.compare(&frac(-527, 100)) == Some(1)
+            && wish_corr.compare(&frac(-526, 100)) == Some(-1),
+        "D167/D168 {wish_corr:?}"
+    );
+    let wish_scale = wish(&corr(), &frac(9, 2), &corr(), &mut cc);
+    assert!(
+        wish_scale.compare(&frac(38, 10000)) == Some(1)
+            && wish_scale.compare(&frac(39, 10000)) == Some(-1),
+        "D169/D174/D175/D180 {wish_scale:?}"
+    );
+    assert!(
+        wish(&ident(), &n(3), &[n(1), half, n(0), n(1)], &mut cc).is_nan(),
+        "D161"
+    );
+    assert!(wish(&ident(), &one, &ident(), &mut cc).is_nan(), "D162");
+    let singular = || [n(1), n(1), n(1), n(1)];
+    assert!(
+        wish(&singular(), &frac(5, 2), &ident(), &mut cc).is_inf(),
+        "D163"
+    );
+    assert!(
+        wish(&singular(), &n(4), &ident(), &mut cc).is_zero(),
+        "D164"
+    );
+    assert!(
+        wish(&[n(0), n(1), n(1), n(0)], &frac(5, 2), &ident(), &mut cc).is_zero(),
+        "D165/D179"
+    );
+    assert!(
+        wish(&[n(2), n(1), n(0), n(2)], &n(3), &ident(), &mut cc).is_zero(),
+        "D166"
+    );
+    assert!(wish(&[n(1)], &n(3), &[n(1)], &mut cc).is_nan(), "D176");
     Ok(())
 }

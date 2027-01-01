@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent oracle goldens for the dist kernels (Slices A-D, quantiles E1-E3, multivariate slice 1, + the eight present kernels).
+"""Independent oracle goldens for the dist kernels (Slices A-D, quantiles E1-E3, multivariate slice 1 + Wishart, + the eight present kernels).
 
 mpmath at 80 digits, formulas written from the definitions, independent of the Rust
 kernels: discrete CDFs are direct PMF sums, and the continuous CDFs are cross-checked
@@ -591,9 +591,12 @@ CASES = [
 
 # Multivariate rows (Jeff 2026-01-01): MVN via mpmath matrix inverse/determinant,
 # cross-checked against the Cholesky forward-solve form; Dirichlet via log-gamma
-# sums, cross-checked against the direct gamma-ratio product. Dirichlet x rows
-# are dyadic and sum to exactly 1. Rows are (op, x, mean-or-alpha, cov-row-major)
-# with comma-separated decimal strings; cov is "" for Dirichlet.
+# sums, cross-checked against the direct gamma-ratio product; Wishart via
+# determinant/inverse and the direct multivariate-gamma product, cross-checked
+# against the Cholesky log-determinant/trace-solve and log-gamma-sum form.
+# Dirichlet x rows are dyadic and sum to exactly 1. Rows are (op, x,
+# mean-or-alpha-or-nu, cov-or-scale-row-major) with comma-separated decimal
+# strings; cov is "" for Dirichlet.
 def mvn_log_pdf(xs, mean, cov):
     n = len(xs)
     d = mp.matrix([mpf(xs[i]) - mpf(mean[i]) for i in range(n)])
@@ -623,6 +626,35 @@ def dirichlet_log_pdf(xs, alpha):
         raise SystemExit(f"dirichlet cross-check failed: {xs} {alpha} {exp(val)} vs {direct}")
     return val
 
+def wishart_log_pdf(xs, nu_s, scale):
+    n = int(len(xs) ** 0.5)
+    nu = mpf(nu_s)
+    x_mat = mp.matrix(n, n)
+    v_mat = mp.matrix(n, n)
+    for i in range(n):
+        for j in range(n):
+            x_mat[i, j] = mpf(xs[i * n + j])
+            v_mat[i, j] = mpf(scale[i * n + j])
+    gamma_n = pi ** (mpf(n * (n - 1)) / 4)
+    for j in range(n):
+        gamma_n *= gamma(nu / 2 - mpf(j) / 2)
+    trace = mp.fsum([(v_mat**-1 * x_mat)[i, i] for i in range(n)])
+    val = ((nu - n - 1) / 2 * log(mp.det(x_mat)) - trace / 2
+           - nu * n / 2 * log(2) - nu / 2 * log(mp.det(v_mat)) - log(gamma_n))
+    chol_x = mp.cholesky(x_mat)
+    chol_v = mp.cholesky(v_mat)
+    alt_trace = mp.fsum([
+        mp.lu_solve(v_mat, mp.matrix([x_mat[i, j] for i in range(n)]))[j]
+        for j in range(n)])
+    log_gamma_n = n * (n - 1) / 4 * log(pi) + mp.fsum(
+        [mp.loggamma(nu / 2 - mpf(j) / 2) for j in range(n)])
+    alt = ((nu - n - 1) * mp.fsum([log(chol_x[i, i]) for i in range(n)])
+           - alt_trace / 2 - nu * n / 2 * log(2)
+           - nu * mp.fsum([log(chol_v[i, i]) for i in range(n)]) - log_gamma_n)
+    if abs(val - alt) > mpf(10) ** -60:
+        raise SystemExit(f"wishart cross-check failed: {xs} {nu_s} {scale} {val} vs {alt}")
+    return val
+
 MV_CASES = [
     ("multivariate_normal_pdf", "0,0", "0,0", "1,0,0,1"),
     ("multivariate_normal_log_pdf", "1,0.5", "0,0", "2,0.5,0.5,1"),
@@ -645,6 +677,18 @@ MV_CASES = [
     ("dirichlet_log_pdf", "0.75,0.25", "10,2", ""),
     ("dirichlet_pdf", "0.625,0.25,0.125", "2.5,1.5,0.75", ""),
     ("dirichlet_log_pdf", "0.5,0.25,0.125,0.0625,0.0625", "1,1,2,2,3", ""),
+    ("wishart_pdf", "1,0,0,1", "3", "1,0,0,1"),
+    ("wishart_log_pdf", "2,0.5,0.5,1", "5", "1,0,0,1"),
+    ("wishart_pdf", "2,0.5,0.5,1", "4.5", "2,0.5,0.5,1"),
+    ("wishart_log_pdf", "2,0,0,0,1,0,0,0,3", "7", "1,0,0,0,1,0,0,0,1"),
+    ("wishart_pdf", "3,1,0.5,1,2,0.25,0.5,0.25,1", "6.5",
+     "2,0.5,0,0.5,1,0.25,0,0.25,3"),
+    ("wishart_log_pdf", "0.5,0.25,0.25,0.5", "2.5", "0.25,0,0,0.25"),
+    ("wishart_pdf", "4,1,1,2", "10", "1,0.5,0.5,1"),
+    ("wishart_log_pdf", "1,0,0,0,0,2,0,0,0,0,3,0,0,0,0,4", "12",
+     "1,0,0,0,0,1,0,0,0,0,2,0,0,0,0,2"),
+    ("wishart_pdf", "0.1,0.02,0.02,0.1", "3.5", "0.01,0,0,0.01"),
+    ("wishart_log_pdf", "5,2,2,5", "8", "2,-0.5,-0.5,2"),
 ]
 
 def print_mv_cases():
@@ -653,6 +697,8 @@ def print_mv_cases():
         param_list = params.split(",")
         if op.startswith("multivariate"):
             log_val = mvn_log_pdf(x_list, param_list, cov.split(","))
+        elif op.startswith("wishart"):
+            log_val = wishart_log_pdf(x_list, params, cov.split(","))
         else:
             log_val = dirichlet_log_pdf(x_list, param_list)
         val = log_val if op.endswith("log_pdf") else exp(log_val)
