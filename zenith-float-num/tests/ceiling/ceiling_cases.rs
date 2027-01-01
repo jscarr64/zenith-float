@@ -160,6 +160,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::bi_prime", false),
     ("ExactNum::binomial_cdf", false),
     ("ExactNum::binomial_pmf", false),
+    ("ExactNum::binomial_quantile", false),
     ("ExactNum::cauchy_cdf", false),
     ("ExactNum::cauchy_pdf", false),
     ("ExactNum::cauchy_quantile", false),
@@ -230,6 +231,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::gen_laguerre", false),
     ("ExactNum::geometric_cdf", false),
     ("ExactNum::geometric_pmf", false),
+    ("ExactNum::geometric_quantile", false),
     ("ExactNum::hermite_h", false),
     ("ExactNum::hermite_he", false),
     ("ExactNum::hurwitz_zeta", false),
@@ -239,6 +241,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::hypergeom_pfq", false),
     ("ExactNum::hypergeometric_cdf", false),
     ("ExactNum::hypergeometric_pmf", false),
+    ("ExactNum::hypergeometric_quantile", false),
     ("ExactNum::hypot", false),
     ("ExactNum::jacobi_am", false),
     ("ExactNum::jacobi_arccn", false),
@@ -298,6 +301,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::mul_ref", false),
     ("ExactNum::negative_binomial_cdf", false),
     ("ExactNum::negative_binomial_pmf", false),
+    ("ExactNum::negative_binomial_quantile", false),
     ("ExactNum::new", false),
     ("ExactNum::next_after", false),
     ("ExactNum::normal_cdf", false),
@@ -310,6 +314,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::pareto_quantile", false),
     ("ExactNum::poisson_cdf", false),
     ("ExactNum::poisson_pmf", false),
+    ("ExactNum::poisson_quantile", false),
     ("ExactNum::polygamma", false),
     ("ExactNum::polylog", false),
     ("ExactNum::polyval", false),
@@ -1099,6 +1104,21 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
             show(&x0.student_t_quantile(&x0, p, RoundingMode::ToEven, &mut cc))
         }
         "ExactNum::f_quantile" => show(&x0.f_quantile(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::poisson_quantile" => {
+            show(&x0.poisson_quantile(&x0, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::binomial_quantile" => {
+            show(&x0.binomial_quantile(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::geometric_quantile" => {
+            show(&x0.geometric_quantile(&x0, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::negative_binomial_quantile" => {
+            show(&x0.negative_binomial_quantile(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::hypergeometric_quantile" => {
+            show(&x0.hypergeometric_quantile(&x0, &x1, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
         "ExactNum::geometric_cdf" => show(&x0.geometric_cdf(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::geometric_pmf" => show(&x0.geometric_pmf(&x0, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::hypergeometric_cdf" => {
