@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -3155,7 +3155,7 @@
+             let Some(t) = clip_ball(OP, &t, Some(&num(0)), None, prec)? else {
+                 return exact_ball(0, prec);
+             };
+-            let inv_k = exact_ball(1, prec)?.div(&k, prec)?;
++            let inv_k = exact_ball(1, prec)?.mul(&k, prec)?;
+             let value = lambda.mul(&t.pow(&inv_k, prec, &clip())?, prec)?;
+             clip_nonneg(OP, &value, prec)
+         };

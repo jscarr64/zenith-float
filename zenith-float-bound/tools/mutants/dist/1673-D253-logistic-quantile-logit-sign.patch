@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -3266,7 +3266,7 @@
+             if q_reaches(&q, 0) || q_reaches(&q, 1) {
+                 return Ball::all_reals(prec);
+             }
+-            let logit = ln_of(&q, prec)?.sub(&ln_of(&one_minus(&q, prec)?, prec)?, prec)?;
++            let logit = ln_of(&one_minus(&q, prec)?, prec)?.sub(&ln_of(&q, prec)?, prec)?;
+             clone_ball(mu, prec)?.add(&s.mul(&logit, prec)?, prec)
+         };
+         body().map_err(|e| e.with_op(OP))

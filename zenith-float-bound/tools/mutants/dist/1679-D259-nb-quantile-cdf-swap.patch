@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -3883,7 +3883,7 @@
+                 return Ball::all_reals(prec);
+             };
+             discrete_quantile_range(OP, &q, 0, None, prec, |k| {
+-                Ball::negative_binomial_cdf(k, &r, &prob, prec, &clip())
++                Ball::negative_binomial_cdf(k, &prob, &r, prec, &clip())
+             })
+         };
+         body().map_err(|e| e.with_op(OP))

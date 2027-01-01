@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -3939,7 +3939,7 @@
+                 return count_ball(OP, u128::from(hi), prec);
+             }
+             discrete_quantile_range(OP, &q, lo, Some(hi), prec, |k| {
+-                Ball::hypergeometric_cdf(k, draws, successes, population, prec)
++                Ball::hypergeometric_cdf(k.saturating_add(1), draws, successes, population, prec)
+             })
+         };
+         body().map_err(|e| e.with_op(OP))

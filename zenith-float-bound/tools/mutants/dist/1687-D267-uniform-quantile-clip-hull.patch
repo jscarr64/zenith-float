@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -3103,7 +3103,7 @@
+                     return Err(domain(OP, "an endpoint pair has a >= b under Strict"));
+                 }
+                 return match (endpoints(OP, a, prec)?, endpoints(OP, b, prec)?) {
+-                    (Some((a_lo, _)), Some((_, b_hi))) => interval_ball(OP, &a_lo, &b_hi, prec),
++                    (Some((a_lo, _)), Some((_, _b_hi))) => interval_ball(OP, &a_lo, &a_lo, prec),
+                     _ => Ball::all_reals(prec),
+                 };
+             }

@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -3800,7 +3800,7 @@
+                 return count_ball(OP, u128::from(n), prec);
+             }
+             discrete_quantile_range(OP, &q, 0, Some(n), prec, |k| {
+-                Ball::binomial_cdf(k, n, &prob, prec, &clip())
++                Ball::binomial_cdf(k, n.saturating_sub(1), &prob, prec, &clip())
+             })
+         };
+         body().map_err(|e| e.with_op(OP))

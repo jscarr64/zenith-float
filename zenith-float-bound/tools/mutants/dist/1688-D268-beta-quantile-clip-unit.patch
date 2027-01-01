@@ -1,0 +1,15 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -3617,9 +3617,9 @@
+             if exact_point(&q, 1) {
+                 return exact_ball(1, prec);
+             }
+-            let (Some(alpha), Some(beta)) = (alpha, beta) else {
+-                return unit_ball(OP, prec);
+-            };
++            let (Some(alpha), Some(beta)) = (alpha, beta) else {
++                return Ball::all_reals(prec);
++            };
+             if endpoints(OP, &alpha, prec)?.is_none() || endpoints(OP, &beta, prec)?.is_none() {
+                 return unit_ball(OP, prec);
+             }

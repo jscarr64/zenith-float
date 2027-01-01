@@ -1,5 +1,6 @@
-//! Ball distribution densities, mass functions and CDFs (slices (a)/(b) of the
-//! ball-variants family, Jeff 2027-01-01): the twenty univariate `pdf`/`pmf` kernels
+//! Ball distribution densities, mass functions, CDFs and quantiles (slices
+//! (a)/(b)/(c) of the ball-variants family, Jeff 2027-01-01): the twenty univariate
+//! `pdf`/`pmf` kernels
 //! of `zenith-float-num` `dist.rs` enclosed over ball `x` and ball parameters by
 //! composition of the certified ball operations (arithmetic, elementary, gamma
 //! family), and the twenty CDFs on a ball incomplete gamma/beta substrate
@@ -8,8 +9,14 @@
 //! evaluated internally by directed corner evaluation of the correctly rounded num
 //! kernels (monotone in each argument); the public unregularized incomplete gammas
 //! are `P * Gamma` / `Q * Gamma` by composition, the unregularized function not
-//! being monotone in its shape. Quantiles (slice (c)) and the multivariate densities
-//! (slice (d)) are later slices. Univariate log densities are not part of the exact
+//! being monotone in its shape. Quantiles (slice (c)) are methods on the `q` ball:
+//! the elementary closed forms by composition, the inverse-special forms
+//! (normal/lognormal/gamma/chi-squared/beta/student-t/F) by a bracket certified
+//! against the ball CDF enclosures of slice (b) (the num quantile kernel only
+//! seeds the bracket; it is not correctly rounded, so no corner value of it is
+//! trusted), and the discrete forms as the exact `k` range whose ends are
+//! certified against the ball CDF enclosures. The multivariate densities
+//! (slice (d)) are a later slice. Univariate log densities are not part of the exact
 //! 66-kernel family and are not added here.
 //!
 //! Semantics. The result encloses the exact kernel's value at every point of the input
@@ -35,7 +42,8 @@
 //! guard width, so a kernel using `ln`/`exp`/`ln_gamma`/`pow` or the substrate is
 //! `Resource` when `prec + 64` exceeds `MAX_PRECISION` (the elementary/special
 //! ceiling), while the arithmetic-only kernels (`uniform_pdf`, `geometric_pmf`,
-//! `uniform_cdf`, `geometric_cdf`) answer at every valid `prec`. Densities are
+//! `uniform_cdf`, `geometric_cdf`, `uniform_quantile`, `geometric_quantile`)
+//! answer at every valid `prec`. Densities are
 //! intersected with `[0, inf)`, mass functions and CDFs with `[0, 1]`, which only
 //! tightens the enclosure. Radius is honest by construction; no tightness factor is
 //! claimed where composition or a hull loses correlation.
@@ -1523,6 +1531,14 @@ fn reg_gamma_ball(
         return unit_ball(op, prec);
     };
     let mut cc = consts(op)?;
+    // The clipped ball's outward endpoints can dip below 0 by the interval
+    // rounding; the corner argument is clamped back into the domain (the
+    // regularized ratio is monotone in x, so clamping only tightens).
+    let x_lo = if cmp(&x_lo, &num(0)) == Some(Ordering::Less) {
+        num(0)
+    } else {
+        x_lo
+    };
     let (lo_a, lo_x, hi_a, hi_x) = if upper {
         (&a_lo, &x_hi, &a_hi, &x_lo)
     } else {
@@ -1563,6 +1579,19 @@ fn betainc_ball(
         endpoints(op, &x, prec)?,
     ) else {
         return unit_ball(op, prec);
+    };
+    // As in reg_gamma_ball, the clipped ball's outward endpoints can leave
+    // [0, 1] by the interval rounding; clamp the corner arguments back
+    // into the domain (monotone in x, so clamping only tightens).
+    let x_lo = if cmp(&x_lo, &num(0)) == Some(Ordering::Less) {
+        num(0)
+    } else {
+        x_lo
+    };
+    let x_hi = if cmp(&x_hi, &num(1)) == Some(Ordering::Greater) {
+        num(1)
+    } else {
+        x_hi
     };
     let mut cc = consts(op)?;
     let l = a_hi.betainc(&b_lo, &x_lo, wp, RoundingMode::Down, &mut cc);
@@ -2585,6 +2614,1333 @@ impl Ball {
                     .ok_or_else(|| resource(OP, "count overflow"))?;
             }
             cdf_finish(OP, &sum, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+}
+
+/// The `q` ball of a quantile kernel, validated as a probability parameter
+/// (parameter validation of the distribution parameters themselves comes
+/// first, at the call site, mirroring the exact side): `Domain` under both
+/// policies when it misses `[0, 1]`, `Domain` under `Strict` and the clipped
+/// ball under `Clip` when it straddles an end.
+fn require_q(
+    op: &'static str,
+    q: &Ball,
+    prec: Precision,
+    policy: &DomainPolicy,
+) -> BoundResult<Ball> {
+    require_prob(op, q, prec, policy)
+}
+
+/// Whether the clipped `q` ball reaches the end `c` (`0` or `1`): its upper
+/// endpoint is `1`, or its lower endpoint is `0`. The exact point cases are
+/// answered before this is asked, so reaching an end here means the image
+/// includes values arbitrarily close to the support bound.
+fn q_reaches(q: &Ball, c: i64) -> bool {
+    let (lo, hi) = endpoint_signs(q, c);
+    if c == 0 {
+        lo == Ordering::Equal
+    } else {
+        hi == Ordering::Equal
+    }
+}
+
+/// `-ln(1 - q)` composed at `prec` (the caller checked `q` clear of `1`, so
+/// `-q` is clear of the `log1p` singularity at `-1`; `q` reaching `0` is
+/// regular and gives a ball containing `0`).
+fn neg_log1m_q(q: &Ball, prec: Precision) -> BoundResult<Ball> {
+    Ok(clone_ball(q, prec)?
+        .negated()
+        .log1p(prec, &clip())?
+        .negated())
+}
+
+/// `1 - x` at `prec`.
+fn one_minus(x: &Ball, prec: Precision) -> BoundResult<Ball> {
+    exact_ball(1, prec)?.sub(x, prec)
+}
+
+/// The exact half ball.
+fn half_ball(prec: Precision) -> BoundResult<Ball> {
+    exact_ball(1, prec)?.mul_2exp(-1, prec)
+}
+
+/// The midpoint of the clipped `q` ball as a seed probability, kept inside
+/// `(0, 1)`: the endpoint mean, or `1 / 2` when that mean is an end (a `q`
+/// ball reaching only one end still seeds from its interior mean).
+fn q_seed(op: &'static str, q: &Ball, prec: Precision) -> BoundResult<ExactNum> {
+    let half = num(1).ldexp_w(-1, 64, MID_RM);
+    match endpoints(op, q, prec)? {
+        Some((lo, hi)) => {
+            let mean = lo.add_full_prec(&hi).ldexp_w(-1, prec, MID_RM);
+            if cmp(&mean, &num(0)) == Some(Ordering::Greater)
+                && cmp(&mean, &num(1)) == Some(Ordering::Less)
+            {
+                Ok(mean)
+            } else {
+                Ok(half)
+            }
+        }
+        None => Ok(half),
+    }
+}
+
+/// A finite seed value, or the fallback when the num kernel answered a
+/// non-finite value at the seed point (the seed is never trusted; it only
+/// starts the certified bracket, so any finite start is sound).
+fn finite_seed(v: ExactNum, fallback: i64) -> ExactNum {
+    if v.is_nan() || v.is_inf() {
+        num(fallback)
+    } else {
+        v
+    }
+}
+
+/// The CDF enclosure at a point, as outward endpoints; an unbounded CDF ball
+/// (which the slice (b) finishes never produce) reads as the unit interval.
+fn cdf_endpoints(
+    op: &'static str,
+    cdf: &Ball,
+    prec: Precision,
+) -> BoundResult<(ExactNum, ExactNum)> {
+    match endpoints(op, cdf, prec)? {
+        Some(pair) => Ok(pair),
+        None => Ok((num(0), num(1))),
+    }
+}
+
+/// The precision at which bracket CDF decisions are evaluated: `prec + 64`
+/// where the CDF kernels' own `+64` guard still fits under the ceiling, so
+/// the undecidable bracket width stays far inside the `prec` scale even
+/// where the CDF enclosure radius is a square root of the working radius
+/// (student-t at the median); plain `prec` near the ceiling.
+fn decision_prec(prec: Precision) -> Precision {
+    match prec.checked_add(64) {
+        Some(dp) if dp.checked_add(64).is_some_and(|wp| wp <= MAX_PRECISION) => dp,
+        _ => prec,
+    }
+}
+
+/// The inverse-special quantile enclosure by a CDF-certified bracket. The
+/// bracket `[l, h]` is certified when the ball CDF at `h` (over the whole
+/// parameter balls) has lower endpoint at least `q_hi` -- every parameter
+/// value then has `CDF(h) >= q` for every `q` in the ball, so every quantile
+/// is at most `h` -- and the ball CDF at `l` has upper endpoint below `q_lo`
+/// -- every quantile is above `l`. A support bound certifies its side
+/// outright. The seed (a num quantile value at the midpoints) only starts
+/// the bracket: expansion by doubling certifies the ends, then bisection
+/// narrows the bracket (dyadic candidates, midpoint first, since a candidate
+/// whose CDF enclosure straddles the `q` ball decides nothing) until its
+/// width is at the `prec` scale or no candidate decision is possible, in
+/// which case the current certified bracket is the answer. The radius is
+/// therefore honest by construction and no tightness factor is claimed.
+/// Expansion past the representable range is the all-reals ball.
+fn bracket_quantile<F>(
+    op: &'static str,
+    q: &Ball,
+    seed: &ExactNum,
+    lo_bound: Option<&ExactNum>,
+    hi_bound: Option<&ExactNum>,
+    prec: Precision,
+    cdf: F,
+) -> BoundResult<Ball>
+where
+    F: Fn(&ExactNum) -> BoundResult<Ball>,
+{
+    let decision_prec = decision_prec(prec);
+    let Some((q_lo, q_hi)) = endpoints(op, q, prec)? else {
+        return Ball::all_reals(prec);
+    };
+    let seed = match (lo_bound, hi_bound) {
+        (Some(b), _) if cmp(seed, b) == Some(Ordering::Less) => num_value(b),
+        (_, Some(b)) if cmp(seed, b) == Some(Ordering::Greater) => num_value(b),
+        _ => num_value(seed),
+    };
+    let abs_seed = if seed.is_negative() && !seed.is_zero() {
+        num(0).sub_full_prec(&seed)
+    } else {
+        num_value(&seed)
+    };
+    let initial_step = if cmp(&abs_seed, &num(1)) == Some(Ordering::Less) {
+        num(1)
+    } else {
+        abs_seed.ldexp_w(-1, prec, MID_RM)
+    };
+    let mut step = num_value(&initial_step);
+    let clamp_lo = |v: ExactNum| match lo_bound {
+        Some(b) if cmp(&v, b) == Some(Ordering::Less) => num_value(b),
+        _ => v,
+    };
+    let clamp_hi = |v: ExactNum| match hi_bound {
+        Some(b) if cmp(&v, b) == Some(Ordering::Greater) => num_value(b),
+        _ => v,
+    };
+    let at_bound = |v: &ExactNum, bound: Option<&ExactNum>| match bound {
+        Some(b) => cmp(v, b) == Some(Ordering::Equal),
+        None => false,
+    };
+    let mut l = clamp_lo(seed.sub_full_prec(&step));
+    let mut h = clamp_hi(seed.add_full_prec(&step));
+    // Certify the upper end by doubling the step.
+    let mut expansions = 0usize;
+    loop {
+        if at_bound(&h, hi_bound) {
+            break;
+        }
+        let (cdf_lo, _) = cdf_endpoints(op, &cdf(&h)?, decision_prec)?;
+        if cmp(&cdf_lo, &q_hi) != Some(Ordering::Less) {
+            break;
+        }
+        expansions = expansions
+            .checked_add(1)
+            .ok_or_else(|| resource(op, "bracket"))?;
+        if expansions > 4096 || h.is_inf() || step.is_inf() {
+            return Ball::all_reals(prec);
+        }
+        step = step.ldexp_w(1, prec, MID_RM);
+        h = clamp_hi(seed.add_full_prec(&step));
+    }
+    // Certify the lower end by doubling the step.
+    let mut step = num_value(&initial_step);
+    let mut expansions = 0usize;
+    loop {
+        if at_bound(&l, lo_bound) {
+            break;
+        }
+        let (_, cdf_hi) = cdf_endpoints(op, &cdf(&l)?, decision_prec)?;
+        if cmp(&cdf_hi, &q_lo) == Some(Ordering::Less) {
+            break;
+        }
+        expansions = expansions
+            .checked_add(1)
+            .ok_or_else(|| resource(op, "bracket"))?;
+        if expansions > 4096 || l.is_inf() || step.is_inf() {
+            return Ball::all_reals(prec);
+        }
+        step = step.ldexp_w(1, prec, MID_RM);
+        l = clamp_lo(seed.sub_full_prec(&step));
+    }
+    // Bisect to the prec scale or an undecidable midpoint.
+    let prec_i64 = i64::try_from(prec).map_err(|_| resource(op, "prec"))?;
+    let cap = prec
+        .checked_add(256)
+        .ok_or_else(|| resource(op, "bracket"))?;
+    let mut iterations = 0usize;
+    loop {
+        iterations = iterations
+            .checked_add(1)
+            .ok_or_else(|| resource(op, "bracket"))?;
+        if iterations > cap {
+            break;
+        }
+        let width = h.sub_full_prec(&l);
+        if width.is_zero() {
+            break;
+        }
+        let scale_exp = match (l.exponent(), h.exponent()) {
+            (Some(a), Some(b)) => a.max(b),
+            (Some(a), None) => a,
+            (None, Some(b)) => b,
+            (None, None) => break,
+        };
+        if let Some(width_exp) = width.exponent() {
+            // Width at the prec - 24 relative scale: far inside the gold
+            // radius sanity (2^-90 relative at prec 128), without paying
+            // for bracket bits the enclosure radius does not need.
+            let target = scale_exp
+                .checked_sub(prec_i64)
+                .and_then(|v| v.checked_add(24));
+            if target.is_some_and(|t| width_exp <= t) {
+                break;
+            }
+        }
+        // Dyadic candidates, midpoint first: a candidate whose CDF
+        // enclosure straddles the q ball decides nothing (the seed itself
+        // is such a point, accurate far past prec), so the quarter and
+        // eighth points are tried before giving up; each decidable
+        // candidate narrows the certified bracket, and no decidable
+        // candidate means the bracket is at the undecidable width.
+        let mut progressed = false;
+        for (num_frac, den_shift) in [
+            (1i64, -1i64),
+            (1, -2),
+            (3, -2),
+            (1, -3),
+            (3, -3),
+            (5, -3),
+            (7, -3),
+        ] {
+            let offset = num_value(&width)
+                .mul_w(&num(num_frac), prec, MID_RM)
+                .ldexp_w(den_shift, prec, MID_RM);
+            let cand = l.add_full_prec(&offset);
+            if cmp(&cand, &l) != Some(Ordering::Greater) || cmp(&cand, &h) != Some(Ordering::Less) {
+                continue;
+            }
+            let (cdf_lo, cdf_hi) = cdf_endpoints(op, &cdf(&cand)?, decision_prec)?;
+            if cmp(&cdf_lo, &q_hi) != Some(Ordering::Less) {
+                h = cand;
+                progressed = true;
+                break;
+            } else if cmp(&cdf_hi, &q_lo) == Some(Ordering::Less) {
+                l = cand;
+                progressed = true;
+                break;
+            }
+        }
+        if !progressed {
+            break;
+        }
+    }
+    interval_ball(op, &l, &h, prec)
+}
+
+/// The discrete quantile enclosure as the exact `k` range `[k_lo, k_hi]`
+/// certified against the ball CDF enclosures: `k_hi` is the smallest count
+/// whose CDF enclosure lower endpoint reaches `q_hi` (every quantile is at
+/// most `k_hi`), or the support top where the support is bounded; `k_lo` is
+/// the smallest count whose CDF enclosure upper endpoint reaches `q_lo`
+/// (every smaller count has `CDF(k) < q` for every parameter and `q` value,
+/// so every quantile is at least `k_lo`), or the support bottom when `q`
+/// reaches `0`. The caller answered the exact `q` ends, the degenerate
+/// masses and the unbounded cases; a search that cannot certify an upper
+/// count inside the count type is the all-reals ball.
+fn discrete_quantile_range<F>(
+    op: &'static str,
+    q: &Ball,
+    support_lo: u64,
+    support_hi: Option<u64>,
+    prec: Precision,
+    cdf: F,
+) -> BoundResult<Ball>
+where
+    F: Fn(u64) -> BoundResult<Ball>,
+{
+    let Some((q_lo, q_hi)) = endpoints(op, q, prec)? else {
+        return Ball::all_reals(prec);
+    };
+    let reaches_hi = |k: u64| -> BoundResult<bool> {
+        let (cdf_lo, _) = cdf_endpoints(op, &cdf(k)?, prec)?;
+        Ok(cmp(&cdf_lo, &q_hi) != Some(Ordering::Less))
+    };
+    let reaches_lo = |k: u64| -> BoundResult<bool> {
+        let (_, cdf_hi) = cdf_endpoints(op, &cdf(k)?, prec)?;
+        Ok(cmp(&cdf_hi, &q_lo) != Some(Ordering::Less))
+    };
+    // The upper count: bisection inside a bounded support, doubling
+    // expansion then bisection on an unbounded one.
+    let k_hi = match support_hi {
+        Some(top) => {
+            if !reaches_hi(top)? {
+                top
+            } else {
+                let (mut lo, mut hi) = (support_lo, top);
+                while lo < hi {
+                    let mid = lo.midpoint(hi);
+                    if reaches_hi(mid)? {
+                        hi = mid;
+                    } else {
+                        lo = mid.checked_add(1).ok_or_else(|| resource(op, "count"))?;
+                    }
+                }
+                lo
+            }
+        }
+        None => {
+            if reaches_hi(support_lo)? {
+                support_lo
+            } else {
+                let mut below = support_lo;
+                let mut step = 1u64;
+                let mut expansions = 0usize;
+                let top = loop {
+                    expansions = expansions
+                        .checked_add(1)
+                        .ok_or_else(|| resource(op, "search"))?;
+                    if expansions > 128 {
+                        return Ball::all_reals(prec);
+                    }
+                    let Some(k) = below.checked_add(step) else {
+                        return Ball::all_reals(prec);
+                    };
+                    if reaches_hi(k)? {
+                        break k;
+                    }
+                    below = k;
+                    let Some(next) = step.checked_mul(2) else {
+                        return Ball::all_reals(prec);
+                    };
+                    step = next;
+                };
+                let (mut lo, mut hi) = (
+                    below.checked_add(1).ok_or_else(|| resource(op, "count"))?,
+                    top,
+                );
+                while lo < hi {
+                    let mid = lo.midpoint(hi);
+                    if reaches_hi(mid)? {
+                        hi = mid;
+                    } else {
+                        lo = mid.checked_add(1).ok_or_else(|| resource(op, "count"))?;
+                    }
+                }
+                lo
+            }
+        }
+    };
+    // The lower count: the support bottom when q reaches 0, else bisection
+    // in [support_lo, k_hi] (the upper count reaches q_lo on its CDF upper
+    // endpoint whenever it was certified, and a bounded support top has
+    // CDF exactly 1).
+    let k_lo = if cmp(&q_lo, &num(0)) == Some(Ordering::Equal) || reaches_lo(support_lo)? {
+        support_lo
+    } else {
+        let (mut lo, mut hi) = (
+            support_lo
+                .checked_add(1)
+                .ok_or_else(|| resource(op, "count"))?,
+            k_hi,
+        );
+        while lo < hi {
+            let mid = lo.midpoint(hi);
+            if reaches_lo(mid)? {
+                hi = mid;
+            } else {
+                lo = mid.checked_add(1).ok_or_else(|| resource(op, "count"))?;
+            }
+        }
+        lo
+    };
+    interval_ball(
+        op,
+        &ExactNum::from(u128::from(k_lo)),
+        &ExactNum::from(u128::from(k_hi)),
+        prec,
+    )
+}
+
+impl Ball {
+    /// Exponential quantile `-ln(1 - q) / lambda` (rate `lambda`) over the
+    /// `q` and `lambda` balls, by `-log1p(-q) / lambda`. `q = 0` is exactly
+    /// `0`; a `q` ball reaching `1` is the all-reals ball (the image is
+    /// unbounded above).
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `Domain` when a
+    /// parameter ball misses its valid set (both policies) or straddles its
+    /// boundary under `Strict` (parameters validated before `q`, as on the
+    /// exact side); under `Clip` a `lambda` ball reaching `0` is the
+    /// all-reals ball after the exact `q = 0` answer, and a `q` straddle is
+    /// clipped to `[0, 1]`; `Resource` at the ceiling (`prec + 64 >
+    /// MAX_PRECISION`), after the exact and unbounded answers.
+    pub fn exponential_quantile(
+        &self,
+        lambda: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::exponential_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let lambda = require_pos(OP, lambda, prec, policy)?;
+            let q = require_q(OP, self, prec, policy)?;
+            if exact_point(&q, 0) {
+                return exact_ball(0, prec);
+            }
+            let Some(lambda) = lambda else {
+                return Ball::all_reals(prec);
+            };
+            if q_reaches(&q, 1) {
+                return Ball::all_reals(prec);
+            }
+            let value = neg_log1m_q(&q, prec)?.div(&lambda, prec)?;
+            clip_nonneg(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Uniform quantile `a + q (b - a)` on `[a, b]` over the `q`, `a` and
+    /// `b` balls. Arithmetic only: answers at every valid `prec`. `q = 0`
+    /// is the `a` ball, `q = 1` the `b` ball.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `Domain` when no
+    /// pair `a < b` exists in the endpoint balls (both policies), some pair
+    /// has `a >= b` under `Strict`, or the `q` ball misses `[0, 1]` (both
+    /// policies) or straddles an end under `Strict`; under `Clip` a width
+    /// that can reach `0` encloses by the endpoint hull `[a_lo, b_hi]`
+    /// (the quantile of every valid pair lies in it) and a `q` straddle is
+    /// clipped to `[0, 1]`.
+    pub fn uniform_quantile(
+        &self,
+        a: &Ball,
+        b: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::uniform_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            if a.ge(b) == Tri::True {
+                return Err(domain(OP, "no pair a < b in the endpoint balls"));
+            }
+            let q = require_q(OP, self, prec, policy)?;
+            if exact_point(&q, 0) {
+                if a.lt(b) != Tri::True && is_strict(policy) {
+                    return Err(domain(OP, "an endpoint pair has a >= b under Strict"));
+                }
+                return clone_ball(a, prec);
+            }
+            if exact_point(&q, 1) {
+                if a.lt(b) != Tri::True && is_strict(policy) {
+                    return Err(domain(OP, "an endpoint pair has a >= b under Strict"));
+                }
+                return clone_ball(b, prec);
+            }
+            if a.lt(b) != Tri::True {
+                if is_strict(policy) {
+                    return Err(domain(OP, "an endpoint pair has a >= b under Strict"));
+                }
+                return match (endpoints(OP, a, prec)?, endpoints(OP, b, prec)?) {
+                    (Some((a_lo, _)), Some((_, b_hi))) => interval_ball(OP, &a_lo, &b_hi, prec),
+                    _ => Ball::all_reals(prec),
+                };
+            }
+            let width = clone_ball(b, prec)?.sub(a, prec)?;
+            let value = clone_ball(a, prec)?.add(&q.mul(&width, prec)?, prec)?;
+            match (endpoints(OP, a, prec)?, endpoints(OP, b, prec)?) {
+                (Some((a_lo, _)), Some((_, b_hi))) => {
+                    match clip_ball(OP, &value, Some(&a_lo), Some(&b_hi), prec)? {
+                        Some(v) => Ok(v),
+                        None => Ok(value),
+                    }
+                }
+                _ => Ok(value),
+            }
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Weibull quantile `lambda (-ln(1 - q))^(1 / k)` (shape `k`, scale
+    /// `lambda`) over the `q`, `k` and `lambda` balls. `q = 0` is exactly
+    /// `0`; a `q` ball reaching `1` is the all-reals ball.
+    ///
+    /// # Errors
+    /// As [`Ball::exponential_quantile`], with `k`/`lambda` the positive
+    /// parameters.
+    pub fn weibull_quantile(
+        &self,
+        k: &Ball,
+        lambda: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::weibull_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let k = require_pos(OP, k, prec, policy)?;
+            let lambda = require_pos(OP, lambda, prec, policy)?;
+            let q = require_q(OP, self, prec, policy)?;
+            if exact_point(&q, 0) {
+                return exact_ball(0, prec);
+            }
+            let (Some(k), Some(lambda)) = (k, lambda) else {
+                return Ball::all_reals(prec);
+            };
+            if q_reaches(&q, 1) {
+                return Ball::all_reals(prec);
+            }
+            let t = neg_log1m_q(&q, prec)?;
+            let Some(t) = clip_ball(OP, &t, Some(&num(0)), None, prec)? else {
+                return exact_ball(0, prec);
+            };
+            let inv_k = exact_ball(1, prec)?.div(&k, prec)?;
+            let value = lambda.mul(&t.pow(&inv_k, prec, &clip())?, prec)?;
+            clip_nonneg(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Rayleigh quantile `sigma sqrt(-2 ln(1 - q))` over the `q` and
+    /// `sigma` balls. `q = 0` is exactly `0`; a `q` ball reaching `1` is
+    /// the all-reals ball.
+    ///
+    /// # Errors
+    /// As [`Ball::exponential_quantile`], with `sigma` the positive
+    /// parameter.
+    pub fn rayleigh_quantile(
+        &self,
+        sigma: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::rayleigh_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let sigma = require_pos(OP, sigma, prec, policy)?;
+            let q = require_q(OP, self, prec, policy)?;
+            if exact_point(&q, 0) {
+                return exact_ball(0, prec);
+            }
+            let Some(sigma) = sigma else {
+                return Ball::all_reals(prec);
+            };
+            if q_reaches(&q, 1) {
+                return Ball::all_reals(prec);
+            }
+            let t = neg_log1m_q(&q, prec)?.mul_2exp(1, prec)?;
+            let Some(t) = clip_ball(OP, &t, Some(&num(0)), None, prec)? else {
+                return exact_ball(0, prec);
+            };
+            let value = sigma.mul(&t.sqrt(prec, &clip())?, prec)?;
+            clip_nonneg(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Pareto (type I) quantile `xm (1 - q)^(-1 / alpha)` over the `q`,
+    /// `xm` and `alpha` balls, by `xm exp(-ln(1 - q) / alpha)`. `q = 0` is
+    /// the `xm` ball (clipped to `[0, xm_hi]` when the `xm` ball reaches
+    /// `0` under `Clip`); a `q` ball reaching `1` is the all-reals ball.
+    ///
+    /// # Errors
+    /// As [`Ball::exponential_quantile`], with `xm`/`alpha` the positive
+    /// parameters.
+    pub fn pareto_quantile(
+        &self,
+        xm: &Ball,
+        alpha: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::pareto_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let xm_pos = require_pos(OP, xm, prec, policy)?;
+            let alpha = require_pos(OP, alpha, prec, policy)?;
+            let q = require_q(OP, self, prec, policy)?;
+            if exact_point(&q, 0) {
+                return match xm_pos {
+                    Some(v) => Ok(v),
+                    None => match clip_ball(OP, xm, Some(&num(0)), None, prec)? {
+                        Some(v) => Ok(v),
+                        None => Ball::all_reals(prec),
+                    },
+                };
+            }
+            let (Some(xm), Some(alpha)) = (xm_pos, alpha) else {
+                return Ball::all_reals(prec);
+            };
+            if q_reaches(&q, 1) {
+                return Ball::all_reals(prec);
+            }
+            let t = neg_log1m_q(&q, prec)?.div(&alpha, prec)?;
+            let value = xm.mul(&t.exp(prec)?, prec)?;
+            clip_nonneg(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Logistic quantile `mu + s ln(q / (1 - q))` over the `q`, `mu` and
+    /// `s` balls, by `ln q - ln(1 - q)`. A `q` ball reaching either end is
+    /// the all-reals ball (the image is unbounded on that side).
+    ///
+    /// # Errors
+    /// As [`Ball::exponential_quantile`], with `s` the positive parameter.
+    pub fn logistic_quantile(
+        &self,
+        mu: &Ball,
+        s: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::logistic_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let s = require_pos(OP, s, prec, policy)?;
+            let q = require_q(OP, self, prec, policy)?;
+            let Some(s) = s else {
+                return Ball::all_reals(prec);
+            };
+            if q_reaches(&q, 0) || q_reaches(&q, 1) {
+                return Ball::all_reals(prec);
+            }
+            let logit = ln_of(&q, prec)?.sub(&ln_of(&one_minus(&q, prec)?, prec)?, prec)?;
+            clone_ball(mu, prec)?.add(&s.mul(&logit, prec)?, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Laplace quantile `mu + b ln(2 q)` below the median and
+    /// `mu - b ln(2 (1 - q))` at and above it, over the `q`, `mu` and `b`
+    /// balls; a `q` ball straddling the median encloses by the hull of the
+    /// two branch formulas over the clipped halves. A `q` ball reaching
+    /// either end is the all-reals ball.
+    ///
+    /// # Errors
+    /// As [`Ball::exponential_quantile`], with `b` the positive parameter.
+    pub fn laplace_quantile(
+        &self,
+        mu: &Ball,
+        b: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::laplace_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let b = require_pos(OP, b, prec, policy)?;
+            let q = require_q(OP, self, prec, policy)?;
+            let Some(b) = b else {
+                return Ball::all_reals(prec);
+            };
+            if q_reaches(&q, 0) || q_reaches(&q, 1) {
+                return Ball::all_reals(prec);
+            }
+            let half = num(1).ldexp_w(-1, 64, MID_RM);
+            let (q_lo, q_hi) = match endpoints(OP, &q, prec)? {
+                Some(pair) => pair,
+                None => return Ball::all_reals(prec),
+            };
+            let lower = match clip_ball(OP, &q, None, Some(&half), prec)? {
+                Some(ql) if cmp(&q_lo, &half) == Some(Ordering::Less) => {
+                    let arg = ql.mul_2exp(1, prec)?;
+                    let offset = clone_ball(&b, prec)?.mul(&ln_of(&arg, prec)?, prec)?;
+                    Some(clone_ball(mu, prec)?.add(&offset, prec)?)
+                }
+                _ => None,
+            };
+            let upper = match clip_ball(OP, &q, Some(&half), None, prec)? {
+                Some(qh) if cmp(&q_hi, &half) != Some(Ordering::Less) => {
+                    let arg = one_minus(&qh, prec)?.mul_2exp(1, prec)?;
+                    let offset = clone_ball(&b, prec)?.mul(&ln_of(&arg, prec)?, prec)?;
+                    Some(clone_ball(mu, prec)?.sub(&offset, prec)?)
+                }
+                _ => None,
+            };
+            match (lower, upper) {
+                (Some(l), Some(u)) => hull_balls(OP, &l, &u, prec),
+                (Some(v), None) | (None, Some(v)) => Ok(v),
+                (None, None) => Ball::all_reals(prec),
+            }
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Cauchy quantile `x0 + gamma tan(pi (q - 1 / 2))` over the `q`, `x0`
+    /// and `gamma` balls. A `q` ball reaching either end is the all-reals
+    /// ball.
+    ///
+    /// # Errors
+    /// As [`Ball::exponential_quantile`], with `gamma` the positive
+    /// parameter.
+    pub fn cauchy_quantile(
+        &self,
+        x0: &Ball,
+        gamma: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::cauchy_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let gamma = require_pos(OP, gamma, prec, policy)?;
+            let q = require_q(OP, self, prec, policy)?;
+            let Some(gamma) = gamma else {
+                return Ball::all_reals(prec);
+            };
+            if q_reaches(&q, 0) || q_reaches(&q, 1) {
+                return Ball::all_reals(prec);
+            }
+            let shifted = clone_ball(&q, prec)?.sub(&half_ball(prec)?, prec)?;
+            let arg = const_of(OP, &Constant::Pi, prec)?.mul(&shifted, prec)?;
+            let value = gamma.mul(&arg.tan(prec, &clip())?, prec)?;
+            clone_ball(x0, prec)?.add(&value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+}
+
+impl Ball {
+    /// Normal quantile `mu + sigma Phi^-1(q)` over the `q`, `mu` and
+    /// `sigma` balls, by a bracket certified against [`Ball::normal_cdf`]
+    /// enclosures (the num `normal_quantile` value at the midpoints only
+    /// seeds the bracket). A `q` ball reaching either end is the all-reals
+    /// ball.
+    ///
+    /// # Errors
+    /// As [`Ball::exponential_quantile`], with `sigma` the positive
+    /// parameter; an unbounded parameter ball is the all-reals ball.
+    pub fn normal_quantile(
+        &self,
+        mu: &Ball,
+        sigma: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::normal_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let sigma = require_pos(OP, sigma, prec, policy)?;
+            let q = require_q(OP, self, prec, policy)?;
+            let Some(sigma) = sigma else {
+                return Ball::all_reals(prec);
+            };
+            if q_reaches(&q, 0) || q_reaches(&q, 1) {
+                return Ball::all_reals(prec);
+            }
+            if endpoints(OP, mu, prec)?.is_none() || endpoints(OP, &sigma, prec)?.is_none() {
+                return Ball::all_reals(prec);
+            }
+            let wp = working_prec(OP, prec)?;
+            let mut cc = consts(OP)?;
+            let seed = finite_seed(
+                q_seed(OP, &q, prec)?.normal_quantile(mu.mid(), sigma.mid(), wp, MID_RM, &mut cc),
+                0,
+            );
+            bracket_quantile(OP, &q, &seed, None, None, prec, |x| {
+                point_ball(x, decision_prec(prec))?.normal_cdf(
+                    mu,
+                    &sigma,
+                    decision_prec(prec),
+                    &clip(),
+                )
+            })
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Log-normal quantile `exp(mu + sigma Phi^-1(q))` over the `q`, `mu`
+    /// and `sigma` balls, by a bracket certified against
+    /// [`Ball::lognormal_cdf`] enclosures. `q = 0` is exactly `0`; a `q`
+    /// ball reaching `1` is the all-reals ball.
+    ///
+    /// # Errors
+    /// As [`Ball::normal_quantile`].
+    pub fn lognormal_quantile(
+        &self,
+        mu: &Ball,
+        sigma: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::lognormal_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let sigma = require_pos(OP, sigma, prec, policy)?;
+            let q = require_q(OP, self, prec, policy)?;
+            if exact_point(&q, 0) {
+                return exact_ball(0, prec);
+            }
+            let Some(sigma) = sigma else {
+                return Ball::all_reals(prec);
+            };
+            if q_reaches(&q, 1) {
+                return Ball::all_reals(prec);
+            }
+            if endpoints(OP, mu, prec)?.is_none() || endpoints(OP, &sigma, prec)?.is_none() {
+                return Ball::all_reals(prec);
+            }
+            let wp = working_prec(OP, prec)?;
+            let mut cc = consts(OP)?;
+            let seed = finite_seed(
+                q_seed(OP, &q, prec)?.lognormal_quantile(
+                    mu.mid(),
+                    sigma.mid(),
+                    wp,
+                    MID_RM,
+                    &mut cc,
+                ),
+                1,
+            );
+            let value = bracket_quantile(OP, &q, &seed, Some(&num(0)), None, prec, |x| {
+                point_ball(x, decision_prec(prec))?.lognormal_cdf(
+                    mu,
+                    &sigma,
+                    decision_prec(prec),
+                    &clip(),
+                )
+            })?;
+            clip_nonneg(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Gamma quantile, the inverse of `P(alpha, x / beta) = q` (scale
+    /// `beta`), over the `q`, `alpha` and `beta` balls, by a bracket
+    /// certified against [`Ball::gamma_cdf`] enclosures. `q = 0` is
+    /// exactly `0`; a `q` ball reaching `1` is the all-reals ball.
+    ///
+    /// # Errors
+    /// As [`Ball::normal_quantile`], with `alpha`/`beta` the positive
+    /// parameters.
+    pub fn gamma_quantile(
+        &self,
+        alpha: &Ball,
+        beta: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::gamma_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let alpha = require_pos(OP, alpha, prec, policy)?;
+            let beta = require_pos(OP, beta, prec, policy)?;
+            let q = require_q(OP, self, prec, policy)?;
+            if exact_point(&q, 0) {
+                return exact_ball(0, prec);
+            }
+            let (Some(alpha), Some(beta)) = (alpha, beta) else {
+                return Ball::all_reals(prec);
+            };
+            if q_reaches(&q, 1) {
+                return Ball::all_reals(prec);
+            }
+            if endpoints(OP, &alpha, prec)?.is_none() || endpoints(OP, &beta, prec)?.is_none() {
+                return Ball::all_reals(prec);
+            }
+            let wp = working_prec(OP, prec)?;
+            let mut cc = consts(OP)?;
+            let seed = finite_seed(
+                q_seed(OP, &q, prec)?.gamma_quantile(alpha.mid(), beta.mid(), wp, MID_RM, &mut cc),
+                1,
+            );
+            let value = bracket_quantile(OP, &q, &seed, Some(&num(0)), None, prec, |x| {
+                point_ball(x, decision_prec(prec))?.gamma_cdf(
+                    &alpha,
+                    &beta,
+                    decision_prec(prec),
+                    &clip(),
+                )
+            })?;
+            clip_nonneg(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Chi-squared quantile, the inverse of `P(k / 2, x / 2) = q`, over
+    /// the `q` and `k` balls, by a bracket certified against
+    /// [`Ball::chi_squared_cdf`] enclosures. `q = 0` is exactly `0`; a `q`
+    /// ball reaching `1` is the all-reals ball.
+    ///
+    /// # Errors
+    /// As [`Ball::normal_quantile`], with `k` the positive parameter.
+    pub fn chi_squared_quantile(
+        &self,
+        k: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::chi_squared_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let k = require_pos(OP, k, prec, policy)?;
+            let q = require_q(OP, self, prec, policy)?;
+            if exact_point(&q, 0) {
+                return exact_ball(0, prec);
+            }
+            let Some(k) = k else {
+                return Ball::all_reals(prec);
+            };
+            if q_reaches(&q, 1) {
+                return Ball::all_reals(prec);
+            }
+            if endpoints(OP, &k, prec)?.is_none() {
+                return Ball::all_reals(prec);
+            }
+            let wp = working_prec(OP, prec)?;
+            let mut cc = consts(OP)?;
+            let seed = finite_seed(
+                q_seed(OP, &q, prec)?.chi_squared_quantile(k.mid(), wp, MID_RM, &mut cc),
+                1,
+            );
+            let value = bracket_quantile(OP, &q, &seed, Some(&num(0)), None, prec, |x| {
+                point_ball(x, decision_prec(prec))?.chi_squared_cdf(
+                    &k,
+                    decision_prec(prec),
+                    &clip(),
+                )
+            })?;
+            clip_nonneg(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Beta quantile, the inverse of `I_x(alpha, beta) = q`, over the `q`,
+    /// `alpha` and `beta` balls, by a bracket certified against
+    /// [`Ball::beta_cdf`] enclosures inside the support `[0, 1]`. `q = 0`
+    /// is exactly `0`, `q = 1` exactly `1`; a parameter ball reaching `0`
+    /// under `Clip` is the unit hull (the support is bounded).
+    ///
+    /// # Errors
+    /// As [`Ball::normal_quantile`], with `alpha`/`beta` the positive
+    /// parameters and the bounded answer at a boundary straddle.
+    pub fn beta_quantile(
+        &self,
+        alpha: &Ball,
+        beta: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::beta_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let alpha = require_pos(OP, alpha, prec, policy)?;
+            let beta = require_pos(OP, beta, prec, policy)?;
+            let q = require_q(OP, self, prec, policy)?;
+            if exact_point(&q, 0) {
+                return exact_ball(0, prec);
+            }
+            if exact_point(&q, 1) {
+                return exact_ball(1, prec);
+            }
+            let (Some(alpha), Some(beta)) = (alpha, beta) else {
+                return unit_ball(OP, prec);
+            };
+            if endpoints(OP, &alpha, prec)?.is_none() || endpoints(OP, &beta, prec)?.is_none() {
+                return unit_ball(OP, prec);
+            }
+            let wp = working_prec(OP, prec)?;
+            let mut cc = consts(OP)?;
+            let seed = finite_seed(
+                q_seed(OP, &q, prec)?.beta_quantile(alpha.mid(), beta.mid(), wp, MID_RM, &mut cc),
+                0,
+            );
+            let seed = if cmp(&seed, &num(0)) == Some(Ordering::Greater)
+                && cmp(&seed, &num(1)) == Some(Ordering::Less)
+            {
+                seed
+            } else {
+                num(1).ldexp_w(-1, 64, MID_RM)
+            };
+            let value = bracket_quantile(OP, &q, &seed, Some(&num(0)), Some(&num(1)), prec, |x| {
+                point_ball(x, decision_prec(prec))?.beta_cdf(
+                    &alpha,
+                    &beta,
+                    decision_prec(prec),
+                    &clip(),
+                )
+            })?;
+            clip_unit(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Student-`t` quantile with `nu` degrees of freedom over the `q` and
+    /// `nu` balls, by a bracket certified against [`Ball::student_t_cdf`]
+    /// enclosures. A `q` ball reaching either end is the all-reals ball.
+    ///
+    /// # Errors
+    /// As [`Ball::normal_quantile`], with `nu` the positive parameter.
+    pub fn student_t_quantile(
+        &self,
+        nu: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::student_t_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let nu = require_pos(OP, nu, prec, policy)?;
+            let q = require_q(OP, self, prec, policy)?;
+            let Some(nu) = nu else {
+                return Ball::all_reals(prec);
+            };
+            if q_reaches(&q, 0) || q_reaches(&q, 1) {
+                return Ball::all_reals(prec);
+            }
+            if endpoints(OP, &nu, prec)?.is_none() {
+                return Ball::all_reals(prec);
+            }
+            let wp = working_prec(OP, prec)?;
+            let mut cc = consts(OP)?;
+            let seed = finite_seed(
+                q_seed(OP, &q, prec)?.student_t_quantile(nu.mid(), wp, MID_RM, &mut cc),
+                0,
+            );
+            bracket_quantile(OP, &q, &seed, None, None, prec, |x| {
+                point_ball(x, decision_prec(prec))?.student_t_cdf(&nu, decision_prec(prec), &clip())
+            })
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// F-distribution quantile, the inverse of
+    /// `I_{d1 x / (d1 x + d2)}(d1 / 2, d2 / 2) = q`, over the `q`, `d1`
+    /// and `d2` balls, by a bracket certified against [`Ball::f_cdf`]
+    /// enclosures. `q = 0` is exactly `0`; a `q` ball reaching `1` is the
+    /// all-reals ball.
+    ///
+    /// # Errors
+    /// As [`Ball::normal_quantile`], with `d1`/`d2` the positive
+    /// parameters.
+    pub fn f_quantile(
+        &self,
+        d1: &Ball,
+        d2: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::f_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let d1 = require_pos(OP, d1, prec, policy)?;
+            let d2 = require_pos(OP, d2, prec, policy)?;
+            let q = require_q(OP, self, prec, policy)?;
+            if exact_point(&q, 0) {
+                return exact_ball(0, prec);
+            }
+            let (Some(d1), Some(d2)) = (d1, d2) else {
+                return Ball::all_reals(prec);
+            };
+            if q_reaches(&q, 1) {
+                return Ball::all_reals(prec);
+            }
+            if endpoints(OP, &d1, prec)?.is_none() || endpoints(OP, &d2, prec)?.is_none() {
+                return Ball::all_reals(prec);
+            }
+            let wp = working_prec(OP, prec)?;
+            let mut cc = consts(OP)?;
+            let seed = finite_seed(
+                q_seed(OP, &q, prec)?.f_quantile(d1.mid(), d2.mid(), wp, MID_RM, &mut cc),
+                1,
+            );
+            let value = bracket_quantile(OP, &q, &seed, Some(&num(0)), None, prec, |x| {
+                point_ball(x, decision_prec(prec))?.f_cdf(&d1, &d2, decision_prec(prec), &clip())
+            })?;
+            clip_nonneg(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+}
+
+impl Ball {
+    /// Poisson quantile over the `q` and `lambda` balls: the exact `k`
+    /// range enclosing the smallest integer `k >= 0` with
+    /// `poisson_cdf(k, lambda) >= q` for every `q` and `lambda` value in
+    /// the balls (the generalized inverse, no interpolation), certified
+    /// against [`Ball::poisson_cdf`] enclosures. `q = 0` and the
+    /// degenerate `lambda = 0` mass are exactly `0`; a `q` ball reaching
+    /// `1` with a non-degenerate `lambda` ball is the all-reals ball.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `Domain` when
+    /// the `lambda` ball misses `[0, inf)` (both policies) or straddles
+    /// `0` under `Strict` (under `Clip` it is clipped to `[0, inf)`), or
+    /// the `q` ball misses `[0, 1]` (both policies) or straddles an end
+    /// under `Strict` (under `Clip` it is clipped), parameters validated
+    /// before `q`; `Resource` at the ceiling, after the exact and
+    /// unbounded answers.
+    pub fn poisson_quantile(
+        &self,
+        lambda: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::poisson_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let (lo, hi) = endpoint_signs(lambda, 0);
+            if hi == Ordering::Less {
+                return Err(domain(OP, "a lambda ball misses [0, inf)"));
+            }
+            let lambda = if lo == Ordering::Less {
+                if is_strict(policy) {
+                    return Err(domain(OP, "a lambda ball straddles 0 under Strict"));
+                }
+                match clip_ball(OP, lambda, Some(&num(0)), None, prec)? {
+                    Some(b) => b,
+                    None => return Err(domain(OP, "a lambda ball misses [0, inf)")),
+                }
+            } else {
+                clone_ball(lambda, prec)?
+            };
+            let q = require_q(OP, self, prec, policy)?;
+            if exact_point(&q, 0) || exact_point(&lambda, 0) {
+                return exact_ball(0, prec);
+            }
+            if q_reaches(&q, 1) {
+                return Ball::all_reals(prec);
+            }
+            discrete_quantile_range(OP, &q, 0, None, prec, |k| {
+                Ball::poisson_cdf(k, &lambda, prec, &clip())
+            })
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Binomial quantile over the `q` ball, the exact count `n` and the
+    /// `prob` ball: the exact `k` range enclosing the smallest integer
+    /// `0 <= k <= n` with `binomial_cdf(k, n, prob) >= q`, certified
+    /// against [`Ball::binomial_cdf`] enclosures. `q = 0` and the
+    /// degenerate `prob = 0` mass are exactly `0`; `q = 1` and the
+    /// degenerate `prob = 1` mass are exactly `n` (the `q = 0` answer
+    /// first, as on the exact side).
+    ///
+    /// # Errors
+    /// As [`Ball::poisson_quantile`], with `prob` the probability
+    /// parameter.
+    pub fn binomial_quantile(
+        &self,
+        n: u64,
+        prob: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::binomial_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let prob = require_prob(OP, prob, prec, policy)?;
+            let q = require_q(OP, self, prec, policy)?;
+            if exact_point(&q, 0) || exact_point(&prob, 0) {
+                return exact_ball(0, prec);
+            }
+            if exact_point(&q, 1) || exact_point(&prob, 1) {
+                return count_ball(OP, u128::from(n), prec);
+            }
+            discrete_quantile_range(OP, &q, 0, Some(n), prec, |k| {
+                Ball::binomial_cdf(k, n, &prob, prec, &clip())
+            })
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Geometric quantile over the `q` and `prob` balls (failures before
+    /// the first success): the exact `k` range enclosing the smallest
+    /// integer `k >= 0` with `geometric_cdf(k, prob) >= q`, certified
+    /// against [`Ball::geometric_cdf`] enclosures. Arithmetic only:
+    /// answers at every valid `prec`. `q = 0` and the degenerate
+    /// `prob = 1` mass are exactly `0`; `prob = 0`, a `prob` ball
+    /// reaching `0` with `q` above `0`, and a `q` ball reaching `1` are
+    /// the all-reals ball (no finite `k` reaches `q`).
+    ///
+    /// # Errors
+    /// As [`Ball::poisson_quantile`], with `prob` the probability
+    /// parameter and no ceiling.
+    pub fn geometric_quantile(
+        &self,
+        prob: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::geometric_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let prob = require_prob(OP, prob, prec, policy)?;
+            let q = require_q(OP, self, prec, policy)?;
+            if exact_point(&q, 0) || exact_point(&prob, 1) {
+                return exact_ball(0, prec);
+            }
+            if exact_point(&prob, 0)
+                || endpoint_signs(&prob, 0).0 == Ordering::Equal
+                || q_reaches(&q, 1)
+            {
+                return Ball::all_reals(prec);
+            }
+            discrete_quantile_range(OP, &q, 0, None, prec, |k| {
+                Ball::geometric_cdf(k, &prob, prec, &clip())
+            })
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Negative-binomial quantile over the `q`, `r` and `prob` balls
+    /// (failures before the `r`-th success, `r > 0` real): the exact `k`
+    /// range enclosing the smallest integer `k >= 0` with
+    /// `negative_binomial_cdf(k, r, prob) >= q`, certified against
+    /// [`Ball::negative_binomial_cdf`] enclosures. `q = 0` and the
+    /// degenerate `prob = 1` mass are exactly `0`; `prob = 0`, a `prob`
+    /// ball reaching `0` with `q` above `0`, an `r` ball reaching `0`
+    /// under `Clip`, and a `q` ball reaching `1` are the all-reals ball.
+    ///
+    /// # Errors
+    /// As [`Ball::poisson_quantile`], with `r` the positive parameter and
+    /// `prob` the probability parameter.
+    pub fn negative_binomial_quantile(
+        &self,
+        r: &Ball,
+        prob: &Ball,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::negative_binomial_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let r = require_pos(OP, r, prec, policy)?;
+            let prob = require_prob(OP, prob, prec, policy)?;
+            let q = require_q(OP, self, prec, policy)?;
+            if exact_point(&q, 0) || exact_point(&prob, 1) {
+                return exact_ball(0, prec);
+            }
+            if exact_point(&prob, 0)
+                || endpoint_signs(&prob, 0).0 == Ordering::Equal
+                || q_reaches(&q, 1)
+            {
+                return Ball::all_reals(prec);
+            }
+            let Some(r) = r else {
+                return Ball::all_reals(prec);
+            };
+            discrete_quantile_range(OP, &q, 0, None, prec, |k| {
+                Ball::negative_binomial_cdf(k, &r, &prob, prec, &clip())
+            })
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Hypergeometric quantile over the `q` ball and the exact counts
+    /// (successes in `draws` draws without replacement from a
+    /// `population` holding `successes` success items): the exact `k`
+    /// range enclosing the smallest support integer `k` with
+    /// `hypergeometric_cdf(k, draws, successes, population) >= q`,
+    /// certified against [`Ball::hypergeometric_cdf`] enclosures (its
+    /// term cap applies, so a huge support is a stated `Resource`).
+    /// `q = 0` is exactly the support bottom, `q = 1` exactly the support
+    /// top.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `Domain` when
+    /// `successes > population` or `draws > population`, or the `q` ball
+    /// misses `[0, 1]` (both policies) or straddles an end under
+    /// `Strict` (under `Clip` it is clipped), counts validated before
+    /// `q`; `Resource` at the ceiling or past the CDF term cap, after
+    /// the exact `q` ends.
+    pub fn hypergeometric_quantile(
+        &self,
+        draws: u64,
+        successes: u64,
+        population: u64,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "Ball::hypergeometric_quantile";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            if successes > population || draws > population {
+                return Err(domain(OP, "successes or draws above population"));
+            }
+            let q = require_q(OP, self, prec, policy)?;
+            let failures = population
+                .checked_sub(successes)
+                .ok_or_else(|| resource(OP, "count overflow"))?;
+            let lo = if draws >= failures {
+                draws
+                    .checked_sub(failures)
+                    .ok_or_else(|| resource(OP, "count overflow"))?
+            } else {
+                0
+            };
+            let hi = draws.min(successes);
+            if exact_point(&q, 0) {
+                return count_ball(OP, u128::from(lo), prec);
+            }
+            if exact_point(&q, 1) {
+                return count_ball(OP, u128::from(hi), prec);
+            }
+            discrete_quantile_range(OP, &q, lo, Some(hi), prec, |k| {
+                Ball::hypergeometric_cdf(k, draws, successes, population, prec)
+            })
         };
         body().map_err(|e| e.with_op(OP))
     }

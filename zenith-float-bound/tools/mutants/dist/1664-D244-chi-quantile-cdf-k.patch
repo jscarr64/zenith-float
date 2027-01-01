@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -3557,7 +3557,7 @@
+             );
+             let value = bracket_quantile(OP, &q, &seed, Some(&num(0)), None, prec, |x| {
+                 point_ball(x, decision_prec(prec))?.chi_squared_cdf(
+-                    &k,
++                    &q,
+                     decision_prec(prec),
+                     &clip(),
+                 )

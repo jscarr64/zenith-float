@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -3054,7 +3054,7 @@
+             if q_reaches(&q, 1) {
+                 return Ball::all_reals(prec);
+             }
+-            let value = neg_log1m_q(&q, prec)?.div(&lambda, prec)?;
++            let value = neg_log1m_q(&q, prec)?.mul(&lambda, prec)?;
+             clip_nonneg(OP, &value, prec)
+         };
+         body().map_err(|e| e.with_op(OP))

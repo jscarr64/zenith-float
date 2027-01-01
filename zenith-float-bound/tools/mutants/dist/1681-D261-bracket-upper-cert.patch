@@ -1,0 +1,13 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -2788,8 +2788,8 @@
+         if at_bound(&h, hi_bound) {
+             break;
+         }
+-        let (cdf_lo, _) = cdf_endpoints(op, &cdf(&h)?, decision_prec)?;
+-        if cmp(&cdf_lo, &q_hi) != Some(Ordering::Less) {
++        let (_, cdf_lo) = cdf_endpoints(op, &cdf(&h)?, decision_prec)?;
++        if cmp(&cdf_lo, &q_hi) != Some(Ordering::Less) {
+             break;
+         }
+         expansions = expansions

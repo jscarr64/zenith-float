@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -3189,7 +3189,7 @@
+             if q_reaches(&q, 1) {
+                 return Ball::all_reals(prec);
+             }
+-            let t = neg_log1m_q(&q, prec)?.mul_2exp(1, prec)?;
++            let t = neg_log1m_q(&q, prec)?.mul_2exp(-1, prec)?;
+             let Some(t) = clip_ball(OP, &t, Some(&num(0)), None, prec)? else {
+                 return exact_ball(0, prec);
+             };

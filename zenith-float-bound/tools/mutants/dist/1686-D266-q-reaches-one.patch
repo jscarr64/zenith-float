@@ -1,0 +1,19 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -2639,11 +2639,11 @@
+ /// includes values arbitrarily close to the support bound.
+ fn q_reaches(q: &Ball, c: i64) -> bool {
+     let (lo, hi) = endpoint_signs(q, c);
+-    if c == 0 {
+-        lo == Ordering::Equal
+-    } else {
+-        hi == Ordering::Equal
+-    }
++    if c == 0 {
++        lo == Ordering::Equal
++    } else {
++        hi == Ordering::Greater
++    }
+ }
+ 
+ /// `-ln(1 - q)` composed at `prec` (the caller checked `q` clear of `1`, so
