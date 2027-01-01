@@ -1,9 +1,9 @@
-//! Ball distribution pdf/pmf/CDF rows (`src/dist.rs`, slices (a)/(b)).
+//! Ball distribution pdf/pmf/CDF/quantile rows (`src/dist.rs`, slices (a)/(b)/(c)).
 //! Oracle: tests/goldens/slices/dist/dist_rows.txt (scripts/gen_dist_goldens.py:
 //! mpmath at 80 digits from the definitions, exact dyadic inputs, 256-bit values),
 //! plus hand rows for parameter validation, support straddles, singularities, CDF
-//! degenerate masses and the precision ceiling.
-//! COVERS: Ball::normal_pdf, Ball::gamma_pdf, Ball::beta_pdf, Ball::chi_squared_pdf, Ball::student_t_pdf, Ball::exponential_pdf, Ball::uniform_pdf, Ball::f_pdf, Ball::weibull_pdf, Ball::lognormal_pdf, Ball::cauchy_pdf, Ball::laplace_pdf, Ball::logistic_pdf, Ball::pareto_pdf, Ball::rayleigh_pdf, Ball::poisson_pmf, Ball::binomial_pmf, Ball::geometric_pmf, Ball::negative_binomial_pmf, Ball::hypergeometric_pmf, Ball::gammainc, Ball::gammainc_upper, Ball::betainc, Ball::normal_cdf, Ball::gamma_cdf, Ball::beta_cdf, Ball::chi_squared_cdf, Ball::student_t_cdf, Ball::exponential_cdf, Ball::uniform_cdf, Ball::f_cdf, Ball::weibull_cdf, Ball::lognormal_cdf, Ball::cauchy_cdf, Ball::laplace_cdf, Ball::logistic_cdf, Ball::pareto_cdf, Ball::rayleigh_cdf, Ball::poisson_cdf, Ball::binomial_cdf, Ball::geometric_cdf, Ball::negative_binomial_cdf, Ball::hypergeometric_cdf
+//! degenerate masses, quantile `q` ends and ball-input ranges, and the precision ceiling.
+//! COVERS: Ball::normal_pdf, Ball::gamma_pdf, Ball::beta_pdf, Ball::chi_squared_pdf, Ball::student_t_pdf, Ball::exponential_pdf, Ball::uniform_pdf, Ball::f_pdf, Ball::weibull_pdf, Ball::lognormal_pdf, Ball::cauchy_pdf, Ball::laplace_pdf, Ball::logistic_pdf, Ball::pareto_pdf, Ball::rayleigh_pdf, Ball::poisson_pmf, Ball::binomial_pmf, Ball::geometric_pmf, Ball::negative_binomial_pmf, Ball::hypergeometric_pmf, Ball::gammainc, Ball::gammainc_upper, Ball::betainc, Ball::normal_cdf, Ball::gamma_cdf, Ball::beta_cdf, Ball::chi_squared_cdf, Ball::student_t_cdf, Ball::exponential_cdf, Ball::uniform_cdf, Ball::f_cdf, Ball::weibull_cdf, Ball::lognormal_cdf, Ball::cauchy_cdf, Ball::laplace_cdf, Ball::logistic_cdf, Ball::pareto_cdf, Ball::rayleigh_cdf, Ball::poisson_cdf, Ball::binomial_cdf, Ball::geometric_cdf, Ball::negative_binomial_cdf, Ball::hypergeometric_cdf, Ball::normal_quantile, Ball::gamma_quantile, Ball::beta_quantile, Ball::chi_squared_quantile, Ball::student_t_quantile, Ball::exponential_quantile, Ball::uniform_quantile, Ball::f_quantile, Ball::weibull_quantile, Ball::lognormal_quantile, Ball::cauchy_quantile, Ball::laplace_quantile, Ball::logistic_quantile, Ball::pareto_quantile, Ball::rayleigh_quantile, Ball::poisson_quantile, Ball::binomial_quantile, Ball::geometric_quantile, Ball::negative_binomial_quantile, Ball::hypergeometric_quantile
 
 use std::fs;
 use std::path::PathBuf;
@@ -18,7 +18,7 @@ use zenith_float_bound::MAX_PRECISION;
 use zenith_float_num::{ExactNum, RoundingMode};
 
 const PREC: usize = 128;
-const GOLD_ROWS: usize = 172;
+const GOLD_ROWS: usize = 252;
 
 fn rat(n: i64, d: i64) -> ExactNum {
     ExactNum::from(n).div(&ExactNum::from(d), 256, RoundingMode::ToEven)
@@ -209,6 +209,28 @@ fn call(
         "negative_binomial_cdf" => Ball::negative_binomial_cdf(count(x)?, &ab, &bb, p, &pol),
         "hypergeometric_cdf" => {
             Ball::hypergeometric_cdf(count(x)?, count(a)?, count(b)?, count(c)?, p)
+        }
+        "normal_quantile" => xb.normal_quantile(&ab, &bb, p, &pol),
+        "gamma_quantile" => xb.gamma_quantile(&ab, &bb, p, &pol),
+        "beta_quantile" => xb.beta_quantile(&ab, &bb, p, &pol),
+        "chi_squared_quantile" => xb.chi_squared_quantile(&ab, p, &pol),
+        "student_t_quantile" => xb.student_t_quantile(&ab, p, &pol),
+        "exponential_quantile" => xb.exponential_quantile(&ab, p, &pol),
+        "uniform_quantile" => xb.uniform_quantile(&ab, &bb, p, &pol),
+        "f_quantile" => xb.f_quantile(&ab, &bb, p, &pol),
+        "weibull_quantile" => xb.weibull_quantile(&ab, &bb, p, &pol),
+        "lognormal_quantile" => xb.lognormal_quantile(&ab, &bb, p, &pol),
+        "cauchy_quantile" => xb.cauchy_quantile(&ab, &bb, p, &pol),
+        "laplace_quantile" => xb.laplace_quantile(&ab, &bb, p, &pol),
+        "logistic_quantile" => xb.logistic_quantile(&ab, &bb, p, &pol),
+        "pareto_quantile" => xb.pareto_quantile(&ab, &bb, p, &pol),
+        "rayleigh_quantile" => xb.rayleigh_quantile(&ab, p, &pol),
+        "poisson_quantile" => xb.poisson_quantile(&ab, p, &pol),
+        "binomial_quantile" => xb.binomial_quantile(count(a)?, &bb, p, &pol),
+        "geometric_quantile" => xb.geometric_quantile(&ab, p, &pol),
+        "negative_binomial_quantile" => xb.negative_binomial_quantile(&ab, &bb, p, &pol),
+        "hypergeometric_quantile" => {
+            xb.hypergeometric_quantile(count(a)?, count(b)?, count(c)?, p, &pol)
         }
         other => return Err(format!("unknown op {other:?}")),
     })
@@ -1092,6 +1114,422 @@ fn cdf_formula_spot_rows() -> Result<(), String> {
         .map_err(|e| format!("weibull cdf spot: {e:?}"))?;
     if !excludes(&v, 63, 100) || !excludes(&v, 64, 100) || !rad_tiny(&v) {
         return Err(format!("weibull cdf spot enclosure {v:?}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn quantile_parameter_validation_and_policy() -> Result<(), String> {
+    let sigma = ball(1, 2, 1, 2)?;
+    expect_domain(
+        pt(1, 2)?.normal_quantile(&pt(0, 1)?, &sigma, PREC, &strict()),
+        "Ball::normal_quantile",
+    )?;
+    expect_all_reals(
+        pt(1, 2)?.normal_quantile(&pt(0, 1)?, &sigma, PREC, &clip()),
+        "normal quantile sigma clip",
+    )?;
+    for pol in [strict(), clip()] {
+        expect_domain(
+            pt(1, 2)?.normal_quantile(&pt(0, 1)?, &pt(0, 1)?, PREC, &pol),
+            "Ball::normal_quantile",
+        )?;
+        expect_domain(
+            pt(2, 1)?.exponential_quantile(&pt(1, 1)?, PREC, &pol),
+            "Ball::exponential_quantile",
+        )?;
+        expect_domain(
+            pt(-1, 2)?.geometric_quantile(&pt(1, 2)?, PREC, &pol),
+            "Ball::geometric_quantile",
+        )?;
+    }
+    // A q ball straddling an end: Domain under Strict, clipped under Clip.
+    let q = ball(1, 4, 1, 2)?;
+    expect_domain(
+        q.exponential_quantile(&pt(1, 1)?, PREC, &strict()),
+        "Ball::exponential_quantile",
+    )?;
+    let v = q
+        .exponential_quantile(&pt(1, 1)?, PREC, &clip())
+        .map_err(|e| format!("exponential quantile q clip: {e:?}"))?;
+    if !contains(&v, 0, 1) || !contains(&v, 138, 100) || !excludes(&v, 2, 1) || !excludes(&v, -1, 1)
+    {
+        return Err(format!("exponential quantile q clip enclosure {v:?}"));
+    }
+    // A probability ball over all of [0, 1] under Clip: the full k range.
+    let prob = ball(1, 2, 1, 1)?;
+    expect_domain(
+        pt(1, 2)?.binomial_quantile(10, &prob, PREC, &strict()),
+        "Ball::binomial_quantile",
+    )?;
+    let v = pt(1, 2)?
+        .binomial_quantile(10, &prob, PREC, &clip())
+        .map_err(|e| format!("binomial quantile prob clip: {e:?}"))?;
+    if !contains(&v, 0, 1) || !contains(&v, 5, 1) || !contains(&v, 10, 1) || !excludes(&v, 11, 1) {
+        return Err(format!("binomial quantile prob clip enclosure {v:?}"));
+    }
+    // Uniform width reaching 0 under Clip: the endpoint hull.
+    let (a, b) = (ball(1, 2, 1, 2)?, ball(1, 1, 1, 2)?);
+    expect_domain(
+        pt(1, 2)?.uniform_quantile(&a, &b, PREC, &strict()),
+        "Ball::uniform_quantile",
+    )?;
+    let v = pt(1, 2)?
+        .uniform_quantile(&a, &b, PREC, &clip())
+        .map_err(|e| format!("uniform quantile clip: {e:?}"))?;
+    if !contains(&v, 0, 1) || !contains(&v, 3, 2) || !excludes(&v, 2, 1) || !excludes(&v, -1, 1) {
+        return Err(format!("uniform quantile clip enclosure {v:?}"));
+    }
+    for pol in [strict(), clip()] {
+        expect_domain(
+            pt(1, 2)?.uniform_quantile(&pt(1, 1)?, &pt(1, 1)?, PREC, &pol),
+            "Ball::uniform_quantile",
+        )?;
+    }
+    // Beta shape reaching 0 under Clip: the unit hull (bounded support).
+    let alpha = ball(1, 2, 1, 2)?;
+    expect_domain(
+        pt(1, 2)?.beta_quantile(&alpha, &pt(2, 1)?, PREC, &strict()),
+        "Ball::beta_quantile",
+    )?;
+    expect_unit_hull(
+        pt(1, 2)?.beta_quantile(&alpha, &pt(2, 1)?, PREC, &clip()),
+        "beta quantile alpha clip",
+    )?;
+    expect_domain(
+        pt(1, 2)?.hypergeometric_quantile(2, 30, 20, PREC, &strict()),
+        "Ball::hypergeometric_quantile",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn quantile_q_ends_and_degenerate() -> Result<(), String> {
+    for pol in [strict(), clip()] {
+        expect_exact(
+            pt(0, 1)?.exponential_quantile(&pt(2, 1)?, PREC, &pol),
+            0,
+            1,
+            "exponential q 0",
+        )?;
+        expect_all_reals(
+            pt(1, 1)?.exponential_quantile(&pt(2, 1)?, PREC, &pol),
+            "exponential q 1",
+        )?;
+        expect_all_reals(
+            ball(3, 4, 1, 4)?.exponential_quantile(&pt(1, 1)?, PREC, &pol),
+            "exponential q reaching 1",
+        )?;
+        expect_all_reals(
+            pt(0, 1)?.normal_quantile(&pt(0, 1)?, &pt(1, 1)?, PREC, &pol),
+            "normal q 0",
+        )?;
+        expect_all_reals(
+            ball(1, 4, 1, 4)?.student_t_quantile(&pt(5, 1)?, PREC, &pol),
+            "student q reaching 0",
+        )?;
+        expect_all_reals(
+            ball(3, 4, 1, 4)?.logistic_quantile(&pt(0, 1)?, &pt(1, 1)?, PREC, &pol),
+            "logistic q reaching 1",
+        )?;
+        expect_all_reals(
+            ball(1, 4, 1, 4)?.laplace_quantile(&pt(0, 1)?, &pt(1, 1)?, PREC, &pol),
+            "laplace q reaching 0",
+        )?;
+        expect_all_reals(
+            ball(3, 4, 1, 4)?.cauchy_quantile(&pt(0, 1)?, &pt(1, 1)?, PREC, &pol),
+            "cauchy q reaching 1",
+        )?;
+        expect_exact(
+            pt(0, 1)?.gamma_quantile(&pt(2, 1)?, &pt(1, 1)?, PREC, &pol),
+            0,
+            1,
+            "gamma q 0",
+        )?;
+        expect_exact(
+            pt(0, 1)?.beta_quantile(&pt(2, 1)?, &pt(3, 1)?, PREC, &pol),
+            0,
+            1,
+            "beta q 0",
+        )?;
+        expect_exact(
+            pt(1, 1)?.beta_quantile(&pt(2, 1)?, &pt(3, 1)?, PREC, &pol),
+            1,
+            1,
+            "beta q 1",
+        )?;
+        expect_exact(
+            pt(0, 1)?.uniform_quantile(&pt(-1, 1)?, &pt(3, 1)?, PREC, &pol),
+            -1,
+            1,
+            "uniform q 0",
+        )?;
+        expect_exact(
+            pt(1, 1)?.uniform_quantile(&pt(-1, 1)?, &pt(3, 1)?, PREC, &pol),
+            3,
+            1,
+            "uniform q 1",
+        )?;
+        expect_exact(
+            pt(0, 1)?.pareto_quantile(&pt(2, 1)?, &pt(3, 1)?, PREC, &pol),
+            2,
+            1,
+            "pareto q 0",
+        )?;
+        expect_exact(
+            pt(3, 4)?.poisson_quantile(&pt(0, 1)?, PREC, &pol),
+            0,
+            1,
+            "poisson lambda 0",
+        )?;
+        expect_exact(
+            pt(0, 1)?.poisson_quantile(&pt(5, 1)?, PREC, &pol),
+            0,
+            1,
+            "poisson q 0",
+        )?;
+        expect_all_reals(
+            ball(3, 4, 1, 4)?.poisson_quantile(&pt(2, 1)?, PREC, &pol),
+            "poisson q reaching 1",
+        )?;
+        expect_exact(
+            pt(1, 2)?.binomial_quantile(10, &pt(0, 1)?, PREC, &pol),
+            0,
+            1,
+            "binomial prob 0",
+        )?;
+        expect_exact(
+            pt(1, 2)?.binomial_quantile(10, &pt(1, 1)?, PREC, &pol),
+            10,
+            1,
+            "binomial prob 1",
+        )?;
+        expect_exact(
+            pt(0, 1)?.binomial_quantile(10, &pt(1, 1)?, PREC, &pol),
+            0,
+            1,
+            "binomial q 0 prob 1",
+        )?;
+        expect_exact(
+            pt(1, 1)?.binomial_quantile(10, &pt(1, 2)?, PREC, &pol),
+            10,
+            1,
+            "binomial q 1",
+        )?;
+        expect_exact(
+            pt(1, 2)?.geometric_quantile(&pt(1, 1)?, PREC, &pol),
+            0,
+            1,
+            "geometric prob 1",
+        )?;
+        expect_all_reals(
+            pt(1, 2)?.geometric_quantile(&pt(0, 1)?, PREC, &pol),
+            "geometric prob 0",
+        )?;
+        expect_all_reals(
+            pt(1, 2)?.geometric_quantile(&ball(1, 4, 1, 4)?, PREC, &pol),
+            "geometric prob reaching 0",
+        )?;
+        expect_exact(
+            pt(1, 2)?.negative_binomial_quantile(&pt(2, 1)?, &pt(1, 1)?, PREC, &pol),
+            0,
+            1,
+            "nb prob 1",
+        )?;
+        expect_all_reals(
+            pt(1, 2)?.negative_binomial_quantile(&pt(2, 1)?, &pt(0, 1)?, PREC, &pol),
+            "nb prob 0",
+        )?;
+        expect_exact(
+            pt(0, 1)?.hypergeometric_quantile(18, 10, 20, PREC, &pol),
+            8,
+            1,
+            "hyper q 0 support bottom",
+        )?;
+        expect_exact(
+            pt(1, 1)?.hypergeometric_quantile(18, 10, 20, PREC, &pol),
+            10,
+            1,
+            "hyper q 1 support top",
+        )?;
+    }
+    // The exact q = 0 answer comes before a Clip parameter-boundary answer.
+    expect_exact(
+        pt(0, 1)?.exponential_quantile(&ball(1, 2, 1, 2)?, PREC, &clip()),
+        0,
+        1,
+        "exponential q 0 lambda clip",
+    )?;
+    // An r ball reaching 0 under Clip is the all-reals ball.
+    expect_domain(
+        pt(1, 2)?.negative_binomial_quantile(&ball(1, 2, 1, 2)?, &pt(1, 2)?, PREC, &strict()),
+        "Ball::negative_binomial_quantile",
+    )?;
+    expect_all_reals(
+        pt(1, 2)?.negative_binomial_quantile(&ball(1, 2, 1, 2)?, &pt(1, 2)?, PREC, &clip()),
+        "nb r clip",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn quantile_enclosure_over_ball_inputs() -> Result<(), String> {
+    let v = ball(1, 2, 1, 8)?
+        .normal_quantile(&ball(0, 1, 1, 4)?, &ball(1, 1, 1, 4)?, PREC, &strict())
+        .map_err(|e| format!("normal quantile ball: {e:?}"))?;
+    if !contains(&v, 0, 1) || !contains(&v, 1, 2) || !contains(&v, -1, 2) || !excludes(&v, 2, 1) {
+        return Err(format!("normal quantile ball enclosure {v:?}"));
+    }
+    let v = ball(1, 2, 1, 8)?
+        .gamma_quantile(&ball(2, 1, 1, 2)?, &ball(1, 1, 1, 4)?, PREC, &strict())
+        .map_err(|e| format!("gamma quantile ball: {e:?}"))?;
+    if !contains(&v, 3, 2) || !excludes(&v, 0, 1) || !excludes(&v, 5, 1) {
+        return Err(format!("gamma quantile ball enclosure {v:?}"));
+    }
+    let v = ball(1, 2, 1, 8)?
+        .beta_quantile(&ball(2, 1, 1, 2)?, &ball(2, 1, 1, 2)?, PREC, &strict())
+        .map_err(|e| format!("beta quantile ball: {e:?}"))?;
+    if !contains(&v, 1, 2) || !excludes(&v, 0, 1) || !excludes(&v, 1, 1) {
+        return Err(format!("beta quantile ball enclosure {v:?}"));
+    }
+    let v = ball(1, 2, 1, 8)?
+        .exponential_quantile(&ball(1, 1, 1, 4)?, PREC, &strict())
+        .map_err(|e| format!("exponential quantile ball: {e:?}"))?;
+    if !contains(&v, 69, 100) || !excludes(&v, 0, 1) || !excludes(&v, 3, 1) {
+        return Err(format!("exponential quantile ball enclosure {v:?}"));
+    }
+    let v = ball(1, 2, 1, 8)?
+        .uniform_quantile(&ball(-1, 1, 1, 4)?, &ball(3, 1, 1, 4)?, PREC, &strict())
+        .map_err(|e| format!("uniform quantile ball: {e:?}"))?;
+    if !contains(&v, 1, 1) || !excludes(&v, -1, 1) || !excludes(&v, 3, 1) {
+        return Err(format!("uniform quantile ball enclosure {v:?}"));
+    }
+    let v = pt(1, 2)?
+        .chi_squared_quantile(&pt(2, 1)?, PREC, &strict())
+        .map_err(|e| format!("chi quantile: {e:?}"))?;
+    if !excludes(&v, 1, 1) || !excludes(&v, 2, 1) {
+        return Err(format!("chi quantile enclosure {v:?}"));
+    }
+    let v = pt(1, 2)?
+        .f_quantile(&pt(2, 1)?, &pt(2, 1)?, PREC, &strict())
+        .map_err(|e| format!("f quantile: {e:?}"))?;
+    if !contains(&v, 1, 1) || !excludes(&v, 0, 1) || !excludes(&v, 4, 1) {
+        return Err(format!("f quantile enclosure {v:?}"));
+    }
+    let v = pt(1, 2)?
+        .lognormal_quantile(&pt(0, 1)?, &pt(1, 1)?, PREC, &strict())
+        .map_err(|e| format!("lognormal quantile: {e:?}"))?;
+    if !contains(&v, 1, 1) || !excludes(&v, 0, 1) || !excludes(&v, 3, 1) {
+        return Err(format!("lognormal quantile enclosure {v:?}"));
+    }
+    let v = pt(1, 2)?
+        .weibull_quantile(&pt(2, 1)?, &pt(1, 1)?, PREC, &strict())
+        .map_err(|e| format!("weibull quantile: {e:?}"))?;
+    if !excludes(&v, 1, 2) || !excludes(&v, 1, 1) {
+        return Err(format!("weibull quantile enclosure {v:?}"));
+    }
+    let v = pt(1, 2)?
+        .rayleigh_quantile(&pt(1, 1)?, PREC, &strict())
+        .map_err(|e| format!("rayleigh quantile: {e:?}"))?;
+    if !excludes(&v, 1, 1) || !excludes(&v, 2, 1) {
+        return Err(format!("rayleigh quantile enclosure {v:?}"));
+    }
+    // A wide parameter ball forces bracket expansion: the certified
+    // bracket must reach the whole quantile range over mu in [-10, 10].
+    let v = pt(1, 2)?
+        .normal_quantile(&ball(0, 1, 10, 1)?, &pt(1, 1)?, PREC, &strict())
+        .map_err(|e| format!("normal quantile wide mu: {e:?}"))?;
+    if !contains(&v, 9, 1) || !contains(&v, -9, 1) || !excludes(&v, 26, 1) || !excludes(&v, -26, 1)
+    {
+        return Err(format!("normal quantile wide mu enclosure {v:?}"));
+    }
+    // Discrete k ranges over ball q and ball parameters, exact ends.
+    let v = ball(1, 2, 1, 8)?
+        .poisson_quantile(&ball(3, 2, 1, 2)?, PREC, &strict())
+        .map_err(|e| format!("poisson quantile ball: {e:?}"))?;
+    if !contains(&v, 1, 1) || !contains(&v, 2, 1) || !excludes(&v, 0, 1) || !excludes(&v, 3, 1) {
+        return Err(format!("poisson quantile ball enclosure {v:?}"));
+    }
+    let v = ball(1, 2, 1, 8)?
+        .binomial_quantile(10, &ball(1, 2, 1, 8)?, PREC, &strict())
+        .map_err(|e| format!("binomial quantile ball: {e:?}"))?;
+    if !contains(&v, 5, 1) || !excludes(&v, 0, 1) || !excludes(&v, 10, 1) {
+        return Err(format!("binomial quantile ball enclosure {v:?}"));
+    }
+    let v = ball(1, 2, 1, 8)?
+        .geometric_quantile(&ball(1, 2, 1, 8)?, PREC, &strict())
+        .map_err(|e| format!("geometric quantile ball: {e:?}"))?;
+    if !contains(&v, 0, 1) || !contains(&v, 2, 1) || !excludes(&v, 3, 1) || !excludes(&v, -1, 1) {
+        return Err(format!("geometric quantile ball enclosure {v:?}"));
+    }
+    let v = ball(1, 2, 1, 8)?
+        .hypergeometric_quantile(5, 10, 20, PREC, &strict())
+        .map_err(|e| format!("hyper quantile ball: {e:?}"))?;
+    if !contains(&v, 2, 1) || !contains(&v, 3, 1) || !excludes(&v, 1, 1) || !excludes(&v, 4, 1) {
+        return Err(format!("hyper quantile ball enclosure {v:?}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn quantile_precision_ceiling_and_invalid_prec() -> Result<(), String> {
+    for bad in [0, MAX_PRECISION.checked_add(1).ok_or("prec")?] {
+        match pt(1, 2)?.normal_quantile(&pt(0, 1)?, &pt(1, 1)?, bad, &strict()) {
+            Err(BoundError::InvalidArgument {
+                op: "Ball::normal_quantile",
+                ..
+            }) => {}
+            other => return Err(format!("normal quantile prec {bad}: {other:?}")),
+        }
+        match pt(1, 2)?.hypergeometric_quantile(2, 3, 10, bad, &strict()) {
+            Err(BoundError::InvalidArgument {
+                op: "Ball::hypergeometric_quantile",
+                ..
+            }) => {}
+            other => return Err(format!("hyper quantile prec {bad}: {other:?}")),
+        }
+    }
+    for prec in [MAX_PRECISION, MAX_PRECISION.checked_sub(63).ok_or("prec")?] {
+        match pt(1, 2)?.gamma_quantile(&pt(2, 1)?, &pt(1, 1)?, prec, &strict()) {
+            Err(BoundError::Resource {
+                op: "Ball::gamma_quantile",
+                ..
+            }) => {}
+            other => return Err(format!("gamma quantile ceiling {prec}: {other:?}")),
+        }
+        match pt(1, 2)?.exponential_quantile(&pt(1, 1)?, prec, &strict()) {
+            Err(BoundError::Resource {
+                op: "Ball::exponential_quantile",
+                ..
+            }) => {}
+            other => return Err(format!("exponential quantile ceiling {prec}: {other:?}")),
+        }
+        match pt(1, 2)?.poisson_quantile(&pt(3, 2)?, prec, &strict()) {
+            Err(BoundError::Resource {
+                op: "Ball::poisson_quantile",
+                ..
+            }) => {}
+            other => return Err(format!("poisson quantile ceiling {prec}: {other:?}")),
+        }
+        match pt(1, 2)?.hypergeometric_quantile(2, 3, 10, prec, &strict()) {
+            Err(BoundError::Resource {
+                op: "Ball::hypergeometric_quantile",
+                ..
+            }) => {}
+            other => return Err(format!("hyper quantile ceiling {prec}: {other:?}")),
+        }
+    }
+    let v = pt(1, 2)?
+        .uniform_quantile(&pt(0, 1)?, &pt(1, 1)?, MAX_PRECISION, &strict())
+        .map_err(|e| format!("uniform quantile ceiling: {e:?}"))?;
+    if !contains(&v, 1, 2) {
+        return Err(format!("uniform quantile ceiling enclosure {v:?}"));
+    }
+    let v = pt(5, 8)?
+        .geometric_quantile(&pt(1, 2)?, 4096, &strict())
+        .map_err(|e| format!("geometric quantile ceiling: {e:?}"))?;
+    if !contains(&v, 1, 1) || !excludes(&v, 0, 1) || !excludes(&v, 2, 1) {
+        return Err(format!("geometric quantile ceiling enclosure {v:?}"));
     }
     Ok(())
 }
