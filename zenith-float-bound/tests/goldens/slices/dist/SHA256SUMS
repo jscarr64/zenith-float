@@ -1,2 +1,2 @@
 # Ball dist golden checksums (sha256sum format), checked by tools/goldens_regen.sh. Every *.txt in this directory must be listed.
-46ba193eef2b619e09249d7ffcc7cb6f59fc53853574d3b7a53db871fe15cb6a  dist_rows.txt
+3d0d33f5b5575c055501fb2b0011dea129e11d22d86d9eb1db8fa934acab242e  dist_rows.txt

@@ -1,13 +1,14 @@
-//! Ball distribution pdf/pmf/CDF/quantile rows (`src/dist.rs`, slices (a)/(b)/(c)).
+//! Ball distribution pdf/pmf/CDF/quantile/multivariate rows (`src/dist.rs`, slices (a)/(b)/(c)/(d)).
 //! Oracle: tests/goldens/slices/dist/dist_rows.txt (scripts/gen_dist_goldens.py:
 //! mpmath at 80 digits from the definitions, exact dyadic inputs, 256-bit values),
 //! plus hand rows for parameter validation, support straddles, singularities, CDF
 //! degenerate masses, quantile `q` ends and ball-input ranges, and the precision ceiling.
-//! COVERS: Ball::normal_pdf, Ball::gamma_pdf, Ball::beta_pdf, Ball::chi_squared_pdf, Ball::student_t_pdf, Ball::exponential_pdf, Ball::uniform_pdf, Ball::f_pdf, Ball::weibull_pdf, Ball::lognormal_pdf, Ball::cauchy_pdf, Ball::laplace_pdf, Ball::logistic_pdf, Ball::pareto_pdf, Ball::rayleigh_pdf, Ball::poisson_pmf, Ball::binomial_pmf, Ball::geometric_pmf, Ball::negative_binomial_pmf, Ball::hypergeometric_pmf, Ball::gammainc, Ball::gammainc_upper, Ball::betainc, Ball::normal_cdf, Ball::gamma_cdf, Ball::beta_cdf, Ball::chi_squared_cdf, Ball::student_t_cdf, Ball::exponential_cdf, Ball::uniform_cdf, Ball::f_cdf, Ball::weibull_cdf, Ball::lognormal_cdf, Ball::cauchy_cdf, Ball::laplace_cdf, Ball::logistic_cdf, Ball::pareto_cdf, Ball::rayleigh_cdf, Ball::poisson_cdf, Ball::binomial_cdf, Ball::geometric_cdf, Ball::negative_binomial_cdf, Ball::hypergeometric_cdf, Ball::normal_quantile, Ball::gamma_quantile, Ball::beta_quantile, Ball::chi_squared_quantile, Ball::student_t_quantile, Ball::exponential_quantile, Ball::uniform_quantile, Ball::f_quantile, Ball::weibull_quantile, Ball::lognormal_quantile, Ball::cauchy_quantile, Ball::laplace_quantile, Ball::logistic_quantile, Ball::pareto_quantile, Ball::rayleigh_quantile, Ball::poisson_quantile, Ball::binomial_quantile, Ball::geometric_quantile, Ball::negative_binomial_quantile, Ball::hypergeometric_quantile
+//! COVERS: Ball::normal_pdf, Ball::gamma_pdf, Ball::beta_pdf, Ball::chi_squared_pdf, Ball::student_t_pdf, Ball::exponential_pdf, Ball::uniform_pdf, Ball::f_pdf, Ball::weibull_pdf, Ball::lognormal_pdf, Ball::cauchy_pdf, Ball::laplace_pdf, Ball::logistic_pdf, Ball::pareto_pdf, Ball::rayleigh_pdf, Ball::poisson_pmf, Ball::binomial_pmf, Ball::geometric_pmf, Ball::negative_binomial_pmf, Ball::hypergeometric_pmf, Ball::gammainc, Ball::gammainc_upper, Ball::betainc, Ball::normal_cdf, Ball::gamma_cdf, Ball::beta_cdf, Ball::chi_squared_cdf, Ball::student_t_cdf, Ball::exponential_cdf, Ball::uniform_cdf, Ball::f_cdf, Ball::weibull_cdf, Ball::lognormal_cdf, Ball::cauchy_cdf, Ball::laplace_cdf, Ball::logistic_cdf, Ball::pareto_cdf, Ball::rayleigh_cdf, Ball::poisson_cdf, Ball::binomial_cdf, Ball::geometric_cdf, Ball::negative_binomial_cdf, Ball::hypergeometric_cdf, Ball::normal_quantile, Ball::gamma_quantile, Ball::beta_quantile, Ball::chi_squared_quantile, Ball::student_t_quantile, Ball::exponential_quantile, Ball::uniform_quantile, Ball::f_quantile, Ball::weibull_quantile, Ball::lognormal_quantile, Ball::cauchy_quantile, Ball::laplace_quantile, Ball::logistic_quantile, Ball::pareto_quantile, Ball::rayleigh_quantile, Ball::poisson_quantile, Ball::binomial_quantile, Ball::geometric_quantile, Ball::negative_binomial_quantile, Ball::hypergeometric_quantile, BallVec::multivariate_normal_pdf, BallVec::multivariate_normal_log_pdf, BallVec::dirichlet_pdf, BallVec::dirichlet_log_pdf, BallMat::wishart_pdf, BallMat::wishart_log_pdf
 
 use std::fs;
 use std::path::PathBuf;
 
+use zenith_float_bound::array::{BallMat, BallVec};
 use zenith_float_bound::ball::Ball;
 use zenith_float_bound::enclosure::Enclosure;
 use zenith_float_bound::error::{BoundError, BoundResult};
@@ -18,7 +19,7 @@ use zenith_float_bound::MAX_PRECISION;
 use zenith_float_num::{ExactNum, RoundingMode};
 
 const PREC: usize = 128;
-const GOLD_ROWS: usize = 252;
+const GOLD_ROWS: usize = 288;
 
 fn rat(n: i64, d: i64) -> ExactNum {
     ExactNum::from(n).div(&ExactNum::from(d), 256, RoundingMode::ToEven)
@@ -255,15 +256,36 @@ fn gold_rows_contained_with_sane_radius() -> Result<(), String> {
             None => Err(format!("short row {line:?}")),
         };
         let op = get(0)?;
-        let want = gold_val(get(5)?, get(6)?, get(7)?)?;
-        let got = call(
+        let mv = matches!(
             op,
-            parse_rat(get(1)?)?,
-            parse_rat(get(2)?)?,
-            parse_rat(get(3)?)?,
-            parse_rat(get(4)?)?,
-        )?
-        .map_err(|e| format!("{op} row {line:?}: {e:?}"))?;
+            "multivariate_normal_pdf"
+                | "multivariate_normal_log_pdf"
+                | "dirichlet_pdf"
+                | "dirichlet_log_pdf"
+                | "wishart_pdf"
+                | "wishart_log_pdf"
+        );
+        let (want, got) = if mv {
+            let tail = f.len().checked_sub(3).ok_or("short mv row")?;
+            let want = gold_val(get(tail)?, get(tail + 1)?, get(tail + 2)?)?;
+            let mut vals: Vec<(i64, i64)> = Vec::new();
+            for field in f.get(1..tail).ok_or("mv fields")? {
+                vals.push(parse_rat(field)?.ok_or("mv rational")?);
+            }
+            let got = call_mv(op, &vals)?.map_err(|e| format!("{op} row {line:?}: {e:?}"))?;
+            (want, got)
+        } else {
+            let want = gold_val(get(5)?, get(6)?, get(7)?)?;
+            let got = call(
+                op,
+                parse_rat(get(1)?)?,
+                parse_rat(get(2)?)?,
+                parse_rat(get(3)?)?,
+                parse_rat(get(4)?)?,
+            )?
+            .map_err(|e| format!("{op} row {line:?}: {e:?}"))?;
+            (want, got)
+        };
         if got.contains(&want) != Tri::True {
             return Err(format!(
                 "{op} row {line:?}: enclosure {got:?} misses the mpmath value"
@@ -1531,5 +1553,568 @@ fn quantile_precision_ceiling_and_invalid_prec() -> Result<(), String> {
     if !contains(&v, 1, 1) || !excludes(&v, 0, 1) || !excludes(&v, 2, 1) {
         return Err(format!("geometric quantile ceiling enclosure {v:?}"));
     }
+    Ok(())
+}
+
+fn vec_pt(vals: &[(i64, i64)]) -> Result<BallVec, String> {
+    let mut balls: Vec<Ball> = Vec::new();
+    for &(n, d) in vals {
+        balls.push(pt(n, d)?);
+    }
+    Ok(BallVec::from_balls(balls))
+}
+
+fn mat_pt(n: usize, vals: &[(i64, i64)]) -> Result<BallMat, String> {
+    let mut balls: Vec<Ball> = Vec::new();
+    for &(num, den) in vals {
+        balls.push(pt(num, den)?);
+    }
+    BallMat::from_balls(n, n, balls).map_err(|e| format!("mat: {e:?}"))
+}
+
+fn mat_balls(n: usize, balls: Vec<Ball>) -> Result<BallMat, String> {
+    BallMat::from_balls(n, n, balls).map_err(|e| format!("mat: {e:?}"))
+}
+
+fn expect_mismatch(r: BoundResult<Ball>, op: &str) -> Result<(), String> {
+    match r {
+        Err(BoundError::DimensionMismatch { op: got, .. }) if got == op => Ok(()),
+        other => Err(format!("want DimensionMismatch {op}, got {other:?}")),
+    }
+}
+
+fn expect_resource(r: BoundResult<Ball>, op: &str) -> Result<(), String> {
+    match r {
+        Err(BoundError::Resource { op: got, .. }) if got == op => Ok(()),
+        other => Err(format!("want Resource {op}, got {other:?}")),
+    }
+}
+
+/// Multivariate gold row call: inputs in signature order, dimension from count.
+fn call_mv(op: &str, vals: &[(i64, i64)]) -> Result<BoundResult<Ball>, String> {
+    let p = PREC;
+    let pol = strict();
+    Ok(match op {
+        "multivariate_normal_pdf" | "multivariate_normal_log_pdf" => {
+            let n = if vals.len() == 8 { 2 } else { 3 };
+            let x = vec_pt(vals.get(..n).ok_or("mv x")?)?;
+            let mean = vec_pt(vals.get(n..2 * n).ok_or("mv mean")?)?;
+            let cov = mat_pt(n, vals.get(2 * n..).ok_or("mv cov")?)?;
+            if op.ends_with("log_pdf") {
+                x.multivariate_normal_log_pdf(&mean, &cov, p, &pol)
+            } else {
+                x.multivariate_normal_pdf(&mean, &cov, p, &pol)
+            }
+        }
+        "dirichlet_pdf" | "dirichlet_log_pdf" => {
+            let k = vals.len() / 2;
+            let x = vec_pt(vals.get(..k).ok_or("mv x")?)?;
+            let alpha = vec_pt(vals.get(k..).ok_or("mv alpha")?)?;
+            if op.ends_with("log_pdf") {
+                x.dirichlet_log_pdf(&alpha, p, &pol)
+            } else {
+                x.dirichlet_pdf(&alpha, p, &pol)
+            }
+        }
+        "wishart_pdf" | "wishart_log_pdf" => {
+            let n = if vals.len() == 9 { 2 } else { 3 };
+            let x = mat_pt(n, vals.get(..n * n).ok_or("mv x")?)?;
+            let &(num, den) = vals.get(n * n).ok_or("mv nu")?;
+            let nu = pt(num, den)?;
+            let scale = mat_pt(n, vals.get(n * n + 1..).ok_or("mv scale")?)?;
+            if op.ends_with("log_pdf") {
+                x.wishart_log_pdf(&nu, &scale, p, &pol)
+            } else {
+                x.wishart_pdf(&nu, &scale, p, &pol)
+            }
+        }
+        other => return Err(format!("unknown mv op {other:?}")),
+    })
+}
+
+#[test]
+fn multivariate_normal_validation_and_enclosure() -> Result<(), String> {
+    let x = vec_pt(&[(0, 1), (0, 1)])?;
+    let mean = vec_pt(&[(0, 1), (0, 1)])?;
+    let ident = mat_pt(2, &[(1, 1), (0, 1), (0, 1), (1, 1)])?;
+    // Shape: n < 2, mean length, rectangular cov.
+    expect_mismatch(
+        vec_pt(&[(0, 1)])?.multivariate_normal_pdf(
+            &vec_pt(&[(0, 1)])?,
+            &mat_pt(1, &[(1, 1)])?,
+            PREC,
+            &strict(),
+        ),
+        "BallVec::multivariate_normal_pdf",
+    )?;
+    expect_mismatch(
+        x.multivariate_normal_pdf(&vec_pt(&[(0, 1)])?, &ident, PREC, &strict()),
+        "BallVec::multivariate_normal_pdf",
+    )?;
+    let rect = BallMat::from_balls(
+        2,
+        3,
+        vec![
+            pt(1, 1)?,
+            pt(0, 1)?,
+            pt(0, 1)?,
+            pt(0, 1)?,
+            pt(1, 1)?,
+            pt(0, 1)?,
+        ],
+    )
+    .map_err(|e| format!("rect: {e:?}"))?;
+    expect_mismatch(
+        x.multivariate_normal_log_pdf(&mean, &rect, PREC, &strict()),
+        "BallVec::multivariate_normal_log_pdf",
+    )?;
+    // Certified non-SPD / asymmetric cov: Domain under both policies.
+    for cov in [
+        mat_pt(2, &[(1, 1), (1, 1), (1, 1), (1, 1)])?,
+        mat_pt(2, &[(1, 1), (2, 1), (2, 1), (1, 1)])?,
+        mat_pt(2, &[(1, 1), (0, 1), (1, 1), (1, 1)])?,
+    ] {
+        for pol in [strict(), clip()] {
+            expect_domain(
+                x.multivariate_normal_pdf(&mean, &cov, PREC, &pol),
+                "BallVec::multivariate_normal_pdf",
+            )?;
+            expect_domain(
+                x.multivariate_normal_log_pdf(&mean, &cov, PREC, &pol),
+                "BallVec::multivariate_normal_log_pdf",
+            )?;
+        }
+    }
+    // Undecided pivot (diag entry 1/2 +- 1/2 reaches 0): Strict Domain, Clip all reals.
+    let undecided = mat_balls(2, vec![ball(1, 2, 1, 2)?, pt(0, 1)?, pt(0, 1)?, pt(1, 1)?])?;
+    expect_domain(
+        x.multivariate_normal_pdf(&mean, &undecided, PREC, &strict()),
+        "BallVec::multivariate_normal_pdf",
+    )?;
+    expect_all_reals(
+        x.multivariate_normal_pdf(&mean, &undecided, PREC, &clip()),
+        "mvn cov clip",
+    )?;
+    expect_all_reals(
+        x.multivariate_normal_log_pdf(&mean, &undecided, PREC, &clip()),
+        "mvn log cov clip",
+    )?;
+    // Ball x enclosure: x1 in [-1/8, 1/8], density 1/(2 pi) at 0 down to
+    // exp(-1/128)/(2 pi) at the ends; log density -ln(2 pi) - quad/2.
+    let xb = BallVec::from_balls(vec![ball(0, 1, 1, 8)?, pt(0, 1)?]);
+    let v = xb
+        .multivariate_normal_pdf(&mean, &ident, PREC, &strict())
+        .map_err(|e| format!("mvn x ball: {e:?}"))?;
+    if !contains(&v, 159, 1000)
+        || !contains(&v, 158, 1000)
+        || !excludes(&v, 157, 1000)
+        || !excludes(&v, 1, 5)
+        || !excludes(&v, 0, 1)
+        || v.is_exact()
+    {
+        return Err(format!("mvn x ball enclosure {v:?}"));
+    }
+    let v = xb
+        .multivariate_normal_log_pdf(&mean, &ident, PREC, &strict())
+        .map_err(|e| format!("mvn log x ball: {e:?}"))?;
+    if !contains(&v, -184, 100)
+        || !excludes(&v, -183, 100)
+        || !excludes(&v, -186, 100)
+        || !excludes(&v, -2, 1)
+    {
+        return Err(format!("mvn log x ball enclosure {v:?}"));
+    }
+    // Ball cov enclosure: cov11 in [3/4, 5/4], density at the mean between
+    // 1/(2 pi sqrt(5/4)) and 1/(2 pi sqrt(3/4)).
+    let covb = mat_balls(2, vec![ball(1, 1, 1, 4)?, pt(0, 1)?, pt(0, 1)?, pt(1, 1)?])?;
+    let v = x
+        .multivariate_normal_pdf(&mean, &covb, PREC, &strict())
+        .map_err(|e| format!("mvn cov ball: {e:?}"))?;
+    if !contains(&v, 183, 1000)
+        || !contains(&v, 143, 1000)
+        || !excludes(&v, 1, 4)
+        || !excludes(&v, 1, 8)
+    {
+        return Err(format!("mvn cov ball enclosure {v:?}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn dirichlet_validation_support_and_enclosure() -> Result<(), String> {
+    let x = vec_pt(&[(1, 2), (1, 2)])?;
+    let alpha = vec_pt(&[(1, 1), (1, 1)])?;
+    expect_mismatch(
+        vec_pt(&[(1, 1)])?.dirichlet_pdf(&vec_pt(&[(1, 1)])?, PREC, &strict()),
+        "BallVec::dirichlet_pdf",
+    )?;
+    expect_mismatch(
+        x.dirichlet_log_pdf(&vec_pt(&[(1, 1)])?, PREC, &strict()),
+        "BallVec::dirichlet_log_pdf",
+    )?;
+    // Alpha missing (0, inf): Domain both; reaching 0: Strict Domain, Clip all reals;
+    // a miss wins over a Clip straddle.
+    for pol in [strict(), clip()] {
+        expect_domain(
+            x.dirichlet_pdf(&vec_pt(&[(0, 1), (1, 1)])?, PREC, &pol),
+            "BallVec::dirichlet_pdf",
+        )?;
+        expect_domain(
+            x.dirichlet_log_pdf(&vec_pt(&[(1, 1), (-1, 1)])?, PREC, &pol),
+            "BallVec::dirichlet_log_pdf",
+        )?;
+    }
+    let straddle = BallVec::from_balls(vec![ball(1, 2, 1, 2)?, pt(1, 1)?]);
+    expect_domain(
+        x.dirichlet_pdf(&straddle, PREC, &strict()),
+        "BallVec::dirichlet_pdf",
+    )?;
+    expect_all_reals(
+        x.dirichlet_pdf(&straddle, PREC, &clip()),
+        "dirichlet alpha clip",
+    )?;
+    expect_all_reals(
+        x.dirichlet_log_pdf(&straddle, PREC, &clip()),
+        "dirichlet log alpha clip",
+    )?;
+    let miss_and_straddle = BallVec::from_balls(vec![ball(1, 2, 1, 2)?, pt(-1, 1)?]);
+    expect_domain(
+        x.dirichlet_pdf(&miss_and_straddle, PREC, &clip()),
+        "BallVec::dirichlet_pdf",
+    )?;
+    // x cannot meet the simplex: exact 0 pdf, all-reals log.
+    for pol in [strict(), clip()] {
+        expect_exact(
+            vec_pt(&[(1, 2), (1, 4)])?.dirichlet_pdf(&alpha, PREC, &pol),
+            0,
+            1,
+            "dirichlet off simplex",
+        )?;
+        expect_all_reals(
+            vec_pt(&[(1, 2), (1, 4)])?.dirichlet_log_pdf(&alpha, PREC, &pol),
+            "dirichlet log off simplex",
+        )?;
+    }
+    let low = BallVec::from_balls(vec![ball(1, 4, 1, 8)?, ball(1, 4, 1, 8)?]);
+    expect_exact(
+        low.dirichlet_pdf(&alpha, PREC, &strict()),
+        0,
+        1,
+        "dirichlet low ball",
+    )?;
+    // Exact simplex boundary: vanishing, singular, and alpha_i = 1 factors.
+    let corner = vec_pt(&[(0, 1), (1, 1)])?;
+    expect_exact(
+        corner.dirichlet_pdf(&vec_pt(&[(2, 1), (1, 1)])?, PREC, &strict()),
+        0,
+        1,
+        "dirichlet corner vanishing",
+    )?;
+    expect_all_reals(
+        corner.dirichlet_log_pdf(&vec_pt(&[(2, 1), (1, 1)])?, PREC, &strict()),
+        "dirichlet log corner vanishing",
+    )?;
+    expect_all_reals(
+        corner.dirichlet_pdf(&vec_pt(&[(1, 2), (1, 1)])?, PREC, &strict()),
+        "dirichlet corner singular",
+    )?;
+    expect_all_reals(
+        corner.dirichlet_log_pdf(&vec_pt(&[(1, 2), (1, 1)])?, PREC, &strict()),
+        "dirichlet log corner singular",
+    )?;
+    let v = corner
+        .dirichlet_pdf(&vec_pt(&[(1, 1), (2, 1)])?, PREC, &strict())
+        .map_err(|e| format!("dirichlet corner unit: {e:?}"))?;
+    if !contains(&v, 2, 1) || !excludes(&v, 1, 1) || !excludes(&v, 3, 1) {
+        return Err(format!("dirichlet corner unit enclosure {v:?}"));
+    }
+    let v = corner
+        .dirichlet_log_pdf(&vec_pt(&[(1, 1), (2, 1)])?, PREC, &strict())
+        .map_err(|e| format!("dirichlet log corner unit: {e:?}"))?;
+    if !excludes(&v, 69, 100) || !excludes(&v, 70, 100) || !excludes(&v, 1, 1) {
+        return Err(format!("dirichlet log corner unit enclosure {v:?}"));
+    }
+    // Ball x straddling the simplex, uniform alpha: pdf hulls 0 with 1, log is 0.
+    let xb = BallVec::from_balls(vec![ball(1, 2, 1, 8)?, pt(1, 2)?]);
+    let v = xb
+        .dirichlet_pdf(&alpha, PREC, &strict())
+        .map_err(|e| format!("dirichlet x ball: {e:?}"))?;
+    if !contains(&v, 0, 1) || !contains(&v, 1, 1) || !excludes(&v, -1, 1) || !excludes(&v, 3, 2) {
+        return Err(format!("dirichlet x ball enclosure {v:?}"));
+    }
+    let v = xb
+        .dirichlet_log_pdf(&alpha, PREC, &strict())
+        .map_err(|e| format!("dirichlet log x ball: {e:?}"))?;
+    if !contains(&v, 0, 1) || !excludes(&v, 1, 2) || !excludes(&v, -1, 2) {
+        return Err(format!("dirichlet log x ball enclosure {v:?}"));
+    }
+    // Ball x reaching 0 with alpha_1 = 2: pdf hulls 0 with the direct form
+    // (max 1 at x1 = 1/2), log all reals.
+    let xb = BallVec::from_balls(vec![ball(1, 4, 1, 4)?, pt(3, 4)?]);
+    let a2 = vec_pt(&[(2, 1), (1, 1)])?;
+    let v = xb
+        .dirichlet_pdf(&a2, PREC, &strict())
+        .map_err(|e| format!("dirichlet edge ball: {e:?}"))?;
+    if !contains(&v, 0, 1) || !contains(&v, 1, 1) || !excludes(&v, -1, 1) || !excludes(&v, 3, 2) {
+        return Err(format!("dirichlet edge ball enclosure {v:?}"));
+    }
+    expect_all_reals(
+        xb.dirichlet_log_pdf(&a2, PREC, &strict()),
+        "dirichlet log edge ball",
+    )?;
+    // Ball alpha enclosure at the centre.
+    let ab = BallVec::from_balls(vec![ball(2, 1, 1, 4)?, pt(2, 1)?]);
+    let v = x
+        .dirichlet_pdf(&ab, PREC, &strict())
+        .map_err(|e| format!("dirichlet alpha ball: {e:?}"))?;
+    if !contains(&v, 3, 2) || !contains(&v, 1, 1) || !excludes(&v, 1, 2) || !excludes(&v, 3, 1) {
+        return Err(format!("dirichlet alpha ball enclosure {v:?}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn wishart_validation_support_and_enclosure() -> Result<(), String> {
+    let ident = mat_pt(2, &[(1, 1), (0, 1), (0, 1), (1, 1)])?;
+    expect_mismatch(
+        mat_pt(1, &[(1, 1)])?.wishart_pdf(&pt(3, 1)?, &mat_pt(1, &[(1, 1)])?, PREC, &strict()),
+        "BallMat::wishart_pdf",
+    )?;
+    expect_mismatch(
+        ident.wishart_log_pdf(
+            &pt(3, 1)?,
+            &mat_pt(
+                3,
+                &[
+                    (1, 1),
+                    (0, 1),
+                    (0, 1),
+                    (0, 1),
+                    (1, 1),
+                    (0, 1),
+                    (0, 1),
+                    (0, 1),
+                    (1, 1),
+                ],
+            )?,
+            PREC,
+            &strict(),
+        ),
+        "BallMat::wishart_log_pdf",
+    )?;
+    // nu missing (n - 1, inf) and certified non-SPD scale: Domain both policies.
+    for pol in [strict(), clip()] {
+        expect_domain(
+            ident.wishart_pdf(&pt(1, 1)?, &ident, PREC, &pol),
+            "BallMat::wishart_pdf",
+        )?;
+        expect_domain(
+            ident.wishart_log_pdf(&pt(1, 2)?, &ident, PREC, &pol),
+            "BallMat::wishart_log_pdf",
+        )?;
+        expect_domain(
+            ident.wishart_pdf(
+                &pt(3, 1)?,
+                &mat_pt(2, &[(1, 1), (1, 1), (1, 1), (1, 1)])?,
+                PREC,
+                &pol,
+            ),
+            "BallMat::wishart_pdf",
+        )?;
+    }
+    // nu straddle and undecided scale pivot: Strict Domain, Clip all reals;
+    // a scale miss wins over a nu Clip straddle.
+    let nu_straddle = ball(3, 2, 1, 2)?;
+    expect_domain(
+        ident.wishart_pdf(&nu_straddle, &ident, PREC, &strict()),
+        "BallMat::wishart_pdf",
+    )?;
+    expect_all_reals(
+        ident.wishart_pdf(&nu_straddle, &ident, PREC, &clip()),
+        "wishart nu clip",
+    )?;
+    expect_all_reals(
+        ident.wishart_log_pdf(&nu_straddle, &ident, PREC, &clip()),
+        "wishart log nu clip",
+    )?;
+    let scale_undecided = mat_balls(2, vec![ball(1, 2, 1, 2)?, pt(0, 1)?, pt(0, 1)?, pt(1, 1)?])?;
+    expect_domain(
+        ident.wishart_pdf(&pt(3, 1)?, &scale_undecided, PREC, &strict()),
+        "BallMat::wishart_pdf",
+    )?;
+    expect_all_reals(
+        ident.wishart_pdf(&pt(3, 1)?, &scale_undecided, PREC, &clip()),
+        "wishart scale clip",
+    )?;
+    expect_domain(
+        ident.wishart_pdf(
+            &nu_straddle,
+            &mat_pt(2, &[(1, 1), (1, 1), (1, 1), (1, 1)])?,
+            PREC,
+            &clip(),
+        ),
+        "BallMat::wishart_pdf",
+    )?;
+    // x outside the support: asymmetric and indefinite exact x.
+    let asym = mat_pt(2, &[(1, 1), (0, 1), (1, 1), (1, 1)])?;
+    expect_exact(
+        asym.wishart_pdf(&pt(3, 1)?, &ident, PREC, &strict()),
+        0,
+        1,
+        "wishart asym x",
+    )?;
+    expect_all_reals(
+        asym.wishart_log_pdf(&pt(3, 1)?, &ident, PREC, &strict()),
+        "wishart log asym x",
+    )?;
+    let indef = mat_pt(2, &[(1, 1), (0, 1), (0, 1), (-1, 1)])?;
+    expect_exact(
+        indef.wishart_pdf(&pt(3, 1)?, &ident, PREC, &strict()),
+        0,
+        1,
+        "wishart indef x",
+    )?;
+    expect_all_reals(
+        indef.wishart_log_pdf(&pt(3, 1)?, &ident, PREC, &strict()),
+        "wishart log indef x",
+    )?;
+    // Singular exact x diag(1, 0) by nu regime against n + 1 = 3.
+    let singular = mat_pt(2, &[(1, 1), (0, 1), (0, 1), (0, 1)])?;
+    let v = singular
+        .wishart_pdf(&pt(5, 1)?, &ident, PREC, &strict())
+        .map_err(|e| format!("wishart singular nu5: {e:?}"))?;
+    if !contains(&v, 0, 1) || !excludes(&v, 1, 100) || !excludes(&v, -1, 1) || !v.is_informative() {
+        return Err(format!("wishart singular nu5 enclosure {v:?}"));
+    }
+    expect_all_reals(
+        singular.wishart_log_pdf(&pt(5, 1)?, &ident, PREC, &strict()),
+        "wishart log singular nu5",
+    )?;
+    let v = singular
+        .wishart_pdf(&pt(3, 1)?, &ident, PREC, &strict())
+        .map_err(|e| format!("wishart singular nu3: {e:?}"))?;
+    if !contains(&v, 1, 25) || !excludes(&v, 1, 10) || !excludes(&v, -1, 1) {
+        return Err(format!("wishart singular nu3 enclosure {v:?}"));
+    }
+    let v = singular
+        .wishart_log_pdf(&pt(3, 1)?, &ident, PREC, &strict())
+        .map_err(|e| format!("wishart log singular nu3: {e:?}"))?;
+    if !excludes(&v, -3, 1) || !excludes(&v, -31, 10) {
+        return Err(format!("wishart log singular nu3 enclosure {v:?}"));
+    }
+    expect_all_reals(
+        singular.wishart_pdf(&pt(2, 1)?, &ident, PREC, &strict()),
+        "wishart singular nu2",
+    )?;
+    expect_all_reals(
+        singular.wishart_log_pdf(&pt(2, 1)?, &ident, PREC, &strict()),
+        "wishart log singular nu2",
+    )?;
+    // Ball x around the identity, nu = 3: certified SPD, no zero hull.
+    let xb = mat_balls(2, vec![ball(1, 1, 1, 8)?, pt(0, 1)?, pt(0, 1)?, pt(1, 1)?])?;
+    let v = xb
+        .wishart_pdf(&pt(3, 1)?, &ident, PREC, &strict())
+        .map_err(|e| format!("wishart x ball: {e:?}"))?;
+    if !contains(&v, 29, 1000)
+        || !contains(&v, 7, 250)
+        || !excludes(&v, 0, 1)
+        || !excludes(&v, 1, 20)
+        || v.is_exact()
+    {
+        return Err(format!("wishart x ball enclosure {v:?}"));
+    }
+    let v = xb
+        .wishart_log_pdf(&pt(3, 1)?, &ident, PREC, &strict())
+        .map_err(|e| format!("wishart log x ball: {e:?}"))?;
+    if !contains(&v, -353, 100) || !excludes(&v, -3, 1) || !excludes(&v, -4, 1) {
+        return Err(format!("wishart log x ball enclosure {v:?}"));
+    }
+    // Ball scale and ball nu enclosures at x = scale = I, nu = 3.
+    let scaleb = mat_balls(2, vec![ball(1, 1, 1, 4)?, pt(0, 1)?, pt(0, 1)?, pt(1, 1)?])?;
+    let v = ident
+        .wishart_pdf(&pt(3, 1)?, &scaleb, PREC, &strict())
+        .map_err(|e| format!("wishart scale ball: {e:?}"))?;
+    if !contains(&v, 3, 80) || !contains(&v, 1, 40) || !excludes(&v, 1, 8) || !excludes(&v, 0, 1) {
+        return Err(format!("wishart scale ball enclosure {v:?}"));
+    }
+    let v = ident
+        .wishart_pdf(&ball(3, 1, 1, 4)?, &ident, PREC, &strict())
+        .map_err(|e| format!("wishart nu ball: {e:?}"))?;
+    if !contains(&v, 3, 100)
+        || !contains(&v, 27, 1000)
+        || !excludes(&v, 1, 25)
+        || !excludes(&v, 0, 1)
+    {
+        return Err(format!("wishart nu ball enclosure {v:?}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn multivariate_precision_ceiling_and_invalid_prec() -> Result<(), String> {
+    let x = vec_pt(&[(0, 1), (0, 1)])?;
+    let ident = mat_pt(2, &[(1, 1), (0, 1), (0, 1), (1, 1)])?;
+    for bad in [0, MAX_PRECISION.checked_add(1).ok_or("prec")?] {
+        match x.multivariate_normal_pdf(&x, &ident, bad, &strict()) {
+            Err(BoundError::InvalidArgument {
+                op: "BallVec::multivariate_normal_pdf",
+                ..
+            }) => {}
+            other => return Err(format!("mvn prec {bad}: {other:?}")),
+        }
+        match ident.wishart_pdf(&pt(3, 1)?, &ident, bad, &strict()) {
+            Err(BoundError::InvalidArgument {
+                op: "BallMat::wishart_pdf",
+                ..
+            }) => {}
+            other => return Err(format!("wishart prec {bad}: {other:?}")),
+        }
+    }
+    let simplex = vec_pt(&[(1, 2), (1, 2)])?;
+    let alpha = vec_pt(&[(1, 1), (1, 1)])?;
+    for prec in [MAX_PRECISION, MAX_PRECISION.checked_sub(63).ok_or("prec")?] {
+        expect_resource(
+            x.multivariate_normal_pdf(&x, &ident, prec, &strict()),
+            "BallVec::multivariate_normal_pdf",
+        )?;
+        expect_resource(
+            x.multivariate_normal_log_pdf(&x, &ident, prec, &strict()),
+            "BallVec::multivariate_normal_log_pdf",
+        )?;
+        expect_resource(
+            simplex.dirichlet_pdf(&alpha, prec, &strict()),
+            "BallVec::dirichlet_pdf",
+        )?;
+        expect_resource(
+            simplex.dirichlet_log_pdf(&alpha, prec, &strict()),
+            "BallVec::dirichlet_log_pdf",
+        )?;
+        expect_resource(
+            ident.wishart_pdf(&pt(3, 1)?, &ident, prec, &strict()),
+            "BallMat::wishart_pdf",
+        )?;
+        expect_resource(
+            ident.wishart_log_pdf(&pt(3, 1)?, &ident, prec, &strict()),
+            "BallMat::wishart_log_pdf",
+        )?;
+    }
+    // Exact support decisions answer before the ceiling leaf refusal.
+    expect_exact(
+        vec_pt(&[(1, 2), (1, 4)])?.dirichlet_pdf(&alpha, MAX_PRECISION, &strict()),
+        0,
+        1,
+        "dirichlet ceiling support",
+    )?;
+    expect_exact(
+        mat_pt(2, &[(1, 1), (0, 1), (1, 1), (1, 1)])?.wishart_pdf(
+            &pt(3, 1)?,
+            &ident,
+            MAX_PRECISION,
+            &strict(),
+        ),
+        0,
+        1,
+        "wishart ceiling support",
+    )?;
     Ok(())
 }
