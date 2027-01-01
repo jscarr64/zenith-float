@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4590,7 +4590,7 @@
+         // classify at a capped precision for the miss check only (a miss
+         // certified there is a miss at any precision, and every other
+         // outcome resolves by the straddle), so the ceiling order holds.
+-        if matches!(spd_factor(op, scale, prec.min(256))?, SpdFactor::Miss) {
++        if matches!(spd_factor(op, scale, prec.min(256))?, SpdFactor::Certified(_)) {
+             return Err(domain(op, "a parameter ball misses its valid set"));
+         }
+         if is_strict(policy) {

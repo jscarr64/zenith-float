@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4366,7 +4366,7 @@
+             if exact_on_simplex(self) {
+                 Ok(value)
+             } else {
+-                hull_zero(OP, &value, prec)
++                Ok(value)
+             }
+         };
+         body().map_err(|e| e.with_op(OP))

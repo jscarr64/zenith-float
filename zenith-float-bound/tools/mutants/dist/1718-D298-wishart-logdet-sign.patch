@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4743,7 +4743,7 @@
+                 let logdet = x_factor.logdet_spd(prec).map_err(|e| e.with_op(OP))?;
+                 return exponent
+                     .mul(&logdet, prec)?
+-                    .add(&rest, prec)
++                    .sub(&rest, prec)
+                     .map_err(|e| e.with_op(OP));
+             }
+             if !exponent_zero {

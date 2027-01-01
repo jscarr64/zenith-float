@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4140,7 +4140,7 @@
+     let value = norm
+         .negated()
+         .sub(&half_of(&logdet, prec)?, prec)?
+-        .sub(&half_of(&quad, prec)?, prec)?;
++        .add(&half_of(&quad, prec)?, prec)?;
+     Ok(Some(value))
+ }
+ 

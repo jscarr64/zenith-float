@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4111,7 +4111,7 @@
+     policy: &DomainPolicy,
+ ) -> BoundResult<Option<Ball>> {
+     let n = x.len();
+-    if n < 2 {
++    if n < 1 {
+         return Err(mismatch(op, "n < 2"));
+     }
+     if mean.len() != n || cov.nrows() != n || cov.ncols() != n {

@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4272,7 +4272,7 @@
+         None => true,
+         Some(s) => cmp(s, &num(1)) != Some(Ordering::Less),
+     };
+-    Ok(lo_ok && hi_ok)
++    Ok(lo_ok || hi_ok)
+ }
+ 
+ /// Every component exact and the midpoints summing to exactly `1`: the only

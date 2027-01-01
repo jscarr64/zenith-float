@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4359,7 +4359,7 @@
+                     return exact_ball(0, prec);
+                 };
+                 let a = vec_entry(OP, alpha, i)?;
+-                let factor = clipped.pow(&minus_one(a, prec)?, prec, &clip())?;
++                let factor = clipped.pow(&clone_ball(a, prec)?, prec, &clip())?;
+                 value = value.mul(&factor, prec)?;
+             }
+             let value = clip_nonneg(OP, &value, prec)?;

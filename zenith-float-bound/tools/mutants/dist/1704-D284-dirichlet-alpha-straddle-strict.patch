@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4222,7 +4222,7 @@
+             return Err(domain(op, "a parameter ball misses (0, inf)"));
+         }
+         if lo != Ordering::Greater {
+-            if is_strict(policy) {
++            if !is_strict(policy) {
+                 return Err(domain(op, "a parameter ball reaches 0 under Strict"));
+             }
+             straddle = true;

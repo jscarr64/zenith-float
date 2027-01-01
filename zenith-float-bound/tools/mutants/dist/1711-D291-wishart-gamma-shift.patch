@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4482,7 +4482,7 @@
+     let mut value = exact_ball(0, prec)?;
+     for j in 0..n {
+         let shift = exact_ball(dim_i64(op, j)?, prec)?.mul_2exp(-1, prec)?;
+-        let arg = clone_ball(&half_nu, prec)?.sub(&shift, prec)?;
++        let arg = clone_ball(&half_nu, prec)?.add(&shift, prec)?;
+         value = value.add(&ln_gamma_of(&arg, prec)?, prec)?;
+     }
+     let ni = dim_i64(op, n)?;

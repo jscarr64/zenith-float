@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4548,7 +4548,7 @@
+ /// `(nu - n - 1)/2`, the Wishart determinant exponent.
+ fn wishart_exponent(op: &'static str, nu: &Ball, n: usize, prec: Precision) -> BoundResult<Ball> {
+     let shift = dim_i64(op, n)?
+-        .checked_add(1)
++        .checked_sub(1)
+         .ok_or_else(|| resource(op, "dimension"))?;
+     half_of(
+         &clone_ball(nu, prec)?.sub(&exact_ball(shift, prec)?, prec)?,

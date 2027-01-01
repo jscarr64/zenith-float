@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4541,7 +4541,7 @@
+         .negated()
+         .sub(&ln2_term, prec)?
+         .sub(&scale_term, prec)?
+-        .sub(&gamma_term, prec)
++        .add(&gamma_term, prec)
+         .map_err(|e| e.with_op(op))
+ }
+ 

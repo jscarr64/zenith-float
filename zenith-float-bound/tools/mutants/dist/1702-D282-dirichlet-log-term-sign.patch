@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4422,7 +4422,7 @@
+                     return Ball::all_reals(prec);
+                 }
+                 let term = minus_one(a, prec)?.mul(&ln_of(xi, prec)?, prec)?;
+-                value = value.add(&term, prec)?;
++                value = value.sub(&term, prec)?;
+             }
+             Ok(value)
+         };

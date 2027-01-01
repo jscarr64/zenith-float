@@ -1,0 +1,10 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4138,7 +4138,6 @@
+     let logdet = factor.logdet_spd(prec).map_err(|e| e.with_op(op))?;
+     let norm = half_ln_two_pi(op, prec)?.mul_exact(&num(dim_i64(op, n)?), prec)?;
+     let value = norm
+-        .negated()
+         .sub(&half_of(&logdet, prec)?, prec)?
+         .sub(&half_of(&quad, prec)?, prec)?;
+     Ok(Some(value))

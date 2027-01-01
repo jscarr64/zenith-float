@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4616,7 +4616,7 @@
+             op,
+             "a parameter ball straddles its valid set under Strict",
+         )),
+-        SpdFactor::Undecided => Ok(WishartSetup::AllReals),
++        SpdFactor::Undecided => Err(domain(op, "undecided")),
+     }
+ }
+ 

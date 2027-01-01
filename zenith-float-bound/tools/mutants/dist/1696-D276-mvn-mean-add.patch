@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4129,7 +4129,7 @@
+     };
+     let mut r: Vec<Ball> = Vec::new();
+     for i in 0..n {
+-        r.push(clone_ball(vec_entry(op, x, i)?, prec)?.sub(vec_entry(op, mean, i)?, prec)?);
++        r.push(clone_ball(vec_entry(op, x, i)?, prec)?.add(vec_entry(op, mean, i)?, prec)?);
+     }
+     let quad = factor
+         .quad_form(&BallVec::from_balls(r), prec)

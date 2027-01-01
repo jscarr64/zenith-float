@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4684,6 +4684,7 @@
+             let mut det = exact_ball(1, prec)?;
+             for i in 0..n {
+-                det = det.mul(vec_entry(OP, &eigs, i)?, prec)?;
++                let _e = vec_entry(OP, &eigs, i)?;
++                det = det.mul(&exact_ball(1, prec)?, prec)?;
+             }
+             let Some(det) = clip_ball(OP, &det, Some(&num(0)), None, prec)? else {
+                 return exact_ball(0, prec);
