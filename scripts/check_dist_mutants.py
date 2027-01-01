@@ -564,6 +564,132 @@ MUTANTS = [
      """            let t = pi.mul_body(self, pw, none).tan_body(pw, none, cc);
             one.div_body(&t, pw, none)"""),
     ("D98", "let scaled = ExactNum::mul_ref_body(gamma, &z, pw, none);", "let scaled = z.set_prec_val(pw, none);"),
+    ("D99", """        let offset = ExactNum::mul_ref_body(sigma, &z, pw, none);
+        if upper {
+            ExactNum::add_ref_body(mu, &offset, p, rm)""",
+     """        let offset = ExactNum::mul_ref_body(sigma, &z, pw, none);
+        if upper {
+            ExactNum::sub_ref_body(mu, &offset, p, rm)"""),
+    ("D100", """    pub(crate) fn normal_quantile_body(
+        &self,
+        mu: &Self,
+        sigma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || mu.is_nan() || sigma.is_nan() {
+            return NAN;
+        }
+        if mu.is_inf() || !finite_pos(sigma) {""",
+     """    pub(crate) fn normal_quantile_body(
+        &self,
+        mu: &Self,
+        sigma: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if self.is_nan() || mu.is_nan() || sigma.is_nan() {
+            return NAN;
+        }
+        if !finite_pos(sigma) {"""),
+    ("D101", "t.exp_body(p, rm, cc)", "t.neg_ref().exp_body(p, rm, cc)"),
+    ("D102", "ExactNum::mul_ref_body(beta, &y.exp_body(pw, none, cc), p, rm)",
+     "ExactNum::div_ref_body(beta, &y.exp_body(pw, none, cc), p, rm)"),
+    ("D103", "let y = gamma_inv_log(alpha, &r, upper, pw, cc);",
+     "let y = gamma_inv_log(alpha, &r, !upper, pw, cc);"),
+    ("D104", "ExactNum::mul_ref_body(&two, &y.exp_body(pw, none, cc), p, rm)",
+     "ExactNum::mul_ref_body(&one_at(pw), &y.exp_body(pw, none, cc), p, rm)"),
+    ("D105", "let a = ExactNum::div_ref_body(k, &two, pw, none);",
+     "let a = ExactNum::div_ref_body(k, &one_at(pw), pw, none);"),
+    ("D106", """        if self.compare(&one_at(p)) == Some(0) {
+            return one_at(p);
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let (r, upper) = tail_split(self, pw);
+        let y = beta_inv_logit(alpha, beta, &r, upper, pw, cc);""",
+     """        if self.compare(&one_at(p)) == Some(0) {
+            return zero_at(p);
+        }
+        let pw = quantile_work_p(p);
+        let none = RoundingMode::None;
+        let (r, upper) = tail_split(self, pw);
+        let y = beta_inv_logit(alpha, beta, &r, upper, pw, cc);"""),
+    ("D107", "let y = beta_inv_logit(alpha, beta, &r, upper, pw, cc);",
+     "let y = beta_inv_logit(alpha, beta, &r, !upper, pw, cc);"),
+    ("D108", """        if upper {
+            mag
+        } else {
+            mag.neg()
+        }""",
+     """        if upper {
+            mag.neg()
+        } else {
+            mag
+        }"""),
+    ("D109", "let two_r = ExactNum::mul_ref_body(&two, &r, pw, none);",
+     "let two_r = ExactNum::add_ref_body(&zero_at(pw), &r, pw, none);"),
+    ("D110", "let ratio = ExactNum::div_ref_body(d2, d1, pw, none);",
+     "let ratio = ExactNum::div_ref_body(d1, d2, pw, none);"),
+    ("D111", "ExactNum::mul_ref_body(&ratio, &y.exp_body(pw, none, cc), p, rm)",
+     "ExactNum::mul_ref_body(&ratio, &y.neg_ref().exp_body(pw, none, cc), p, rm)"),
+    ("D112", "let ln_two_r = ExactNum::mul_ref_body(&two, r, pw, none).ln_body(pw, none, cc);",
+     "let ln_two_r = ExactNum::add_ref_body(&zero_at(pw), r, pw, none).ln_body(pw, none, cc);"),
+    ("D113", """        let f = ExactNum::sub_ref_body(&ln_tail, &ln_r, pw, none);
+        let ln_deriv = ExactNum::mul_ref_body(a, y, pw, none)""",
+     """        let f = ExactNum::sub_ref_body(
+            &ln_tail,
+            &ExactNum::add_ref_body(&ln_r, &one_at(pw), pw, none),
+            pw,
+            none,
+        );
+        let ln_deriv = ExactNum::mul_ref_body(a, y, pw, none)"""),
+    ("D114", "a.betainc_body(b, &x, pw, none, cc).ln_body(pw, none, cc)",
+     "b.betainc_body(a, &x, pw, none, cc).ln_body(pw, none, cc)"),
+    ("D115", """        } else {
+            a.gammainc_body(&x, pw, none, cc)
+                .ln_body(pw, none, cc)
+                .sub_body(&ln_gamma_a, pw, none)
+        };""",
+     """        } else {
+            a.gammainc_upper_body(&x, pw, none, cc)
+                .ln_body(pw, none, cc)
+                .sub_body(&ln_gamma_a, pw, none)
+        };"""),
+    ("D116", "if two_q.compare(&one_at(pw)) == Some(1) {",
+     "if two_q.compare(&one_at(pw)) == Some(-1) {"),
+    ("D117", "(ExactNum::sub_ref_body(&one_at(pw), q, pw, none), true)",
+     "(ExactNum::add_ref_body(q, &zero_at(pw), pw, none), true)"),
+    ("D118", """        let offset = ExactNum::mul_ref_body(sigma, &z, pw, none);
+        if upper {
+            ExactNum::add_ref_body(mu, &offset, p, rm)""",
+     """        let offset = ExactNum::mul_ref_body(&one_at(pw), &z, pw, none);
+        if upper {
+            ExactNum::add_ref_body(mu, &offset, p, rm)"""),
+    ("D119", """        let offset = ExactNum::mul_ref_body(sigma, &z, pw, none);
+        let t = if upper {""",
+     """        let offset = ExactNum::mul_ref_body(&one_at(pw), &z, pw, none);
+        let t = if upper {"""),
+    ("D120", """        } else {
+            let e = y.neg_ref().exp_body(pw, none, cc);
+            let den = one_at(pw).add_body(&e, pw, none);
+            one_at(pw).div_body(&den, pw, none)
+        };
+        x.set_prec_val(p, rm)""",
+     """        } else {
+            let e = y.exp_body(pw, none, cc);
+            let den = one_at(pw).add_body(&e, pw, none);
+            one_at(pw).div_body(&den, pw, none)
+        };
+        x.set_prec_val(p, rm)"""),
+    ("D121", "let mag = ExactNum::mul_ref_body(nu, &y.neg_ref().exp_body(pw, none, cc), pw, none)",
+     "let mag = ExactNum::mul_ref_body(&one_at(pw), &y.neg_ref().exp_body(pw, none, cc), pw, none)"),
+    ("D122", """        let a = ExactNum::div_ref_body(d1, &two, pw, none);
+        let b = ExactNum::div_ref_body(d2, &two, pw, none);""",
+     """        let a = ExactNum::div_ref_body(d2, &two, pw, none);
+        let b = ExactNum::div_ref_body(d1, &two, pw, none);"""),
 ]
 
 def main():

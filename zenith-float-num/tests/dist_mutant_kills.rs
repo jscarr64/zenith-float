@@ -1,4 +1,4 @@
-//! Mutation kill rows for the dist domain contract and Slice A-D + quantiles E1 kernels.
+//! Mutation kill rows for the dist domain contract and Slice A-D + quantiles E1-E2 kernels.
 //!
 //! Manifest (bound-layer column style: fn_path, mutant_id, mutation, suite).
 //! `scripts/check_dist_mutants.py` applies each mutation to dist.rs, runs the
@@ -103,6 +103,30 @@
 //! zenith-float-num/src/dist.rs:laplace_quantile_body  D96 upper tail sign      dist_mutant_kills
 //! zenith-float-num/src/dist.rs:cauchy_quantile_body   D97 lower tail sign      dist_mutant_kills
 //! zenith-float-num/src/dist.rs:cauchy_quantile_body   D98 drop gamma factor    dist_mutant_kills
+//! zenith-float-num/src/dist.rs:normal_quantile_body   D99 upper sign swap       dist_mutant_kills
+//! zenith-float-num/src/dist.rs:normal_quantile_body   D100 drop mu inf check    dist_mutant_kills
+//! zenith-float-num/src/dist.rs:lognormal_quantile_body D101 exp sign            dist_mutant_kills
+//! zenith-float-num/src/dist.rs:gamma_quantile_body    D102 scale mul -> div     dist_mutant_kills
+//! zenith-float-num/src/dist.rs:gamma_quantile_body    D103 upper flag flip      dist_mutant_kills
+//! zenith-float-num/src/dist.rs:chi_squared_quantile_body D104 factor 2 -> 1     dist_mutant_kills
+//! zenith-float-num/src/dist.rs:chi_squared_quantile_body D105 a = k/2 -> k      dist_mutant_kills
+//! zenith-float-num/src/dist.rs:beta_quantile_body     D106 q=1 bound 1 -> 0     dist_mutant_kills
+//! zenith-float-num/src/dist.rs:beta_quantile_body     D107 upper flag flip      dist_mutant_kills
+//! zenith-float-num/src/dist.rs:student_t_quantile_body D108 sign swap           dist_mutant_kills
+//! zenith-float-num/src/dist.rs:student_t_quantile_body D109 beta tail 2r -> r   dist_mutant_kills
+//! zenith-float-num/src/dist.rs:f_quantile_body        D110 ratio d2/d1 -> d1/d2 dist_mutant_kills
+//! zenith-float-num/src/dist.rs:f_quantile_body        D111 exp(y) -> exp(-y)    dist_mutant_kills
+//! zenith-float-num/src/dist.rs:erfc_inv_tail          D112 ln(2r) -> ln(r)      dist_mutant_kills
+//! zenith-float-num/src/dist.rs:gamma_inv_log          D113 residual ln r + 1        dist_mutant_kills
+//! zenith-float-num/src/dist.rs:beta_inv_logit         D114 swap betainc a/b     dist_mutant_kills
+//! zenith-float-num/src/dist.rs:gamma_inv_log          D115 lower tail -> upper  dist_mutant_kills
+//! zenith-float-num/src/dist.rs:tail_split             D116 upper threshold flip dist_mutant_kills
+//! zenith-float-num/src/dist.rs:tail_split             D117 upper r=1-q -> q     dist_mutant_kills
+//! zenith-float-num/src/dist.rs:normal_quantile_body   D118 drop sigma factor    dist_mutant_kills
+//! zenith-float-num/src/dist.rs:lognormal_quantile_body D119 drop sigma factor   dist_mutant_kills
+//! zenith-float-num/src/dist.rs:beta_quantile_body     D120 sigmoid sign         dist_mutant_kills
+//! zenith-float-num/src/dist.rs:student_t_quantile_body D121 drop nu factor      dist_mutant_kills
+//! zenith-float-num/src/dist.rs:f_quantile_body        D122 swap halves d1/d2    dist_mutant_kills
 
 use zenith_float_num::{Consts, ExactNum, Radix, RoundingMode, INF_POS};
 
@@ -701,6 +725,102 @@ fn dist_mutant_kill_rows() -> Result<(), Box<dyn std::error::Error>> {
             200
         ),
         "D98"
+    );
+    // D99-D122: inverse-special quantiles (E2). Normal quartile in (0.67, 0.68),
+    // sigma scales it; log-normal quartile above 1, sigma in the exponent;
+    // Gamma(1, 2) at q = 1 - e^-1 is 2, Gamma(1, 1) q = 3/4 is ln 4;
+    // chi-squared(2) table value 2 ln 20 at q = 19/20 and 2 ln 2 at the median;
+    // Beta(2, 5) q = 3/4 in (0.35, 0.42), q = 1/4 in (0.1, 0.2), q = 1 is 1;
+    // t(1) q = 3/4 is 1, t(4) q = 3/4 in (0.7, 0.8); F(5, 10) q = 3/4 in
+    // (1.5, 1.7), F(1, 1) q = 3/4 in (5, 6); mu = +inf is NaN.
+    let nq75 = frac(3, 4).normal_quantile(&zero, &one, P, RM, &mut cc);
+    assert!(
+        nq75.compare(&frac(67, 100)) == Some(1) && nq75.compare(&frac(68, 100)) == Some(-1),
+        "D99/D112/D116/D117 {nq75:?}"
+    );
+    assert!(
+        half.normal_quantile(&INF_POS, &one, P, RM, &mut cc)
+            .is_nan(),
+        "D100"
+    );
+    let lq75 = frac(3, 4).lognormal_quantile(&zero, &one, P, RM, &mut cc);
+    assert!(lq75.compare(&one) == Some(1), "D101 {lq75:?}");
+    assert!(
+        near(&q_e.gamma_quantile(&one, &two, P, RM, &mut cc), &two, 200),
+        "D102/D115"
+    );
+    assert!(
+        near(
+            &frac(3, 4).gamma_quantile(&one, &one, P, RM, &mut cc),
+            &four.ln(P, RM, &mut cc),
+            200
+        ),
+        "D103/D113"
+    );
+    let twenty = n(20);
+    let want_chi = ExactNum::mul_ref(&two, &twenty.ln(P, RM, &mut cc), P, RM);
+    assert!(
+        near(
+            &frac(19, 20).chi_squared_quantile(&two, P, RM, &mut cc),
+            &want_chi,
+            200
+        ),
+        "D104"
+    );
+    assert!(
+        near(
+            &half.chi_squared_quantile(&two, P, RM, &mut cc),
+            &ExactNum::mul_ref(&two, &ln2, P, RM),
+            200
+        ),
+        "D105"
+    );
+    assert!(
+        is_one(&one.beta_quantile(&two, &five, P, RM, &mut cc)),
+        "D106"
+    );
+    let bq75 = frac(3, 4).beta_quantile(&two, &five, P, RM, &mut cc);
+    assert!(
+        bq75.compare(&frac(35, 100)) == Some(1) && bq75.compare(&frac(42, 100)) == Some(-1),
+        "D107/D120 {bq75:?}"
+    );
+    assert!(
+        near(
+            &frac(3, 4).student_t_quantile(&one, P, RM, &mut cc),
+            &one,
+            200
+        ),
+        "D108/D109"
+    );
+    let fq75 = frac(3, 4).f_quantile(&five, &n(10), P, RM, &mut cc);
+    assert!(
+        fq75.compare(&frac(15, 10)) == Some(1) && fq75.compare(&frac(17, 10)) == Some(-1),
+        "D110/D122 {fq75:?}"
+    );
+    let f11 = frac(3, 4).f_quantile(&one, &one, P, RM, &mut cc);
+    assert!(
+        f11.compare(&five) == Some(1) && f11.compare(&n(6)) == Some(-1),
+        "D111 {f11:?}"
+    );
+    let bq25 = frac(1, 4).beta_quantile(&two, &five, P, RM, &mut cc);
+    assert!(
+        bq25.compare(&frac(1, 10)) == Some(1) && bq25.compare(&frac(2, 10)) == Some(-1),
+        "D114 {bq25:?}"
+    );
+    let nq75s2 = frac(3, 4).normal_quantile(&zero, &two, P, RM, &mut cc);
+    assert!(
+        nq75s2.compare(&frac(134, 100)) == Some(1) && nq75s2.compare(&frac(136, 100)) == Some(-1),
+        "D118 {nq75s2:?}"
+    );
+    let lq75s2 = frac(3, 4).lognormal_quantile(&zero, &two, P, RM, &mut cc);
+    assert!(
+        lq75s2.compare(&three) == Some(1) && lq75s2.compare(&four) == Some(-1),
+        "D119 {lq75s2:?}"
+    );
+    let tq75 = frac(3, 4).student_t_quantile(&four, P, RM, &mut cc);
+    assert!(
+        tq75.compare(&frac(7, 10)) == Some(1) && tq75.compare(&frac(8, 10)) == Some(-1),
+        "D121 {tq75:?}"
     );
     Ok(())
 }
