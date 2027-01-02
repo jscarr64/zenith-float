@@ -24,7 +24,7 @@ BOUND = ROOT / "zenith-float-bound" / "src" / "cubature.rs"
 NUM_SUITE = ["cargo", "test", "-j", "16", "-p", "zenith-float-num", "--test", "cubature_mutant_kills"]
 BOUND_SUITE = ["cargo", "test", "-j", "16", "-p", "zenith-float-bound", "--test", "cubature"]
 
-# (id, file, old, new)
+# (id, file, old, new[, test filter])
 MUTANTS = [
     ("D493", NUM, "let half = div(&sub(b, a, wp), &two, wp);", "let half = div(&add(b, a, wp), &two, wp);"),
     ("D494", NUM, "let mid = div(&add(a, b, wp), &two, wp);", "let mid = div(&sub(a, b, wp), &two, wp);"),
@@ -61,7 +61,7 @@ MUTANTS = [
     ("D525", BOUND, "let next = volume.mul_full_prec(&width);", "let next = volume.add_full_prec(&width);"),
     ("D526", BOUND, "let half_width = exact_half(op, &exact_sub(op, hi, lo)?)?;", "let half_width = exact_sub(op, hi, lo)?;"),
     ("D527", BOUND, "const TARGET_EXTRA_BITS: i64 = 3;", "const TARGET_EXTRA_BITS: i64 = 0;"),
-    ("D528", BOUND, ".checked_rem(d)", ".checked_rem(1)"),
+    ("D528", BOUND, ".checked_rem(d)", ".checked_rem(1)", "box_enclosure"),
     ("D529", BOUND, "negate = !negate;", "negate = false;"),
     ("D530", BOUND, "const MAX_BOOLE_DIM: usize = 4;", "const MAX_BOOLE_DIM: usize = 3;"),
     ("D531", BOUND, "const MAX_BOX_DIM: usize = 8;", "const MAX_BOX_DIM: usize = 7;"),
@@ -82,7 +82,8 @@ def main():
     env["PATH"] = str(Path.home() / ".cargo" / "bin") + os.pathsep + env["PATH"]
     env.pop("LD_LIBRARY_PATH", None)
     fails = []
-    for mid, path, old, new in MUTANTS:
+    for mutant in MUTANTS:
+        mid, path, old, new = mutant[:4]
         if only and mid != only:
             continue
         original = originals[path]
@@ -91,6 +92,8 @@ def main():
             fails.append(mid)
             continue
         suite = BOUND_SUITE if path == BOUND else NUM_SUITE
+        if len(mutant) > 4:
+            suite = suite + [mutant[4], "--", "--exact"]
         try:
             path.write_text(original.replace(old, new))
             r = subprocess.run(suite, cwd=ROOT, env=env, capture_output=True,

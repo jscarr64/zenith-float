@@ -150,6 +150,12 @@ fn box_enclosure() -> TestResult {
     let em1 = copy(&e).sub(&num(1), 512, RoundingMode::ToEven);
     let want2 = copy(&em1).mul(&em1, 512, RoundingMode::ToEven);
     let mut budget = QuadOpts::default();
+    // Variation only in y: cycling the split dimension reaches the
+    // target within a small budget; splitting x forever cannot.
+    let exp_y = |point: &[Ball], prec: Precision| point[1].exp(prec);
+    budget.max_panels = 2048;
+    let v = integrate_box(exp_y, &unit(2), 3, &budget)?;
+    check(contains(&v, &em1), "box exp(y) contains e-1")?;
     budget.max_panels = 4096;
     let coarse = integrate_box(exp_sum, &unit(2), 2, &budget)?;
     let fine = integrate_box(exp_sum, &unit(2), 3, &budget)?;
