@@ -119,6 +119,10 @@ pub const ACCURACY: &[(&str, Accuracy)] = &[
     ("ExactComplex::si", Accuracy::CorrectlyRounded),
     ("ExactComplex::sin", Accuracy::CorrectlyRounded),
     ("ExactComplex::sinh", Accuracy::CorrectlyRounded),
+    (
+        "ExactComplex::spherical_harmonic_y",
+        Accuracy::WorkingPrecision { lost_bits: 32 },
+    ),
     ("ExactComplex::sqrt", Accuracy::CorrectlyRounded),
     ("ExactComplex::sub", Accuracy::CorrectlyRounded),
     ("ExactComplex::sub_ref", Accuracy::CorrectlyRounded),

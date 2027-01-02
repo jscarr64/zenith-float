@@ -126,6 +126,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactComplex::si", false),
     ("ExactComplex::sin", false),
     ("ExactComplex::sinh", false),
+    ("ExactComplex::spherical_harmonic_y", false),
     ("ExactComplex::sqrt", false),
     ("ExactComplex::sub", false),
     ("ExactComplex::sub_ref", false),
@@ -780,6 +781,15 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         "ExactComplex::si" => show(&cx0.si(p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::sin" => show(&cx0.sin(p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::sinh" => show(&cx0.sinh(p, RoundingMode::ToEven, &mut cc)),
+        "ExactComplex::spherical_harmonic_y" => show(&ExactComplex::spherical_harmonic_y(
+            2,
+            1,
+            &x0,
+            &x1,
+            p,
+            RoundingMode::ToEven,
+            &mut cc,
+        )),
         "ExactComplex::sqrt" => show(&cx0.sqrt(p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::sub" => show(&fx_cx0().sub(&cx1, p, RoundingMode::ToEven)),
         "ExactComplex::sub_ref" => {
