@@ -271,3 +271,29 @@ fn cubature_errors() -> TestResult {
     )?;
     Ok(())
 }
+
+#[test]
+fn cubature_dim_caps_and_radii() -> TestResult {
+    // Dimension caps are inclusive: Boole at d=4, box at d=8, with a
+    // constant integrand (one panel, exact).
+    let one = |_point: &[Ball], prec: Precision| Ball::exact(num(1), prec);
+    let v = integrate_box_boole(one, const_bounds(0, 4), &unit(4), 16, &QuadOpts::default())?;
+    check(contains(&v, &num(1)), "boole d=4 contains 1")?;
+    let v = integrate_box(one, &unit(8), 8, &QuadOpts::default())?;
+    check(contains(&v, &num(1)), "box d=8 contains 1")?;
+    // Radius magnitudes pin the remainder and target constants: a
+    // tenfold remainder or an eightfold target moves these.
+    let v = integrate_box_boole(
+        exp_sum,
+        const_bounds(8, 2),
+        &unit(2),
+        32,
+        &QuadOpts::default(),
+    )?;
+    check(rad_exp(&v) <= -30, "boole radius exponent")?;
+    let mut budget = QuadOpts::default();
+    budget.max_panels = 4096;
+    let v = integrate_box(exp_sum, &unit(2), 3, &budget)?;
+    check(rad_exp(&v) <= -1, "box radius exponent")?;
+    Ok(())
+}
