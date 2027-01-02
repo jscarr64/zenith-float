@@ -161,6 +161,10 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::binomial_cdf", false),
     ("ExactNum::binomial_pmf", false),
     ("ExactNum::binomial_quantile", false),
+    ("ExactNum::carlson_rc", false),
+    ("ExactNum::carlson_rd", false),
+    ("ExactNum::carlson_rf", false),
+    ("ExactNum::carlson_rj", false),
     ("ExactNum::cauchy_cdf", false),
     ("ExactNum::cauchy_pdf", false),
     ("ExactNum::cauchy_quantile", false),
@@ -811,6 +815,12 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         }
         "ExactNum::binomial_pmf" => {
             show(&x0.binomial_pmf(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
+        }
+        "ExactNum::carlson_rc" => show(&x0.carlson_rc(&x1, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::carlson_rd" => show(&x0.carlson_rd(&x1, &x2, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::carlson_rf" => show(&x0.carlson_rf(&x1, &x2, p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::carlson_rj" => {
+            show(&x0.carlson_rj(&x1, &x2, &x1, p, RoundingMode::ToEven, &mut cc))
         }
         "ExactNum::cauchy_cdf" => show(&x0.cauchy_cdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::cauchy_pdf" => show(&x0.cauchy_pdf(&x0, &x1, p, RoundingMode::ToEven, &mut cc)),

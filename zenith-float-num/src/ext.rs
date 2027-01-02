@@ -5208,6 +5208,273 @@ Accuracy: correctly-rounded",
             _ => NAN,
         }
     }
+    /// Carlson symmetric integral `R_F(self, y, z)`:
+    /// \(\frac12\int_0^\infty [(t+x)(t+y)(t+z)]^{-1/2}\,dt\) with `self = x`.
+    ///
+    /// Domain `x, y, z >= 0` with at most one of them zero (`-0` is zero);
+    /// any other argument, or an infinity, is `NaN(InvalidArgument)`. A `NaN`
+    /// argument keeps its error tag. `R_F(a, a, a) = 1/sqrt(a)`;
+    /// `R_F(0, 1, 1) = pi/2`. This is the same domain as `Ball::carlson_rf`
+    /// in the bound layer.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: Carlson duplication until the series remainder bound,
+    ///   after exact homogeneity scaling by a power of four.
+    /// - Bound: Ziv correct-rounding (`MAX_PREC_RETRY`).
+    /// - MPFR oracle: no (mpmath golds; GNU MPFR has no Carlson `R_F`).
+    ///
+    /// Accuracy: correctly-rounded
+    pub fn carlson_rf(
+        &self,
+        y: &Self,
+        z: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.carlson_rf_body(y, z, p, rm, cc)
+    }
+
+    /// Body of [`Self::carlson_rf`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn carlson_rf_body(
+        &self,
+        y: &Self,
+        z: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        Self::round_exact(
+            self.inexact_accumulated() || y.inexact_accumulated() || z.inexact_accumulated(),
+            p,
+            rm,
+            |q, r| self.carlson_rf_word(y, z, q, r, cc),
+        )
+    }
+
+    /// Word-precision implementation of [`Self::carlson_rf`].
+    fn carlson_rf_word(
+        &self,
+        y: &Self,
+        z: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        match (&self.inner, &y.inner, &z.inner) {
+            (Flavor::Value(x), Flavor::Value(yv), Flavor::Value(zv)) => {
+                Self::result_to_ext_rm(x.carlson_rf(yv, zv, p, rm, cc), false, true, p, rm)
+            }
+            (Flavor::NaN(err), _, _) | (_, Flavor::NaN(err), _) | (_, _, Flavor::NaN(err)) => {
+                Self::nan(*err)
+            }
+            _ => invalid_op(),
+        }
+    }
+
+    /// Carlson integral `R_D(self, y, z)` with `self = x` and `z` distinguished:
+    /// \(\frac32\int_0^\infty [(t+x)(t+y)]^{-1/2}(t+z)^{-3/2}\,dt\).
+    ///
+    /// Domain `x, y >= 0`, not both zero, `z > 0` (`-0` is zero); any other
+    /// argument, or an infinity, is `NaN(InvalidArgument)`. A `NaN` argument
+    /// keeps its error tag. `R_D(a, a, a) = a^(-3/2)`. Same domain as
+    /// `Ball::carlson_rd` in the bound layer.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: Carlson duplication until the series remainder bound,
+    ///   after exact homogeneity scaling by a power of four.
+    /// - Bound: Ziv correct-rounding (`MAX_PREC_RETRY`).
+    /// - MPFR oracle: no (mpmath golds; GNU MPFR has no Carlson `R_D`).
+    ///
+    /// Accuracy: correctly-rounded
+    pub fn carlson_rd(
+        &self,
+        y: &Self,
+        z: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.carlson_rd_body(y, z, p, rm, cc)
+    }
+
+    /// Body of [`Self::carlson_rd`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn carlson_rd_body(
+        &self,
+        y: &Self,
+        z: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        Self::round_exact(
+            self.inexact_accumulated() || y.inexact_accumulated() || z.inexact_accumulated(),
+            p,
+            rm,
+            |q, r| self.carlson_rd_word(y, z, q, r, cc),
+        )
+    }
+
+    /// Word-precision implementation of [`Self::carlson_rd`].
+    fn carlson_rd_word(
+        &self,
+        y: &Self,
+        z: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        match (&self.inner, &y.inner, &z.inner) {
+            (Flavor::Value(x), Flavor::Value(yv), Flavor::Value(zv)) => {
+                Self::result_to_ext_rm(x.carlson_rd(yv, zv, p, rm, cc), false, true, p, rm)
+            }
+            (Flavor::NaN(err), _, _) | (_, Flavor::NaN(err), _) | (_, _, Flavor::NaN(err)) => {
+                Self::nan(*err)
+            }
+            _ => invalid_op(),
+        }
+    }
+
+    /// Carlson integral `R_J(self, y, z, pv)` with `self = x`:
+    /// \(\frac32\int_0^\infty [(t+x)(t+y)(t+z)]^{-1/2}(t+pv)^{-1}\,dt\).
+    ///
+    /// Domain `x, y, z >= 0` with at most one of them zero, `pv > 0`
+    /// (`-0` is zero); any other argument, or an infinity, is
+    /// `NaN(InvalidArgument)`. A `NaN` argument keeps its error tag.
+    /// `R_J(a, a, a, a) = a^(-3/2)` and `R_J(x, y, z, z) = R_D(x, y, z)`.
+    /// Same domain as `Ball::carlson_rj` in the bound layer.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: Carlson duplication until the series remainder bound,
+    ///   after exact homogeneity scaling by a power of four.
+    /// - Bound: Ziv correct-rounding (`MAX_PREC_RETRY`).
+    /// - MPFR oracle: no (mpmath golds; GNU MPFR has no Carlson `R_J`).
+    ///
+    /// Accuracy: correctly-rounded
+    pub fn carlson_rj(
+        &self,
+        y: &Self,
+        z: &Self,
+        pv: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.carlson_rj_body(y, z, pv, p, rm, cc)
+    }
+
+    /// Body of [`Self::carlson_rj`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn carlson_rj_body(
+        &self,
+        y: &Self,
+        z: &Self,
+        pv: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        Self::round_exact(
+            self.inexact_accumulated()
+                || y.inexact_accumulated()
+                || z.inexact_accumulated()
+                || pv.inexact_accumulated(),
+            p,
+            rm,
+            |q, r| self.carlson_rj_word(y, z, pv, q, r, cc),
+        )
+    }
+
+    /// Word-precision implementation of [`Self::carlson_rj`].
+    fn carlson_rj_word(
+        &self,
+        y: &Self,
+        z: &Self,
+        pv: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        match (&self.inner, &y.inner, &z.inner, &pv.inner) {
+            (Flavor::Value(x), Flavor::Value(yv), Flavor::Value(zv), Flavor::Value(pvv)) => {
+                Self::result_to_ext_rm(x.carlson_rj(yv, zv, pvv, p, rm, cc), false, true, p, rm)
+            }
+            (Flavor::NaN(err), _, _, _)
+            | (_, Flavor::NaN(err), _, _)
+            | (_, _, Flavor::NaN(err), _)
+            | (_, _, _, Flavor::NaN(err)) => Self::nan(*err),
+            _ => invalid_op(),
+        }
+    }
+
+    /// Carlson integral `R_C(self, y) = R_F(self, y, y)` with `self = x`.
+    ///
+    /// Domain `x >= 0`, `y != 0` (`-0` is zero, and is refused as `y`);
+    /// `y < 0` is the real principal-value branch
+    /// \(R_C(x,y)=\sqrt{x/(x-y)}\,R_C(x-y,-y)\). Any other argument, or an
+    /// infinity, is `NaN(InvalidArgument)`. A `NaN` argument keeps its error
+    /// tag. `R_C(a, a) = 1/sqrt(a)`, `R_C(0, y) = pi/(2 sqrt(y))` for `y > 0`,
+    /// and `R_C(0, y) = 0` for `y < 0`. Same domain as `Ball::carlson_rc`
+    /// in the bound layer.
+    ///
+    /// # Precision
+    ///
+    /// - Algorithm: elementary `atan` / `atanh` form (DLMF 19.2.18-19) at
+    ///   the working width, after exact homogeneity scaling by a power of
+    ///   four; the `y < 0` branch by the principal-value identity above.
+    /// - Bound: Ziv correct-rounding (`MAX_PREC_RETRY`).
+    /// - MPFR oracle: no (mpmath golds; GNU MPFR has no Carlson `R_C`).
+    ///
+    /// Accuracy: correctly-rounded
+    pub fn carlson_rc(&self, y: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        if !crate::defs::precision_in_range(p) {
+            return crate::defs::Refuse::refused();
+        }
+        self.carlson_rc_body(y, p, rm, cc)
+    }
+
+    /// Body of [`Self::carlson_rc`]: the same computation without the ceiling check, for the kernels at
+    /// working widths up to `MAX_INTERNAL_WORKING_WIDTH`.
+    pub(crate) fn carlson_rc_body(
+        &self,
+        y: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Self {
+        Self::round_exact(
+            self.inexact_accumulated() || y.inexact_accumulated(),
+            p,
+            rm,
+            |q, r| self.carlson_rc_word(y, q, r, cc),
+        )
+    }
+
+    /// Word-precision implementation of [`Self::carlson_rc`].
+    fn carlson_rc_word(&self, y: &Self, p: usize, rm: RoundingMode, cc: &mut Consts) -> Self {
+        match (&self.inner, &y.inner) {
+            (Flavor::Value(x), Flavor::Value(yv)) => {
+                Self::result_to_ext_rm(x.carlson_rc(yv, p, rm, cc), false, true, p, rm)
+            }
+            (Flavor::NaN(err), _) | (_, Flavor::NaN(err)) => Self::nan(*err),
+            _ => invalid_op(),
+        }
+    }
+
     /// Incomplete elliptic integral of the first kind, `F(φ|m)`, with
     /// `self = φ` the amplitude and `m = k²`.
     ///
