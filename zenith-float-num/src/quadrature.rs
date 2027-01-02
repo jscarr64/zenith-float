@@ -258,7 +258,7 @@ fn map_ab(xi: &ExactNum, a: &ExactNum, b: &ExactNum, p: usize, rm: RoundingMode)
     mid.add_body(&half.mul_body(xi, p, rm), p, rm)
 }
 
-fn gauss_legendre_nodes(
+pub(crate) fn gauss_legendre_nodes(
     n: usize,
     p: usize,
     _rm: RoundingMode,
