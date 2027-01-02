@@ -589,6 +589,14 @@ fn macro_run_basic_tests() -> Result<(), Box<dyn std::error::Error>> {
     debug_assert_eq!(res, mh.elliptic_pi_complete(&mh, p, rm, &mut cc));
     let res: ExactNum = expr!(elliptic_pi_inc(mh, mh, mh), &mut ctx);
     debug_assert_eq!(res, mh.elliptic_pi(&mh, &mh, p, rm, &mut cc));
+    let res: ExactNum = expr!(carlson_rf(mh, mh, mh), &mut ctx);
+    debug_assert_eq!(res, mh.carlson_rf(&mh, &mh, p, rm, &mut cc));
+    let res: ExactNum = expr!(carlson_rd(mh, mh, mh), &mut ctx);
+    debug_assert_eq!(res, mh.carlson_rd(&mh, &mh, p, rm, &mut cc));
+    let res: ExactNum = expr!(carlson_rj(mh, mh, mh, mh), &mut ctx);
+    debug_assert_eq!(res, mh.carlson_rj(&mh, &mh, &mh, p, rm, &mut cc));
+    let res: ExactNum = expr!(carlson_rc(mh, mh), &mut ctx);
+    debug_assert_eq!(res, mh.carlson_rc(&mh, p, rm, &mut cc));
     let res: ExactNum = expr!(jacobi_sn(mh, mh), &mut ctx);
     debug_assert_eq!(res, mh.jacobi_sn(&mh, p, rm, &mut cc));
     let res: ExactNum = expr!(jacobi_cn(mh, mh), &mut ctx);

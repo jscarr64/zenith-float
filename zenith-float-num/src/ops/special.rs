@@ -3335,6 +3335,215 @@ impl ExactNumNumber {
         pref.mul(&sum, p, RoundingMode::None)
     }
 
+    /// Carlson symmetric integral \(R_F(x,y,z)\) with `self = x`: `x, y, z >= 0`
+    /// with at most one of them zero (`-0` is zero). Any other argument is
+    /// `InvalidArgument`. Homogeneity scaling by an exact power of four
+    /// normalizes the largest argument before duplication, so a common huge
+    /// or tiny scale neither overflows nor underflows; an exponent spread so
+    /// wide that a nonzero argument underflows under that normalization is
+    /// an honest `ExponentOverflow` refusal, never a silently dropped term.
+    pub fn carlson_rf(
+        &self,
+        y: &Self,
+        z: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Result<Self, Error> {
+        let p = round_p(p);
+        Self::p_assertion(p)?;
+        if !carlson_nonneg(self) || !carlson_nonneg(y) || !carlson_nonneg(z) {
+            return Err(Error::InvalidArgument);
+        }
+        let zeros =
+            usize::from(self.is_zero()) + usize::from(y.is_zero()) + usize::from(z.is_zero());
+        if zeros > 1 {
+            return Err(Error::InvalidArgument);
+        }
+        let mut p_inc = WORD_BIT_SIZE;
+        let mut p_wrk = p
+            .max(self.mantissa_max_bit_len())
+            .max(y.mantissa_max_bit_len())
+            .max(z.mantissa_max_bit_len())
+            + p_inc;
+        loop {
+            let p_x = p_wrk + WORD_BIT_SIZE * 2;
+            let mut ret = self.carlson_rf_at(y, z, p_x, cc)?;
+            if ret.try_set_precision(p, rm, p_wrk)? {
+                return Ok(ret);
+            }
+            bump_prec_retry(&mut p_wrk, &mut p_inc, p)?;
+        }
+    }
+
+    fn carlson_rf_at(&self, y: &Self, z: &Self, p: usize, cc: &mut Consts) -> Result<Self, Error> {
+        let t = carlson_norm_exp(&[self, y, z]);
+        let xs = carlson_scaled_arg(self, t, p)?;
+        let ys = carlson_scaled_arg(y, t, p)?;
+        let zs = carlson_scaled_arg(z, t, p)?;
+        carlson_rf(&xs, &ys, &zs, p, cc)?.ldexp_ref(t.saturating_neg(), p, RoundingMode::None)
+    }
+
+    /// Carlson integral \(R_D(x,y,z)\) with `self = x` and `z` distinguished:
+    /// `x, y >= 0`, not both zero, `z > 0` (`-0` is zero). Domain, scaling,
+    /// and spread refusal as [`Self::carlson_rf`].
+    pub fn carlson_rd(
+        &self,
+        y: &Self,
+        z: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Result<Self, Error> {
+        let p = round_p(p);
+        Self::p_assertion(p)?;
+        if !carlson_nonneg(self) || !carlson_nonneg(y) || !z.is_positive() || z.is_zero() {
+            return Err(Error::InvalidArgument);
+        }
+        if self.is_zero() && y.is_zero() {
+            return Err(Error::InvalidArgument);
+        }
+        let mut p_inc = WORD_BIT_SIZE;
+        let mut p_wrk = p
+            .max(self.mantissa_max_bit_len())
+            .max(y.mantissa_max_bit_len())
+            .max(z.mantissa_max_bit_len())
+            + p_inc;
+        loop {
+            let p_x = p_wrk + WORD_BIT_SIZE * 2;
+            let mut ret = self.carlson_rd_at(y, z, p_x, cc)?;
+            if ret.try_set_precision(p, rm, p_wrk)? {
+                return Ok(ret);
+            }
+            bump_prec_retry(&mut p_wrk, &mut p_inc, p)?;
+        }
+    }
+
+    fn carlson_rd_at(&self, y: &Self, z: &Self, p: usize, cc: &mut Consts) -> Result<Self, Error> {
+        let t = carlson_norm_exp(&[self, y, z]);
+        let xs = carlson_scaled_arg(self, t, p)?;
+        let ys = carlson_scaled_arg(y, t, p)?;
+        let zs = carlson_scaled_arg(z, t, p)?;
+        carlson_rd(&xs, &ys, &zs, p, cc)?.ldexp_ref(t.saturating_mul(-3), p, RoundingMode::None)
+    }
+
+    /// Carlson integral \(R_J(x,y,z,pv)\) with `self = x`: `x, y, z >= 0`
+    /// with at most one of them zero, `pv > 0` (`-0` is zero). Domain,
+    /// scaling, and spread refusal as [`Self::carlson_rf`].
+    pub fn carlson_rj(
+        &self,
+        y: &Self,
+        z: &Self,
+        pv: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Result<Self, Error> {
+        let p = round_p(p);
+        Self::p_assertion(p)?;
+        if !carlson_nonneg(self)
+            || !carlson_nonneg(y)
+            || !carlson_nonneg(z)
+            || !pv.is_positive()
+            || pv.is_zero()
+        {
+            return Err(Error::InvalidArgument);
+        }
+        let zeros =
+            usize::from(self.is_zero()) + usize::from(y.is_zero()) + usize::from(z.is_zero());
+        if zeros > 1 {
+            return Err(Error::InvalidArgument);
+        }
+        let mut p_inc = WORD_BIT_SIZE;
+        let mut p_wrk = p
+            .max(self.mantissa_max_bit_len())
+            .max(y.mantissa_max_bit_len())
+            .max(z.mantissa_max_bit_len())
+            .max(pv.mantissa_max_bit_len())
+            + p_inc;
+        loop {
+            let p_x = p_wrk + WORD_BIT_SIZE * 2;
+            let mut ret = self.carlson_rj_at(y, z, pv, p_x, cc)?;
+            if ret.try_set_precision(p, rm, p_wrk)? {
+                return Ok(ret);
+            }
+            bump_prec_retry(&mut p_wrk, &mut p_inc, p)?;
+        }
+    }
+
+    fn carlson_rj_at(
+        &self,
+        y: &Self,
+        z: &Self,
+        pv: &Self,
+        p: usize,
+        cc: &mut Consts,
+    ) -> Result<Self, Error> {
+        let t = carlson_norm_exp(&[self, y, z, pv]);
+        let xs = carlson_scaled_arg(self, t, p)?;
+        let ys = carlson_scaled_arg(y, t, p)?;
+        let zs = carlson_scaled_arg(z, t, p)?;
+        let ps = carlson_scaled_arg(pv, t, p)?;
+        carlson_rj(&xs, &ys, &zs, &ps, p, cc)?.ldexp_ref(
+            t.saturating_mul(-3),
+            p,
+            RoundingMode::None,
+        )
+    }
+
+    /// Carlson integral \(R_C(x,y)=R_F(x,y,y)\) with `self = x`: `x >= 0`,
+    /// `y != 0` (`-0` is zero, and is refused as `y`). `y < 0` is the real
+    /// principal-value branch
+    /// \(R_C(x,y)=\sqrt{x/(x-y)}\,R_C(x-y,-y)\), matching the ball layer.
+    /// Scaling and spread refusal as [`Self::carlson_rf`].
+    pub fn carlson_rc(
+        &self,
+        y: &Self,
+        p: usize,
+        rm: RoundingMode,
+        cc: &mut Consts,
+    ) -> Result<Self, Error> {
+        let p = round_p(p);
+        Self::p_assertion(p)?;
+        if !carlson_nonneg(self) || y.is_zero() {
+            return Err(Error::InvalidArgument);
+        }
+        let mut p_inc = WORD_BIT_SIZE;
+        let mut p_wrk = p
+            .max(self.mantissa_max_bit_len())
+            .max(y.mantissa_max_bit_len())
+            + p_inc;
+        loop {
+            let p_x = p_wrk + WORD_BIT_SIZE * 2;
+            let mut ret = self.carlson_rc_at(y, p_x, cc)?;
+            if ret.try_set_precision(p, rm, p_wrk)? {
+                return Ok(ret);
+            }
+            bump_prec_retry(&mut p_wrk, &mut p_inc, p)?;
+        }
+    }
+
+    fn carlson_rc_at(&self, y: &Self, p: usize, cc: &mut Consts) -> Result<Self, Error> {
+        let t = carlson_norm_exp(&[self, y]);
+        let xs = carlson_scaled_arg(self, t, p)?;
+        let ys = carlson_scaled_arg(y, t, p)?;
+        let value = if ys.is_positive() {
+            carlson_rc(&xs, &ys, p, cc)?
+        } else if xs.is_zero() {
+            Self::from_word(0, p)?
+        } else {
+            // y < 0 principal value: sqrt(x / (x - y)) * RC(x - y, -y), all at
+            // the working width inside the Ziv loop, so no nested rounding.
+            let a = xs.sub(&ys, p, RoundingMode::None)?;
+            let b = ys.with_sign(crate::Sign::Pos)?;
+            let factor = xs
+                .div(&a, p, RoundingMode::None)?
+                .sqrt(p, RoundingMode::None)?;
+            factor.mul(&carlson_rc(&a, &b, p, cc)?, p, RoundingMode::None)?
+        };
+        value.ldexp_ref(t.saturating_neg(), p, RoundingMode::None)
+    }
+
     /// Complete elliptic \(K(m)\). Parameter \(m=k^2\). \(m=1\) is \(+\infty\);
     /// \(m>1\) is refused (`InvalidArgument`): the real function is not defined there, \(K(m)\) is complex
     /// (audit c-ruling R5; use the complex `elliptic_k`).
@@ -3844,14 +4053,14 @@ impl ExactNumNumber {
     /// that interval. The caller raises the precision and tries again.
     fn reduced_sin(&self, p: usize, cc: &mut Consts) -> Result<Option<(Self, Self, Self)>, Error> {
         let pi = cc.pi_num(p, RoundingMode::None)?;
-        let mut half = pi.clone()?;
-        half.div_by_2(RoundingMode::None);
         let q = self.div(&pi, p, RoundingMode::None)?;
         let k = q.round(0, RoundingMode::ToEven)?;
         if !k.is_int() {
             return Ok(None);
         }
         let r = self.sub(&k.mul(&pi, p, RoundingMode::None)?, p, RoundingMode::None)?;
+        let mut half = pi;
+        half.div_by_2(RoundingMode::None);
         if r.abs()?.cmp(&half) > 0 {
             return Ok(None);
         }
@@ -5812,6 +6021,38 @@ fn max_dev3(
 
 fn nonnegative(x: &ExactNumNumber) -> bool {
     !x.is_negative()
+}
+
+/// Nonnegative for the public Carlson domain: `-0` is zero, not negative.
+fn carlson_nonneg(x: &ExactNumNumber) -> bool {
+    !x.is_negative() || x.is_zero()
+}
+
+/// Homogeneity normalization exponent: scaling every argument by `4^-t`
+/// puts the largest magnitude near `1` (the complex Carlson precedent).
+fn carlson_norm_exp(args: &[&ExactNumNumber]) -> Exponent {
+    args.iter()
+        .filter(|x| !x.is_zero())
+        .map(|x| x.exponent())
+        .max()
+        .map_or(0, |e| e.div_euclid(2))
+}
+
+/// One argument scaled by `4^-t`, exact at its own width, with the inexact
+/// history cleared: the Ziv result flag is this operation's rounding only,
+/// and the `ExactNum` wrapper folds the inputs' accumulated flag back in.
+/// A nonzero argument that underflows to zero under the normalization is
+/// refused (`ExponentOverflow`) rather than silently dropped.
+fn carlson_scaled_arg(x: &ExactNumNumber, t: Exponent, p: usize) -> Result<ExactNumNumber, Error> {
+    if x.is_zero() {
+        return ExactNumNumber::from_word(0, p);
+    }
+    let w = p.max(x.mantissa_max_bit_len());
+    let scaled = x.ldexp_flags((false, None), t.saturating_mul(-2), w, RoundingMode::None)?;
+    if scaled.is_zero() {
+        return Err(Error::ExponentOverflow(crate::Sign::Pos));
+    }
+    Ok(scaled)
 }
 
 /// \(R_C(x,y)=R_F(x,y,y)\) for \(x\ge 0\), \(y>0\).

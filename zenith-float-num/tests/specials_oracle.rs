@@ -302,6 +302,12 @@ fn eval_real(
         "elliptic_pi" => num(toks, 0)?.elliptic_pi(num(toks, 1)?, num(toks, 2)?, p, rm, cc),
         "elliptic_pi_phi" => num(toks, 0)?.elliptic_pi_phi(num(toks, 1)?, num(toks, 2)?, p, rm, cc),
         "elliptic_pi_complete" => num(toks, 0)?.elliptic_pi_complete(num(toks, 1)?, p, rm, cc),
+        "carlson_rf" => num(toks, 0)?.carlson_rf(num(toks, 1)?, num(toks, 2)?, p, rm, cc),
+        "carlson_rd" => num(toks, 0)?.carlson_rd(num(toks, 1)?, num(toks, 2)?, p, rm, cc),
+        "carlson_rj" => {
+            num(toks, 0)?.carlson_rj(num(toks, 1)?, num(toks, 2)?, num(toks, 3)?, p, rm, cc)
+        }
+        "carlson_rc" => num(toks, 0)?.carlson_rc(num(toks, 1)?, p, rm, cc),
         "jacobi_am" => num(toks, 0)?.jacobi_am(num(toks, 1)?, p, rm, cc),
         "jacobi_sn" => num(toks, 0)?.jacobi_sn(num(toks, 1)?, p, rm, cc),
         "jacobi_cn" => num(toks, 0)?.jacobi_cn(num(toks, 1)?, p, rm, cc),

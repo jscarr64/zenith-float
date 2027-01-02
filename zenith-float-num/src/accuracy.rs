@@ -150,6 +150,10 @@ pub const ACCURACY: &[(&str, Accuracy)] = &[
     ("ExactNum::betainc", Accuracy::CorrectlyRounded),
     ("ExactNum::bi", Accuracy::CorrectlyRounded),
     ("ExactNum::bi_prime", Accuracy::CorrectlyRounded),
+    ("ExactNum::carlson_rc", Accuracy::CorrectlyRounded),
+    ("ExactNum::carlson_rd", Accuracy::CorrectlyRounded),
+    ("ExactNum::carlson_rf", Accuracy::CorrectlyRounded),
+    ("ExactNum::carlson_rj", Accuracy::CorrectlyRounded),
     ("ExactNum::cbrt", Accuracy::CorrectlyRounded),
     ("ExactNum::ceil", Accuracy::CorrectlyRounded),
     (
