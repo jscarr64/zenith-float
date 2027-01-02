@@ -63,6 +63,13 @@ fn rad_exp(part: &Ball) -> i64 {
     part.rad().exp().unwrap_or(i64::MIN)
 }
 
+fn coord(point: &[Ball], i: usize) -> BoundResult<&Ball> {
+    point.get(i).ok_or(BoundError::DimensionMismatch {
+        op: "cubature test coord",
+        detail: "coordinate index out of range",
+    })
+}
+
 fn exp_sum(point: &[Ball], prec: Precision) -> BoundResult<Ball> {
     let mut sum = Ball::exact(num(0), prec)?;
     for x in point {
@@ -126,8 +133,8 @@ fn boole_enclosure() -> TestResult {
     // Polynomial with zero sixth derivatives: x^2 y^2, integral 1/9,
     // remainder exactly zero, radius is rounding only.
     let poly = |point: &[Ball], prec: Precision| -> BoundResult<Ball> {
-        let x2 = ball_again(&point[0])?.mul(&point[0], prec)?;
-        let y2 = ball_again(&point[1])?.mul(&point[1], prec)?;
+        let x2 = ball_again(coord(point, 0)?)?.mul(coord(point, 0)?, prec)?;
+        let y2 = ball_again(coord(point, 1)?)?.mul(coord(point, 1)?, prec)?;
         x2.mul(&y2, prec)
     };
     let v = integrate_box_boole(poly, const_bounds(0, 2), &unit(2), 40, &QuadOpts::default())?;
@@ -152,7 +159,7 @@ fn box_enclosure() -> TestResult {
     let mut budget = QuadOpts::default();
     // Variation only in y: cycling the split dimension reaches the
     // target within a small budget; splitting x forever cannot.
-    let exp_y = |point: &[Ball], prec: Precision| point[1].exp(prec);
+    let exp_y = |point: &[Ball], prec: Precision| coord(point, 1)?.exp(prec);
     budget.max_panels = 2048;
     let v = integrate_box(exp_y, &unit(2), 3, &budget)?;
     check(contains(&v, &em1), "box exp(y) contains e-1")?;
@@ -163,7 +170,8 @@ fn box_enclosure() -> TestResult {
     check(contains(&fine, &want2), "box fine contains")?;
     check(rad_exp(&fine) < rad_exp(&coarse), "box radius shrinks")?;
     // Singular derivative: sqrt(x) over the unit square is 2/3.
-    let sqrt_x = |point: &[Ball], prec: Precision| point[0].sqrt(prec, &DomainPolicy::Strict);
+    let sqrt_x =
+        |point: &[Ball], prec: Precision| coord(point, 0)?.sqrt(prec, &DomainPolicy::Strict);
     budget.max_panels = 16384;
     let v = integrate_box(sqrt_x, &unit(2), 3, &budget)?;
     let two_thirds = parse(
@@ -309,8 +317,8 @@ fn cubature_dim_caps_and_radii() -> TestResult {
     // in y), so the radius must cover the full remainder; a tenfold
     // denominator or an eighth power under-widens and loses 1/7.
     let x6 = |point: &[Ball], prec: Precision| -> BoundResult<Ball> {
-        let x2 = ball_again(&point[0])?.mul(&point[0], prec)?;
-        let x3 = ball_again(&x2)?.mul(&point[0], prec)?;
+        let x2 = ball_again(coord(point, 0)?)?.mul(coord(point, 0)?, prec)?;
+        let x3 = ball_again(&x2)?.mul(coord(point, 0)?, prec)?;
         ball_again(&x3)?.mul(&x3, prec)
     };
     let x6_bounds = |_panel: &[Ball], _prec: Precision| -> BoundResult<Vec<Mag>> {
