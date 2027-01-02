@@ -603,6 +603,7 @@ struct SimpsonPanel {
     hi: [ExactNum; 2],
     value: ExactNum,
     err: ExactNum,
+    split_dim: usize,
     seq: u64,
 }
 
@@ -630,20 +631,25 @@ impl Ord for SimpsonPanel {
     }
 }
 
-/// The Simpson panel value and Richardson estimate over
-/// `[lo, hi]`, from the 5 by 5 grid at quarter points: the coarse
-/// tensor Simpson rule reads the even grid points, the fine rule
-/// sums the four quadrant Simpson rules, the answered value is the
-/// Richardson extrapolation `S_fine + (S_fine - S_coarse) / 15`
-/// and the estimate is `|S_fine - S_coarse| / 15` (the order-4
-/// divisor `2^4 - 1`). Evaluations: 25, counted by the caller.
+/// The Simpson panel value, Richardson estimate and split
+/// dimension over `[lo, hi]`, from the 5 by 5 grid at quarter
+/// points: the coarse tensor Simpson rule reads the even grid
+/// points, the fine rule sums the four quadrant Simpson rules,
+/// the answered value is the Richardson extrapolation
+/// `S_fine + (S_fine - S_coarse) / 15` and the estimate is
+/// `|S_fine - S_coarse| / 15` (the order-4 divisor `2^4 - 1`).
+/// The split dimension is the one whose one-dimensional
+/// refinement (composite Simpson in that dimension, coarse in the
+/// other) moves the coarse value more, so a panel varying in one
+/// direction only is bisected in that direction. Evaluations: 25,
+/// counted by the caller.
 fn simpson_panel<F>(
     f: &mut F,
     lo: &[ExactNum; 2],
     hi: &[ExactNum; 2],
     wp: usize,
     cc: &mut Consts,
-) -> Option<(ExactNum, ExactNum)>
+) -> Option<(ExactNum, ExactNum, usize)>
 where
     F: FnMut(&[ExactNum], usize, RoundingMode, &mut Consts) -> ExactNum,
 {
@@ -697,20 +703,40 @@ where
         }
     }
     let fine = div(&mul(&area, &fine_sum, wp), &int_at(144, wp), wp);
+    // One-dimensional refinements from the same grid: composite
+    // Simpson weights 1,4,2,4,1 in the refined dimension (factor
+    // H/12) against coarse 1,4,1 in the other (factor H/6).
+    let cw = [1i64, 4, 2, 4, 1];
+    let mut x_sum = zero_at(wp);
+    let mut y_sum = zero_at(wp);
+    for (a, wa) in cw.iter().enumerate() {
+        for (b, wb) in w.iter().enumerate() {
+            let tx = mul(&int_at(wa * wb, wp), &grid[2 * b][a], wp);
+            x_sum = add(&x_sum, &tx, wp);
+            let ty = mul(&int_at(wa * wb, wp), &grid[a][2 * b], wp);
+            y_sum = add(&y_sum, &ty, wp);
+        }
+    }
+    let refined_x = div(&mul(&area, &x_sum, wp), &int_at(72, wp), wp);
+    let refined_y = div(&mul(&area, &y_sum, wp), &int_at(72, wp), wp);
+    let move_x = sub(&refined_x, &coarse, wp).abs_ref();
+    let move_y = sub(&refined_y, &coarse, wp).abs_ref();
+    let split_dim = if move_x.compare(&move_y) == Some(-1) { 1 } else { 0 };
     let diff = sub(&fine, &coarse, wp);
     let correction = div(&diff, &int_at(15, wp), wp);
     let value = add(&fine, &correction, wp);
     let err = correction.abs_ref();
     if finite(&value) && finite(&err) {
-        Some((value, err))
+        Some((value, err, split_dim))
     } else {
         None
     }
 }
 
 /// Adaptive Simpson cubature of `f` over the two-dimensional box
-/// `bounds` (survey row R227): panels are quartered, largest
-/// Richardson estimate first, until the summed estimate meets
+/// `bounds` (survey row R227): panels are bisected in their
+/// larger-error direction, largest Richardson estimate first,
+/// until the summed estimate meets
 /// `opts.tol_rel * max(1, |value|)` (with a working-precision
 /// floor) or the panel budget runs out.
 ///
@@ -766,7 +792,7 @@ where
     let lo = [copy_at(&bounds[0].0, wp), copy_at(&bounds[1].0, wp)];
     let hi = [copy_at(&bounds[0].1, wp), copy_at(&bounds[1].1, wp)];
     let mut evaluations: u64 = 0;
-    let (value, err) =
+    let (value, err, split_dim) =
         simpson_panel(&mut f, &lo, &hi, wp, cc).ok_or(QuadratureError::NotConverged)?;
     evaluations += 25;
     let mut heap: alloc::collections::BinaryHeap<SimpsonPanel> =
@@ -776,6 +802,7 @@ where
         hi,
         value,
         err,
+        split_dim,
         seq: 0,
     });
     let mut next_seq: u64 = 1;
@@ -803,7 +830,7 @@ where
             tol = floor;
         }
         let converged = total_err.compare(&tol) != Some(1);
-        if converged || heap.len() + 3 > opts.max_panels {
+        if converged || heap.len() >= opts.max_panels {
             return Ok((
                 CubatureResult {
                     value: finish(total_value, p, rm),
@@ -814,32 +841,28 @@ where
             ));
         }
         let panel = heap.pop().ok_or(QuadratureError::NotConverged)?;
-        let mid = [
-            div(&add(&panel.lo[0], &panel.hi[0], wp), &int_at(2, wp), wp),
-            div(&add(&panel.lo[1], &panel.hi[1], wp), &int_at(2, wp), wp),
-        ];
-        for qy in 0..2 {
-            for qx in 0..2 {
-                let clo = [
-                    copy_at(if qx == 0 { &panel.lo[0] } else { &mid[0] }, wp),
-                    copy_at(if qy == 0 { &panel.lo[1] } else { &mid[1] }, wp),
-                ];
-                let chi = [
-                    copy_at(if qx == 0 { &mid[0] } else { &panel.hi[0] }, wp),
-                    copy_at(if qy == 0 { &mid[1] } else { &panel.hi[1] }, wp),
-                ];
-                let (value, err) = simpson_panel(&mut f, &clo, &chi, wp, cc)
-                    .ok_or(QuadratureError::NotConverged)?;
-                evaluations += 25;
-                heap.push(SimpsonPanel {
-                    lo: clo,
-                    hi: chi,
-                    value,
-                    err,
-                    seq: next_seq,
-                });
-                next_seq += 1;
+        let dim = panel.split_dim;
+        let mid = div(&add(&panel.lo[dim], &panel.hi[dim], wp), &int_at(2, wp), wp);
+        for side in 0..2 {
+            let mut clo = [copy_at(&panel.lo[0], wp), copy_at(&panel.lo[1], wp)];
+            let mut chi = [copy_at(&panel.hi[0], wp), copy_at(&panel.hi[1], wp)];
+            if side == 0 {
+                chi[dim] = copy_at(&mid, wp);
+            } else {
+                clo[dim] = copy_at(&mid, wp);
             }
+            let (value, err, split_dim) =
+                simpson_panel(&mut f, &clo, &chi, wp, cc).ok_or(QuadratureError::NotConverged)?;
+            evaluations += 25;
+            heap.push(SimpsonPanel {
+                lo: clo,
+                hi: chi,
+                value,
+                err,
+                split_dim,
+                seq: next_seq,
+            });
+            next_seq += 1;
         }
     }
 }
