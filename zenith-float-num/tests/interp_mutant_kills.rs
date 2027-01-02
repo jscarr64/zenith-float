@@ -120,6 +120,13 @@ fn interp_mutant_kill_rows() -> Result<(), Box<dyn std::error::Error>> {
         let at_knot = cubic_spline_eval(&xs, &ys, boundary, &one, p, rm);
         assert!(eq(&at_knot, "1", p, &mut cc), "knot value {at_knot:?}");
     }
+    // Not-a-knot on non-uniform left spacing still reproduces the
+    // cubic (h = 1, 2, 1, so the left ratio is 1/2, not 1).
+    let xs = nums(&["0", "1", "3", "4"], p, &mut cc);
+    let ys = nums(&["1", "0", "22", "57"], p, &mut cc);
+    let two = parse("2", p, &mut cc);
+    let v = cubic_spline_eval(&xs, &ys, SplineBoundary::NotAKnot, &two, p, rm);
+    assert!(eq(&v, "5", p, &mut cc), "not-a-knot non-uniform {v:?}");
     // Lagrange, linear, nearest tight values and the tie default.
     let xs = nums(&["0", "1", "2"], p, &mut cc);
     let ys = nums(&["0", "1", "0"], p, &mut cc);

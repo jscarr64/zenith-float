@@ -155,6 +155,17 @@ fn interp_ball_enclosure() -> TestResult {
     check(contains(&v, &want), "lagrange contains exact")?;
     let v = linear_interp(&xs, &ys, &x, PREC, &strict)?;
     check(contains(&v, &parse("0.5", &mut cc)), "linear contains")?;
+    // A later segment, where the segment origin is not zero.
+    let x15 = exact_ball("1.5", &mut cc)?;
+    let v = linear_interp(&xs, &ys, &x15, PREC, &strict)?;
+    check(
+        contains(&v, &parse("0.5", &mut cc)),
+        "linear later segment contains",
+    )?;
+    check(
+        !contains(&v, &parse("-1.5", &mut cc)),
+        "linear later segment excludes shifted",
+    )?;
     let v = nearest_interp(&xs, &ys, &x, PREC, &strict)?;
     check(
         contains(&v, &parse("0", &mut cc)),
