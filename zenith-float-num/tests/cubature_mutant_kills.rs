@@ -148,7 +148,7 @@ fn cubature_mutant_kill_rows() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     // Permuted vertices: determinant sign must not flip the answer.
-    let permuted = [[num(0), num(1)], [num(0), num(0)], [num(1), num(0)]];
+    let permuted = [[num(0), num(0)], [num(0), num(1)], [num(1), num(0)]];
     let v = simplex_triangle(exp_sum, &permuted, 5, P, RM, &mut cc).ok_or("permuted")?;
     let w = simplex_triangle(exp_sum, &tri, 5, P, RM, &mut cc).ok_or("plain")?;
     assert!(near(&v, &w, 100), "permuted {v:?} vs {w:?}");
@@ -280,6 +280,22 @@ fn cubature_mutant_kill_rows() -> Result<(), Box<dyn std::error::Error>> {
         near(&got.value, &num(8), 100),
         "smolyak sum_x2 {:?}",
         got.value
+    );
+    // Exact level-2 rule value (mpmath golden smolyak-190): a doubled
+    // order or an extended combination range moves it far outside 80 bits.
+    let got2 =
+        smolyak_gauss_legendre(exp_sum, &unit2(), 2, P, RM, &mut cc).ok_or("smolyak level 2")?;
+    let want2 = ExactNum::parse(
+        "2.94638277010031429832174931981320134504395292300517341317437",
+        Radix::Dec,
+        512,
+        RM,
+        &mut cc,
+    );
+    assert!(
+        near(&got2.value, &want2, 80),
+        "smolyak level 2 {:?}",
+        got2.value
     );
     let got =
         smolyak_gauss_legendre(exp_sum, &unit2(), 4, P, RM, &mut cc).ok_or("smolyak level 4")?;

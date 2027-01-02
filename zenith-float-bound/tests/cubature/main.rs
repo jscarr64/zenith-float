@@ -149,14 +149,17 @@ fn box_enclosure() -> TestResult {
     );
     let em1 = copy(&e).sub(&num(1), 512, RoundingMode::ToEven);
     let want2 = copy(&em1).mul(&em1, 512, RoundingMode::ToEven);
-    let coarse = integrate_box(exp_sum, &unit(2), 2, &QuadOpts::default())?;
-    let fine = integrate_box(exp_sum, &unit(2), 3, &QuadOpts::default())?;
+    let mut budget = QuadOpts::default();
+    budget.max_panels = 4096;
+    let coarse = integrate_box(exp_sum, &unit(2), 2, &budget)?;
+    let fine = integrate_box(exp_sum, &unit(2), 3, &budget)?;
     check(contains(&coarse, &want2), "box coarse contains")?;
     check(contains(&fine, &want2), "box fine contains")?;
     check(rad_exp(&fine) < rad_exp(&coarse), "box radius shrinks")?;
     // Singular derivative: sqrt(x) over the unit square is 2/3.
     let sqrt_x = |point: &[Ball], prec: Precision| point[0].sqrt(prec, &DomainPolicy::Strict);
-    let v = integrate_box(sqrt_x, &unit(2), 3, &QuadOpts::default())?;
+    budget.max_panels = 16384;
+    let v = integrate_box(sqrt_x, &unit(2), 3, &budget)?;
     let two_thirds = parse(
         "0.666666666666666666666666666666666666666666666666666666666666666666",
         &mut cc,
@@ -274,6 +277,7 @@ fn cubature_errors() -> TestResult {
 
 #[test]
 fn cubature_dim_caps_and_radii() -> TestResult {
+    let mut cc = Consts::new().map_err(|_| "consts")?;
     // Dimension caps are inclusive: Boole at d=4, box at d=8, with a
     // constant integrand (one panel, exact).
     let one = |_point: &[Ball], prec: Precision| Ball::exact(num(1), prec);
@@ -295,5 +299,22 @@ fn cubature_dim_caps_and_radii() -> TestResult {
     budget.max_panels = 4096;
     let v = integrate_box(exp_sum, &unit(2), 3, &budget)?;
     check(rad_exp(&v) <= -1, "box radius exponent")?;
+    // x^6: the Boole remainder is exact (sixth derivative 720 in x, 0
+    // in y), so the radius must cover the full remainder; a tenfold
+    // denominator or an eighth power under-widens and loses 1/7.
+    let x6 = |point: &[Ball], prec: Precision| -> BoundResult<Ball> {
+        let x2 = ball_again(&point[0])?.mul(&point[0], prec)?;
+        let x3 = ball_again(&x2)?.mul(&point[0], prec)?;
+        ball_again(&x3)?.mul(&x3, prec)
+    };
+    let x6_bounds = |_panel: &[Ball], _prec: Precision| -> BoundResult<Vec<Mag>> {
+        Ok(vec![Mag::from_exact_num(&num(720)), Mag::zero()])
+    };
+    let v = integrate_box_boole(x6, x6_bounds, &unit(2), 16, &QuadOpts::default())?;
+    let seventh = parse(
+        "0.142857142857142857142857142857142857142857142857142857142857142857",
+        &mut cc,
+    );
+    check(contains(&v, &seventh), "boole x^6 contains 1/7")?;
     Ok(())
 }
