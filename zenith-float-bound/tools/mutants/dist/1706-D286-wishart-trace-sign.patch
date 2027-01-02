@@ -1,0 +1,10 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4538,7 +4538,6 @@
+     let scale_term = half_of(nu, prec)?.mul(&logdet, prec)?;
+     let gamma_term = ln_gamma_multi(op, nu, n, prec)?;
+     half_of(&trace, prec)?
+-        .negated()
+         .sub(&ln2_term, prec)?
+         .sub(&scale_term, prec)?
+         .sub(&gamma_term, prec)

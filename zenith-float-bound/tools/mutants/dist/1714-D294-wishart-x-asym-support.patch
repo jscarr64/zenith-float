@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4601,7 +4601,7 @@
+         }
+         return Ok(WishartSetup::AllReals);
+     }
+-    if no_symmetric(op, x, n)? {
++    if false && no_symmetric(op, x, n)? {
+         return Ok(WishartSetup::ExactZero);
+     }
+     ceiling(op, prec)?;

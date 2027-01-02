@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4049,7 +4049,7 @@
+             op,
+             "a parameter ball is not certified positive-definite under Strict",
+         )),
+-        SpdFactor::Undecided => Ok(None),
++        SpdFactor::Undecided => Err(domain(op, "undecided")),
+     }
+ }
+ 

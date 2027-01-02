@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4746,7 +4746,7 @@
+                     .add(&rest, prec)
+                     .map_err(|e| e.with_op(OP));
+             }
+-            if !exponent_zero {
++            if exponent_zero {
+                 return Ball::all_reals(prec);
+             }
+             // nu exactly n + 1: the determinant factor is 1, and the rest

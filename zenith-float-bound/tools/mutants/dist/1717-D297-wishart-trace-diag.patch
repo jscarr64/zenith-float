@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4514,7 +4514,7 @@
+         let y = factor
+             .solve(&BallVec::from_balls(col), prec)
+             .map_err(|e| e.with_op(op))?;
+-        diag.push(clone_ball(vec_entry(op, &y, j)?, prec)?);
++        diag.push(clone_ball(vec_entry(op, &y, 0)?, prec)?);
+     }
+     sum_balls(op, &diag, prec)
+ }

@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4443,7 +4443,7 @@
+ /// Wishart `nu` against `(n - 1, inf)`, decided from the outward endpoints.
+ fn wishart_nu(op: &'static str, nu: &Ball, n: usize, prec: Precision) -> BoundResult<Param<()>> {
+     let bound = num(dim_i64(op, n)?
+-        .checked_sub(1)
++        .checked_add(0)
+         .ok_or_else(|| resource(op, "dimension"))?);
+     match endpoints(op, nu, prec)? {
+         None => Ok(Param::Straddle),

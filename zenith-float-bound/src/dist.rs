@@ -16,7 +16,15 @@
 //! seeds the bracket; it is not correctly rounded, so no corner value of it is
 //! trusted), and the discrete forms as the exact `k` range whose ends are
 //! certified against the ball CDF enclosures. The multivariate densities
-//! (slice (d)) are a later slice. Univariate log densities are not part of the exact
+//! (slice (d)) are methods on the `x` container (`BallVec` for multivariate normal
+//! and Dirichlet, `BallMat` for Wishart), parameter order as the exact kernels:
+//! multivariate normal by the ball Cholesky factor of the covariance
+//! (`logdet_spd` plus `quad_form`), Dirichlet by the direct pow-factor form (pdf)
+//! and the log-gamma/log sum (log-pdf) over the component box, which contains the
+//! simplex, and Wishart by the Cholesky factor of the scale matrix (trace solve
+//! and log-determinant) with the determinant factor from `logdet_spd` when `x` is
+//! certified positive definite and from the symmetric eigenvalue enclosures
+//! otherwise. Univariate log densities are not part of the exact
 //! 66-kernel family and are not added here.
 //!
 //! Semantics. The result encloses the exact kernel's value at every point of the input
@@ -47,17 +55,46 @@
 //! intersected with `[0, inf)`, mass functions and CDFs with `[0, 1]`, which only
 //! tightens the enclosure. Radius is honest by construction; no tightness factor is
 //! claimed where composition or a hull loses correlation.
+//!
+//! Multivariate semantics (slice (d)). Shape first after `prec`: a dimension
+//! mismatch or `n < 2` is `DimensionMismatch`. Parameters validate next: a
+//! covariance/scale ball certified to hold no symmetric positive-definite matrix
+//! (disjoint symmetry pair or a certified non-positive Cholesky pivot), a
+//! Dirichlet `alpha` ball missing `(0, inf)`, or a Wishart `nu` ball missing
+//! `(n - 1, inf)` is `Domain` under both policies. A parameter ball that straddles
+//! validity -- an `alpha` reaching `0`, a `nu` reaching `n - 1`, or a
+//! covariance/scale whose Cholesky pivot is undecided, so positive-definiteness
+//! can neither be certified for the whole ball nor refuted -- is `Domain` under
+//! `Strict` and the all-reals ball under `Clip` (the density is unbounded or the
+//! composed formula singular at the boundary, as in 16.DIST.3). The symmetric
+//! reading of a matrix ball is the lower triangle with overlapping symmetry pairs
+//! (16.LA1.2), a superset of the symmetric matrices in the ball, so enclosures
+//! over it enclose the valid part. `x` is never a domain error: a Dirichlet `x`
+//! ball that cannot meet the simplex and a Wishart `x` ball holding no symmetric
+//! matrix (or a certified negative determinant) are exact `0` for the pdf and
+//! all reals for the log-pdf (no finite value); a Dirichlet pdf hulls `0` with
+//! the direct form unless every component is exact on the simplex, and a Wishart
+//! pdf hulls `0` unless `x` is certified positive definite. A log-pdf encloses
+//! the finite values in the balls: a Dirichlet log-pdf with a component reaching
+//! `0` (and `alpha_i` not exactly `1`) and a Wishart log-pdf whose `x` is not
+//! certified positive definite (unless `nu` is exactly `n + 1`, when the
+//! determinant factor is `1` and the remaining formula encloses the finite
+//! values on the positive-semidefinite part) are all reals, the finite values
+//! being unbounded or uncertified at the support boundary. Box/simplex and
+//! lower-triangle supersets lose correlation; no tightness factor is claimed.
 
 use core::cmp::Ordering;
 
 use zenith_float_num::working_width::WorkingWidth;
 use zenith_float_num::{Consts, ExactNum, RoundingMode, EXPONENT_MIN};
 
+use crate::array::{BallMat, BallVec};
 use crate::ball::Ball;
 use crate::bridge::{constant_ball, Constant};
+use crate::cholesky::BallCholesky;
 use crate::error::{BoundError, BoundResult};
 use crate::mag::Mag;
-use crate::policy::DomainPolicy;
+use crate::policy::{DomainPolicy, EigOpts};
 use crate::precision::{Precision, MAX_PRECISION, MIN_PRECISION};
 use crate::tri::Tri;
 
@@ -3941,6 +3978,793 @@ impl Ball {
             discrete_quantile_range(OP, &q, lo, Some(hi), prec, |k| {
                 Ball::hypergeometric_cdf(k, draws, successes, population, prec)
             })
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+}
+
+/// A shape refusal (slice (d)): `DimensionMismatch`, as the container ops answer.
+fn mismatch(op: &'static str, detail: &'static str) -> BoundError {
+    BoundError::DimensionMismatch { op, detail }
+}
+
+/// `n` as an exact integer ball coefficient, or `Resource` past `i64`.
+fn dim_i64(op: &'static str, n: usize) -> BoundResult<i64> {
+    i64::try_from(n).map_err(|_| resource(op, "dimension exceeds i64"))
+}
+
+fn vec_entry<'a>(op: &'static str, v: &'a BallVec, i: usize) -> BoundResult<&'a Ball> {
+    v.get(i).ok_or_else(|| resource(op, "index out of range"))
+}
+
+fn mat_entry<'a>(op: &'static str, m: &'a BallMat, i: usize, j: usize) -> BoundResult<&'a Ball> {
+    m.get(i, j)
+        .ok_or_else(|| resource(op, "index out of range"))
+}
+
+/// The certified classification of a matrix parameter ball (slice (d)).
+enum SpdFactor {
+    /// Every symmetric matrix in the lower-triangle ball is positive definite.
+    Certified(BallCholesky),
+    /// Certified to hold no symmetric positive-definite matrix.
+    Miss,
+    /// A Cholesky pivot straddles `0`: neither certified nor refuted.
+    Undecided,
+}
+
+/// Classify `m` through its ball Cholesky factorisation (16.LA1.2): a disjoint
+/// symmetry pair or a certified non-positive pivot is `Miss`, an undecided pivot
+/// is `Undecided`, and any other refusal propagates renamed to `op`.
+fn spd_factor(op: &'static str, m: &BallMat, prec: Precision) -> BoundResult<SpdFactor> {
+    match m.cholesky(prec) {
+        Ok(f) => Ok(SpdFactor::Certified(f)),
+        Err(BoundError::NotPositiveDefinite { .. } | BoundError::NotSymmetric { .. }) => {
+            Ok(SpdFactor::Miss)
+        }
+        Err(BoundError::Resource {
+            detail: "undecided_pivot",
+            ..
+        }) => Ok(SpdFactor::Undecided),
+        Err(e) => Err(e.with_op(op)),
+    }
+}
+
+/// A positive-definite matrix parameter (covariance/scale): `Domain` under both
+/// policies on a certified miss, `Domain` under `Strict` and `None` under `Clip`
+/// when positive-definiteness is undecided (the caller answers all reals, the
+/// density being unbounded at the singular boundary), else the factor.
+fn require_spd(
+    op: &'static str,
+    m: &BallMat,
+    prec: Precision,
+    policy: &DomainPolicy,
+) -> BoundResult<Option<BallCholesky>> {
+    match spd_factor(op, m, prec)? {
+        SpdFactor::Certified(f) => Ok(Some(f)),
+        SpdFactor::Miss => Err(domain(
+            op,
+            "a parameter ball holds no symmetric positive-definite matrix",
+        )),
+        SpdFactor::Undecided if is_strict(policy) => Err(domain(
+            op,
+            "a parameter ball is not certified positive-definite under Strict",
+        )),
+        SpdFactor::Undecided => Ok(None),
+    }
+}
+
+/// `ln pi` composed from the `pi` constant ball.
+fn ln_pi(op: &'static str, prec: Precision) -> BoundResult<Ball> {
+    ln_of(&const_of(op, &Constant::Pi, prec)?, prec)
+}
+
+/// The sum of `balls` at `prec` by composition (`0` for none).
+fn sum_balls(op: &'static str, balls: &[Ball], prec: Precision) -> BoundResult<Ball> {
+    let mut acc = exact_ball(0, prec)?;
+    for b in balls {
+        acc = acc.add(b, prec).map_err(|e| e.with_op(op))?;
+    }
+    Ok(acc)
+}
+
+/// The leaf ceiling (16.DIST.5): every multivariate kernel uses `ln`/`exp`/
+/// `ln_gamma`, so `prec + 64 > MAX_PRECISION` is `Resource` -- checked after
+/// the exact shape/parameter/support decisions that need no leaf and no
+/// factorisation, and before the Cholesky/eigensolver work at `prec`, whose
+/// working width would otherwise be the ceiling itself.
+fn ceiling(op: &'static str, prec: Precision) -> BoundResult<()> {
+    match prec.checked_add(64) {
+        Some(w) if w <= MAX_PRECISION => Ok(()),
+        _ => Err(resource(
+            op,
+            "working precision prec + 64 exceeds MAX_PRECISION",
+        )),
+    }
+}
+
+/// Cheap certified miss of the symmetric positive-definite cone, decided
+/// without factorisation: a disjoint symmetry pair, or a diagonal ball
+/// reaching no positive value (every symmetric matrix in the ball then has a
+/// non-positive diagonal entry). Used before the ceiling refusal; the full
+/// Cholesky classification follows it.
+fn spd_cheap_miss(op: &'static str, m: &BallMat, n: usize) -> BoundResult<bool> {
+    if no_symmetric(op, m, n)? {
+        return Ok(true);
+    }
+    for i in 0..n {
+        if endpoint_signs(mat_entry(op, m, i, i)?, 0).1 != Ordering::Greater {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Multivariate normal log density over the ball inputs, or `None` for the
+/// `Clip` all-reals answer at an undecided covariance. Shape, then the
+/// covariance parameter, then the formula (slice (d) semantics above).
+fn mvn_log_value(
+    op: &'static str,
+    x: &BallVec,
+    mean: &BallVec,
+    cov: &BallMat,
+    prec: Precision,
+    policy: &DomainPolicy,
+) -> BoundResult<Option<Ball>> {
+    let n = x.len();
+    if n < 2 {
+        return Err(mismatch(op, "n < 2"));
+    }
+    if mean.len() != n || cov.nrows() != n || cov.ncols() != n {
+        return Err(mismatch(op, "shape"));
+    }
+    if spd_cheap_miss(op, cov, n)? {
+        return Err(domain(
+            op,
+            "a parameter ball holds no symmetric positive-definite matrix",
+        ));
+    }
+    ceiling(op, prec)?;
+    let Some(factor) = require_spd(op, cov, prec, policy)? else {
+        return Ok(None);
+    };
+    let mut r: Vec<Ball> = Vec::new();
+    for i in 0..n {
+        r.push(clone_ball(vec_entry(op, x, i)?, prec)?.sub(vec_entry(op, mean, i)?, prec)?);
+    }
+    let quad = factor
+        .quad_form(&BallVec::from_balls(r), prec)
+        .map_err(|e| e.with_op(op))?;
+    let quad = clip_nonneg(op, &quad, prec)?;
+    let logdet = factor.logdet_spd(prec).map_err(|e| e.with_op(op))?;
+    let norm = half_ln_two_pi(op, prec)?.mul_exact(&num(dim_i64(op, n)?), prec)?;
+    let value = norm
+        .negated()
+        .sub(&half_of(&logdet, prec)?, prec)?
+        .sub(&half_of(&quad, prec)?, prec)?;
+    Ok(Some(value))
+}
+
+impl BallVec {
+    /// Multivariate normal density `(2 pi)^(-n/2) |cov|^(-1/2)
+    /// exp(-(x-mean)^T cov^-1 (x-mean)/2)` over the `x` and `mean` ball vectors
+    /// and the `cov` ball matrix (`n >= 2`), by the log form through the ball
+    /// Cholesky factor of `cov`. Support all reals.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `DimensionMismatch`
+    /// for `n < 2` or a shape mismatch; `Domain` when the `cov` ball is
+    /// certified to hold no symmetric positive-definite matrix (both policies)
+    /// or its positive-definiteness is undecided under `Strict` (under `Clip`
+    /// the all-reals ball: the density is unbounded at the singular boundary);
+    /// `Resource` at the ceiling (`prec + 64 > MAX_PRECISION`) or for an
+    /// undecided stored factor diagonal.
+    pub fn multivariate_normal_pdf(
+        &self,
+        mean: &BallVec,
+        cov: &BallMat,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "BallVec::multivariate_normal_pdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            match mvn_log_value(OP, self, mean, cov, prec, policy)? {
+                Some(log_value) => exp_density(OP, &log_value, prec),
+                None => Ball::all_reals(prec),
+            }
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Log of the multivariate normal density; see
+    /// [`BallVec::multivariate_normal_pdf`] for the contract. The finite values
+    /// in the balls are enclosed; at an undecided covariance under `Clip` the
+    /// answer is all reals.
+    ///
+    /// # Errors
+    /// As [`BallVec::multivariate_normal_pdf`].
+    pub fn multivariate_normal_log_pdf(
+        &self,
+        mean: &BallVec,
+        cov: &BallMat,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "BallVec::multivariate_normal_log_pdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            match mvn_log_value(OP, self, mean, cov, prec, policy)? {
+                Some(value) => Ok(value),
+                None => Ball::all_reals(prec),
+            }
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+}
+
+/// Dirichlet `alpha` parameters: every component strictly positive, as
+/// `require_pos` per component. A component missing `(0, inf)` is `Domain`
+/// under both policies (and wins over a `Clip` straddle elsewhere); a
+/// component reaching `0` is `Domain` under `Strict` and `None` under `Clip`
+/// (the caller answers all reals, the composed formula being singular there).
+fn dirichlet_alpha(
+    op: &'static str,
+    alpha: &BallVec,
+    policy: &DomainPolicy,
+) -> BoundResult<Option<()>> {
+    let mut straddle = false;
+    for i in 0..alpha.len() {
+        // Classification only: the caller composes over the original balls,
+        // so no clone at `prec` is made before the ceiling refusal.
+        let a = vec_entry(op, alpha, i)?;
+        let (lo, hi) = endpoint_signs(a, 0);
+        if hi != Ordering::Greater {
+            return Err(domain(op, "a parameter ball misses (0, inf)"));
+        }
+        if lo != Ordering::Greater {
+            if is_strict(policy) {
+                return Err(domain(op, "a parameter ball reaches 0 under Strict"));
+            }
+            straddle = true;
+        }
+    }
+    if straddle {
+        Ok(None)
+    } else {
+        Ok(Some(()))
+    }
+}
+
+/// Whether the `x` balls can meet the simplex `x_i in [0, 1]`, `sum x_i = 1`:
+/// every component meets `[0, 1]` and the endpoint sums bracket `1` (an
+/// unbounded component brackets it trivially). Decided from the outward
+/// endpoints, so a `false` answer is certified and a `true` answer may be a
+/// box over-approximation near the boundary.
+fn simplex_possible(op: &'static str, x: &BallVec, prec: Precision) -> BoundResult<bool> {
+    let mut sum_lo: Option<ExactNum> = Some(num(0));
+    let mut sum_hi: Option<ExactNum> = Some(num(0));
+    for i in 0..x.len() {
+        match endpoints(op, vec_entry(op, x, i)?, prec)? {
+            None => {
+                sum_lo = None;
+                sum_hi = None;
+            }
+            Some((lo, hi)) => {
+                if cmp(&hi, &num(0)) == Some(Ordering::Less)
+                    || cmp(&lo, &num(1)) == Some(Ordering::Greater)
+                {
+                    return Ok(false);
+                }
+                if let Some(s) = sum_lo {
+                    sum_lo = Some(s.add_full_prec(&lo));
+                }
+                if let Some(s) = sum_hi {
+                    sum_hi = Some(s.add_full_prec(&hi));
+                }
+            }
+        }
+    }
+    let lo_ok = match &sum_lo {
+        None => true,
+        Some(s) => cmp(s, &num(1)) != Some(Ordering::Greater),
+    };
+    let hi_ok = match &sum_hi {
+        None => true,
+        Some(s) => cmp(s, &num(1)) != Some(Ordering::Less),
+    };
+    Ok(lo_ok && hi_ok)
+}
+
+/// Every component exact and the midpoints summing to exactly `1`: the only
+/// `x` ball holding no off-simplex point (component validity is the caller's
+/// `simplex_possible` check).
+fn exact_on_simplex(x: &BallVec) -> bool {
+    let mut sum = num(0);
+    for i in 0..x.len() {
+        match x.get(i) {
+            Some(b) if b.rad().is_zero() => {
+                sum = sum.add_full_prec(b.mid());
+            }
+            _ => return false,
+        }
+    }
+    cmp(&sum, &num(1)) == Some(Ordering::Equal)
+}
+
+/// `ln Gamma(sum alpha) - sum ln Gamma(alpha_i)`, the Dirichlet log norm.
+fn dirichlet_log_norm(op: &'static str, alpha: &BallVec, prec: Precision) -> BoundResult<Ball> {
+    let mut total = exact_ball(0, prec)?;
+    for i in 0..alpha.len() {
+        total = total.add(vec_entry(op, alpha, i)?, prec)?;
+    }
+    let mut value = ln_gamma_of(&total, prec)?;
+    for i in 0..alpha.len() {
+        value = value.sub(&ln_gamma_of(vec_entry(op, alpha, i)?, prec)?, prec)?;
+    }
+    Ok(value)
+}
+
+impl BallVec {
+    /// Dirichlet density `Gamma(alpha_0) prod x_i^(alpha_i - 1) / Gamma(alpha_i)`
+    /// over the `x` and `alpha` ball vectors (`k >= 2`, `alpha_0 = sum alpha_i`),
+    /// by the direct pow-factor form over the component box clipped to
+    /// `[0, 1]^k`, which contains the simplex. Support is the simplex
+    /// `x_i in [0, 1]`, `sum x_i = 1`; outside it the density is the true `0`.
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `DimensionMismatch`
+    /// for `k < 2` or a shape mismatch; `Domain` when an `alpha` ball misses
+    /// `(0, inf)` (both policies) or reaches `0` under `Strict` (under `Clip`
+    /// the all-reals ball). An `x` ball that cannot meet the simplex is exact
+    /// `0`; otherwise `0` is hulled with the direct form unless every component
+    /// is exact on the simplex, and a component reaching `0` with `alpha_i`
+    /// possibly below `1` is all reals (unbounded at the boundary). `Resource`
+    /// at the ceiling (`prec + 64 > MAX_PRECISION`), after the exact support
+    /// decision.
+    pub fn dirichlet_pdf(
+        &self,
+        alpha: &BallVec,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "BallVec::dirichlet_pdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let k = self.len();
+            if k < 2 {
+                return Err(mismatch(OP, "n < 2"));
+            }
+            if alpha.len() != k {
+                return Err(mismatch(OP, "shape"));
+            }
+            let Some(()) = dirichlet_alpha(OP, alpha, policy)? else {
+                return Ball::all_reals(prec);
+            };
+            if !simplex_possible(OP, self, prec)? {
+                return exact_ball(0, prec);
+            }
+            for i in 0..k {
+                let a = vec_entry(OP, alpha, i)?;
+                if endpoint_signs(vec_entry(OP, self, i)?, 0).0 != Ordering::Greater
+                    && endpoint_signs(a, 1).0 == Ordering::Less
+                {
+                    return Ball::all_reals(prec);
+                }
+            }
+            ceiling(OP, prec)?;
+            let mut value = dirichlet_log_norm(OP, alpha, prec)?.exp(prec)?;
+            for i in 0..k {
+                let xi = vec_entry(OP, self, i)?;
+                let Some(clipped) = clip_ball(OP, xi, Some(&num(0)), Some(&num(1)), prec)? else {
+                    return exact_ball(0, prec);
+                };
+                let a = vec_entry(OP, alpha, i)?;
+                let factor = clipped.pow(&minus_one(a, prec)?, prec, &clip())?;
+                value = value.mul(&factor, prec)?;
+            }
+            let value = clip_nonneg(OP, &value, prec)?;
+            if exact_on_simplex(self) {
+                Ok(value)
+            } else {
+                hull_zero(OP, &value, prec)
+            }
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Log of the Dirichlet density; see [`BallVec::dirichlet_pdf`] for the
+    /// contract. The finite values in the balls are enclosed by the
+    /// log-gamma/log sum over the component box; an `x` ball that cannot meet
+    /// the simplex, or a component reaching `0` with `alpha_i` not exactly
+    /// `1` (the finite values are unbounded at that boundary), is all reals.
+    ///
+    /// # Errors
+    /// As [`BallVec::dirichlet_pdf`].
+    pub fn dirichlet_log_pdf(
+        &self,
+        alpha: &BallVec,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "BallVec::dirichlet_log_pdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let k = self.len();
+            if k < 2 {
+                return Err(mismatch(OP, "n < 2"));
+            }
+            if alpha.len() != k {
+                return Err(mismatch(OP, "shape"));
+            }
+            let Some(()) = dirichlet_alpha(OP, alpha, policy)? else {
+                return Ball::all_reals(prec);
+            };
+            if !simplex_possible(OP, self, prec)? {
+                return Ball::all_reals(prec);
+            }
+            for i in 0..k {
+                let a = vec_entry(OP, alpha, i)?;
+                if !exact_point(a, 1)
+                    && endpoint_signs(vec_entry(OP, self, i)?, 0).0 != Ordering::Greater
+                {
+                    return Ball::all_reals(prec);
+                }
+            }
+            ceiling(OP, prec)?;
+            let mut value = dirichlet_log_norm(OP, alpha, prec)?;
+            for i in 0..k {
+                let xi = vec_entry(OP, self, i)?;
+                let a = vec_entry(OP, alpha, i)?;
+                if exact_point(a, 1) {
+                    continue;
+                }
+                if endpoint_signs(xi, 0).0 != Ordering::Greater {
+                    return Ball::all_reals(prec);
+                }
+                let term = minus_one(a, prec)?.mul(&ln_of(xi, prec)?, prec)?;
+                value = value.add(&term, prec)?;
+            }
+            Ok(value)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+}
+
+/// A Wishart parameter classification: valid value, certified miss of the
+/// valid set (`Domain` under both policies), or boundary straddle / undecided
+/// (`Domain` under `Strict`, all reals under `Clip`). A miss wins over a
+/// straddle when both parameters are classified before either is resolved.
+enum Param<T> {
+    Valid(T),
+    Miss,
+    Straddle,
+}
+
+/// Wishart `nu` against `(n - 1, inf)`, decided from the outward endpoints.
+fn wishart_nu(op: &'static str, nu: &Ball, n: usize, prec: Precision) -> BoundResult<Param<()>> {
+    let bound = num(dim_i64(op, n)?
+        .checked_sub(1)
+        .ok_or_else(|| resource(op, "dimension"))?);
+    match endpoints(op, nu, prec)? {
+        None => Ok(Param::Straddle),
+        Some((lo, hi)) => {
+            if cmp(&hi, &bound) != Some(Ordering::Greater) {
+                Ok(Param::Miss)
+            } else if cmp(&lo, &bound) != Some(Ordering::Greater) {
+                Ok(Param::Straddle)
+            } else {
+                Ok(Param::Valid(()))
+            }
+        }
+    }
+}
+
+/// Whether the matrix ball holds no symmetric matrix: some symmetry pair is
+/// disjoint (16.LA1.2). Overlapping pairs pass; the lower triangle is read.
+fn no_symmetric(op: &'static str, m: &BallMat, n: usize) -> BoundResult<bool> {
+    for i in 0..n {
+        for j in 0..i {
+            let lower = mat_entry(op, m, i, j)?;
+            let upper = mat_entry(op, m, j, i)?;
+            if lower.overlaps(upper) == Tri::False {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// `ln Gamma_n(nu/2) = n(n-1)/4 ln pi + sum_{j=0}^{n-1} ln Gamma(nu/2 - j/2)`,
+/// the multivariate gamma of the Wishart norm. The caller validated
+/// `nu > n - 1`, so every gamma argument ball is positive.
+fn ln_gamma_multi(op: &'static str, nu: &Ball, n: usize, prec: Precision) -> BoundResult<Ball> {
+    let half_nu = half_of(nu, prec)?;
+    let mut value = exact_ball(0, prec)?;
+    for j in 0..n {
+        let shift = exact_ball(dim_i64(op, j)?, prec)?.mul_2exp(-1, prec)?;
+        let arg = clone_ball(&half_nu, prec)?.sub(&shift, prec)?;
+        value = value.add(&ln_gamma_of(&arg, prec)?, prec)?;
+    }
+    let ni = dim_i64(op, n)?;
+    let coeff = ni
+        .checked_mul(ni.checked_sub(1).ok_or_else(|| resource(op, "dimension"))?)
+        .ok_or_else(|| resource(op, "dimension"))?;
+    let pi_term = ln_pi(op, prec)?
+        .mul_exact(&num(coeff), prec)?
+        .mul_2exp(-2, prec)?;
+    value.add(&pi_term, prec).map_err(|e| e.with_op(op))
+}
+
+/// `tr(scale^-1 x)` through the scale factor: one triangular solve per column
+/// of `x`, summing the diagonal of the result. Linear in `x`, so it encloses
+/// the trace over the whole `x` ball, support or not.
+fn wishart_trace(
+    op: &'static str,
+    x: &BallMat,
+    factor: &BallCholesky,
+    n: usize,
+    prec: Precision,
+) -> BoundResult<Ball> {
+    let mut diag: Vec<Ball> = Vec::new();
+    for j in 0..n {
+        let mut col: Vec<Ball> = Vec::new();
+        for i in 0..n {
+            col.push(clone_ball(mat_entry(op, x, i, j)?, prec)?);
+        }
+        let y = factor
+            .solve(&BallVec::from_balls(col), prec)
+            .map_err(|e| e.with_op(op))?;
+        diag.push(clone_ball(vec_entry(op, &y, j)?, prec)?);
+    }
+    sum_balls(op, &diag, prec)
+}
+
+/// The Wishart log density without the determinant factor:
+/// `-tr(scale^-1 x)/2 - (nu n/2) ln 2 - (nu/2) ln|scale| - ln Gamma_n(nu/2)`.
+fn wishart_rest(
+    op: &'static str,
+    x: &BallMat,
+    nu: &Ball,
+    factor: &BallCholesky,
+    n: usize,
+    prec: Precision,
+) -> BoundResult<Ball> {
+    let trace = wishart_trace(op, x, factor, n, prec)?;
+    let logdet = factor.logdet_spd(prec).map_err(|e| e.with_op(op))?;
+    let ln2_term = clone_ball(nu, prec)?
+        .mul_exact(&num(dim_i64(op, n)?), prec)?
+        .mul_2exp(-1, prec)?
+        .mul(&const_of(op, &Constant::Ln2, prec)?, prec)?;
+    let scale_term = half_of(nu, prec)?.mul(&logdet, prec)?;
+    let gamma_term = ln_gamma_multi(op, nu, n, prec)?;
+    half_of(&trace, prec)?
+        .negated()
+        .sub(&ln2_term, prec)?
+        .sub(&scale_term, prec)?
+        .sub(&gamma_term, prec)
+        .map_err(|e| e.with_op(op))
+}
+
+/// `(nu - n - 1)/2`, the Wishart determinant exponent.
+fn wishart_exponent(op: &'static str, nu: &Ball, n: usize, prec: Precision) -> BoundResult<Ball> {
+    let shift = dim_i64(op, n)?
+        .checked_add(1)
+        .ok_or_else(|| resource(op, "dimension"))?;
+    half_of(
+        &clone_ball(nu, prec)?.sub(&exact_ball(shift, prec)?, prec)?,
+        prec,
+    )
+}
+
+/// Wishart setup outcome: the scale factor, or an early answer that needs no
+/// leaf or factorisation (the `Clip` all-reals boundary answer, or exact `0`
+/// for an `x` ball holding no symmetric matrix; the log form answers that
+/// case all reals).
+enum WishartSetup {
+    Ready(BallCholesky),
+    AllReals,
+    ExactZero,
+}
+
+/// Validated Wishart parameters and support, in ceiling order: `nu` and the
+/// cheap scale miss classify first (a miss is `Domain` under both policies
+/// even beside a straddle), then the `nu` straddle, then the asymmetric-`x`
+/// support decision, then the leaf ceiling, and only then the scale Cholesky
+/// classification (miss `Domain` both, undecided `Domain` under `Strict` and
+/// all reals under `Clip`). Shape is the caller's check.
+fn wishart_setup(
+    op: &'static str,
+    x: &BallMat,
+    nu: &Ball,
+    scale: &BallMat,
+    n: usize,
+    prec: Precision,
+    policy: &DomainPolicy,
+) -> BoundResult<WishartSetup> {
+    let nu_p = wishart_nu(op, nu, n, prec)?;
+    if matches!(nu_p, Param::Miss) || spd_cheap_miss(op, scale, n)? {
+        return Err(domain(op, "a parameter ball misses its valid set"));
+    }
+    if matches!(nu_p, Param::Straddle) {
+        // A certified scale miss is Domain even beside the Clip straddle;
+        // classify at a capped precision for the miss check only (a miss
+        // certified there is a miss at any precision, and every other
+        // outcome resolves by the straddle), so the ceiling order holds.
+        if matches!(spd_factor(op, scale, prec.min(256))?, SpdFactor::Miss) {
+            return Err(domain(op, "a parameter ball misses its valid set"));
+        }
+        if is_strict(policy) {
+            return Err(domain(
+                op,
+                "a parameter ball straddles its valid set under Strict",
+            ));
+        }
+        return Ok(WishartSetup::AllReals);
+    }
+    if no_symmetric(op, x, n)? {
+        return Ok(WishartSetup::ExactZero);
+    }
+    ceiling(op, prec)?;
+    match spd_factor(op, scale, prec)? {
+        SpdFactor::Certified(factor) => Ok(WishartSetup::Ready(factor)),
+        SpdFactor::Miss => Err(domain(op, "a parameter ball misses its valid set")),
+        SpdFactor::Undecided if is_strict(policy) => Err(domain(
+            op,
+            "a parameter ball straddles its valid set under Strict",
+        )),
+        SpdFactor::Undecided => Ok(WishartSetup::AllReals),
+    }
+}
+
+impl BallMat {
+    /// Wishart density `|x|^((nu-n-1)/2) exp(-tr(scale^-1 x)/2) /
+    /// (2^(nu n/2) |scale|^(nu/2) Gamma_n(nu/2))` over the `x` and `scale`
+    /// ball matrices and the `nu` ball (`n >= 2`, scale-`V` parameterisation,
+    /// mean `nu scale`), by the log form through the Cholesky factors when
+    /// `x` is certified positive definite and by the direct determinant-factor
+    /// form (eigenvalue-enclosure determinant, `0` hulled) otherwise. Support
+    /// is the symmetric positive-semidefinite cone; outside it the density is
+    /// the true `0`, and a singular positive-semidefinite `x` answers by the
+    /// determinant-factor limit (`0` for `nu > n + 1`, finite at `nu = n + 1`,
+    /// unbounded for `n - 1 < nu < n + 1`).
+    ///
+    /// # Errors
+    /// `InvalidArgument` for a bad `prec` (checked first); `DimensionMismatch`
+    /// for `n < 2` or a shape mismatch; `Domain` when the `nu` ball misses
+    /// `(n - 1, inf)` or the `scale` ball is certified to hold no symmetric
+    /// positive-definite matrix (both policies), or either straddles validity
+    /// (an undecided scale pivot) under `Strict` (under `Clip` the all-reals
+    /// ball). An `x` ball holding no symmetric matrix, or with a certified
+    /// negative determinant, is exact `0`. `Resource` at the ceiling
+    /// (`prec + 64 > MAX_PRECISION`), after the exact support decisions.
+    pub fn wishart_pdf(
+        &self,
+        nu: &Ball,
+        scale: &BallMat,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "BallMat::wishart_pdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let n = self.nrows();
+            if n < 2 {
+                return Err(mismatch(OP, "n < 2"));
+            }
+            if self.ncols() != n || scale.nrows() != n || scale.ncols() != n {
+                return Err(mismatch(OP, "shape"));
+            }
+            let factor = match wishart_setup(OP, self, nu, scale, n, prec, policy)? {
+                WishartSetup::Ready(factor) => factor,
+                WishartSetup::AllReals => return Ball::all_reals(prec),
+                WishartSetup::ExactZero => return exact_ball(0, prec),
+            };
+            let exponent = wishart_exponent(OP, nu, n, prec)?;
+            if let SpdFactor::Certified(x_factor) = spd_factor(OP, self, prec)? {
+                let rest = wishart_rest(OP, self, nu, &factor, n, prec)?;
+                let log_value = if exponent.rad().is_zero()
+                    && cmp(exponent.mid(), &num(0)) == Some(Ordering::Equal)
+                {
+                    rest
+                } else {
+                    let logdet = x_factor.logdet_spd(prec).map_err(|e| e.with_op(OP))?;
+                    exponent.mul(&logdet, prec)?.add(&rest, prec)?
+                };
+                return exp_density(OP, &log_value, prec);
+            }
+            // Not certified positive definite: the determinant over the
+            // eigenvalue enclosures, clipped to the positive-semidefinite
+            // range, in the direct pow-factor form. An eigenvalue refusal is
+            // the conservative all-reals answer, never a loose value.
+            let eigs = match self.eig_sym(&EigOpts::default(), prec) {
+                Ok(eigs) => eigs,
+                Err(BoundError::NotSymmetric { .. }) => return exact_ball(0, prec),
+                Err(_) => return Ball::all_reals(prec),
+            };
+            let mut det = exact_ball(1, prec)?;
+            for i in 0..n {
+                det = det.mul(vec_entry(OP, &eigs, i)?, prec)?;
+            }
+            let Some(det) = clip_ball(OP, &det, Some(&num(0)), None, prec)? else {
+                return exact_ball(0, prec);
+            };
+            let rest = wishart_rest(OP, self, nu, &factor, n, prec)?;
+            let value = rest
+                .exp(prec)?
+                .mul(&det.pow(&exponent, prec, &clip())?, prec)?;
+            let value = clip_nonneg(OP, &value, prec)?;
+            hull_zero(OP, &value, prec)
+        };
+        body().map_err(|e| e.with_op(OP))
+    }
+
+    /// Log of the Wishart density; see [`BallMat::wishart_pdf`] for the
+    /// contract. The finite values in the balls are enclosed: by the log form
+    /// when `x` is certified positive definite, and by the determinant-free
+    /// formula when `nu` is exactly `n + 1`. Otherwise (including an `x` ball
+    /// holding no symmetric matrix) the answer is all reals, the finite values
+    /// being unbounded or uncertified at the singular boundary.
+    ///
+    /// # Errors
+    /// As [`BallMat::wishart_pdf`].
+    pub fn wishart_log_pdf(
+        &self,
+        nu: &Ball,
+        scale: &BallMat,
+        prec: Precision,
+        policy: &DomainPolicy,
+    ) -> BoundResult<Ball> {
+        const OP: &str = "BallMat::wishart_log_pdf";
+        let body = || -> BoundResult<Ball> {
+            check_prec(OP, prec)?;
+            let n = self.nrows();
+            if n < 2 {
+                return Err(mismatch(OP, "n < 2"));
+            }
+            if self.ncols() != n || scale.nrows() != n || scale.ncols() != n {
+                return Err(mismatch(OP, "shape"));
+            }
+            let factor = match wishart_setup(OP, self, nu, scale, n, prec, policy)? {
+                WishartSetup::Ready(factor) => factor,
+                WishartSetup::AllReals | WishartSetup::ExactZero => return Ball::all_reals(prec),
+            };
+            let exponent = wishart_exponent(OP, nu, n, prec)?;
+            let exponent_zero =
+                exponent.rad().is_zero() && cmp(exponent.mid(), &num(0)) == Some(Ordering::Equal);
+            if let SpdFactor::Certified(x_factor) = spd_factor(OP, self, prec)? {
+                let rest = wishart_rest(OP, self, nu, &factor, n, prec)?;
+                if exponent_zero {
+                    return Ok(rest);
+                }
+                let logdet = x_factor.logdet_spd(prec).map_err(|e| e.with_op(OP))?;
+                return exponent
+                    .mul(&logdet, prec)?
+                    .add(&rest, prec)
+                    .map_err(|e| e.with_op(OP));
+            }
+            if !exponent_zero {
+                return Ball::all_reals(prec);
+            }
+            // nu exactly n + 1: the determinant factor is 1, and the rest
+            // formula encloses the finite values on the positive-semidefinite
+            // part. A certified negative top eigenvalue means there is none,
+            // as does an exact indefinite `x` (certified negative bottom
+            // eigenvalue with no ball width to reach the cone).
+            if let Ok(eigs) = self.eig_sym(&EigOpts::default(), prec) {
+                let top = vec_entry(
+                    OP,
+                    &eigs,
+                    n.checked_sub(1).ok_or_else(|| resource(OP, "dimension"))?,
+                )?;
+                if endpoint_signs(top, 0).1 == Ordering::Less {
+                    return Ball::all_reals(prec);
+                }
+                let exact_x = self.as_array().as_slice().iter().all(|b| b.rad().is_zero());
+                if exact_x && endpoint_signs(vec_entry(OP, &eigs, 0)?, 0).1 == Ordering::Less {
+                    return Ball::all_reals(prec);
+                }
+            }
+            wishart_rest(OP, self, nu, &factor, n, prec)
         };
         body().map_err(|e| e.with_op(OP))
     }

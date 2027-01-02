@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4491,7 +4491,7 @@
+         .ok_or_else(|| resource(op, "dimension"))?;
+     let pi_term = ln_pi(op, prec)?
+         .mul_exact(&num(coeff), prec)?
+-        .mul_2exp(-2, prec)?;
++        .mul_2exp(-1, prec)?;
+     value.add(&pi_term, prec).map_err(|e| e.with_op(op))
+ }
+ 

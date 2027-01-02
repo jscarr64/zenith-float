@@ -1,6 +1,6 @@
-# range: 1600-1699
-# Ball dist slices (a)/(b)/(c) mutants (src/dist.rs), continuing the exact dist D-series at D181. Rows as in ../manifest.txt
-# (fn_path<TAB>mutant_id<TAB>patch<TAB>suite); ids 1601-1690 carry D181-D270; patches in tools/mutants/dist/;
+# range: 1600-1799
+# Ball dist slices (a)/(b)/(c)/(d) mutants (src/dist.rs), continuing the exact dist D-series at D181. Rows as in ../manifest.txt
+# (fn_path<TAB>mutant_id<TAB>patch<TAB>suite); ids 1601-1720 carry D181-D300; patches in tools/mutants/dist/;
 # suite is the dedicated dist test target.
 src/dist.rs:Ball::normal_pdf	1601-D181-normal-quad-sign	dist/1601-D181-normal-quad-sign.patch	dist
 src/dist.rs:Ball::gamma_pdf	1602-D182-gamma-tail-sign	dist/1602-D182-gamma-tail-sign.patch	dist
@@ -92,3 +92,33 @@ src/dist.rs:Ball::uniform_quantile	1687-D267-uniform-quantile-clip-hull	dist/168
 src/dist.rs:Ball::beta_quantile	1688-D268-beta-quantile-clip-unit	dist/1688-D268-beta-quantile-clip-unit.patch	dist
 src/dist.rs:Ball::geometric_quantile	1689-D269-geometric-quantile-support-lo	dist/1689-D269-geometric-quantile-support-lo.patch	dist
 src/dist.rs:Ball::poisson_quantile	1690-D270-poisson-quantile-degenerate	dist/1690-D270-poisson-quantile-degenerate.patch	dist
+src/dist.rs:mvn_log_value	1691-D271-mvn-norm-sign	dist/1691-D271-mvn-norm-sign.patch	dist
+src/dist.rs:mvn_log_value	1692-D272-mvn-logdet-sign	dist/1692-D272-mvn-logdet-sign.patch	dist
+src/dist.rs:mvn_log_value	1693-D273-mvn-quad-sign	dist/1693-D273-mvn-quad-sign.patch	dist
+src/dist.rs:require_spd	1694-D274-mvn-cov-undecided-clip	dist/1694-D274-mvn-cov-undecided-clip.patch	dist
+src/dist.rs:mvn_log_value	1695-D275-mvn-shape-n	dist/1695-D275-mvn-shape-n.patch	dist
+src/dist.rs:mvn_log_value	1696-D276-mvn-mean-add	dist/1696-D276-mvn-mean-add.patch	dist
+src/dist.rs:dirichlet_log_norm	1697-D277-dirichlet-log-norm-sign	dist/1697-D277-dirichlet-log-norm-sign.patch	dist
+src/dist.rs:BallVec::dirichlet_pdf	1698-D278-dirichlet-factor-exponent	dist/1698-D278-dirichlet-factor-exponent.patch	dist
+src/dist.rs:BallVec::dirichlet_pdf	1699-D279-dirichlet-hull-zero	dist/1699-D279-dirichlet-hull-zero.patch	dist
+src/dist.rs:simplex_possible	1700-D280-dirichlet-simplex-possible	dist/1700-D280-dirichlet-simplex-possible.patch	dist
+src/dist.rs:dirichlet_alpha	1701-D281-dirichlet-alpha-miss	dist/1701-D281-dirichlet-alpha-miss.patch	dist
+src/dist.rs:BallVec::dirichlet_log_pdf	1702-D282-dirichlet-log-term-sign	dist/1702-D282-dirichlet-log-term-sign.patch	dist
+src/dist.rs:BallVec::dirichlet_pdf	1703-D283-dirichlet-exact-simplex-hull	dist/1703-D283-dirichlet-exact-simplex-hull.patch	dist
+src/dist.rs:dirichlet_alpha	1704-D284-dirichlet-alpha-straddle-strict	dist/1704-D284-dirichlet-alpha-straddle-strict.patch	dist
+src/dist.rs:wishart_exponent	1705-D285-wishart-exponent-shift	dist/1705-D285-wishart-exponent-shift.patch	dist
+src/dist.rs:wishart_rest	1706-D286-wishart-trace-sign	dist/1706-D286-wishart-trace-sign.patch	dist
+src/dist.rs:wishart_rest	1707-D287-wishart-ln2-sign	dist/1707-D287-wishart-ln2-sign.patch	dist
+src/dist.rs:wishart_rest	1708-D288-wishart-scale-term-sign	dist/1708-D288-wishart-scale-term-sign.patch	dist
+src/dist.rs:wishart_rest	1709-D289-wishart-gamma-term-sign	dist/1709-D289-wishart-gamma-term-sign.patch	dist
+src/dist.rs:ln_gamma_multi	1710-D290-wishart-gamma-pi-coeff	dist/1710-D290-wishart-gamma-pi-coeff.patch	dist
+src/dist.rs:ln_gamma_multi	1711-D291-wishart-gamma-shift	dist/1711-D291-wishart-gamma-shift.patch	dist
+src/dist.rs:wishart_nu	1712-D292-wishart-nu-bound	dist/1712-D292-wishart-nu-bound.patch	dist
+src/dist.rs:wishart_setup	1713-D293-wishart-scale-undecided-clip	dist/1713-D293-wishart-scale-undecided-clip.patch	dist
+src/dist.rs:wishart_setup	1714-D294-wishart-x-asym-support	dist/1714-D294-wishart-x-asym-support.patch	dist
+src/dist.rs:BallMat::wishart_pdf	1715-D295-wishart-det-product	dist/1715-D295-wishart-det-product.patch	dist
+src/dist.rs:BallMat::wishart_log_pdf	1716-D296-wishart-log-exponent-zero	dist/1716-D296-wishart-log-exponent-zero.patch	dist
+src/dist.rs:wishart_trace	1717-D297-wishart-trace-diag	dist/1717-D297-wishart-trace-diag.patch	dist
+src/dist.rs:BallMat::wishart_log_pdf	1718-D298-wishart-logdet-sign	dist/1718-D298-wishart-logdet-sign.patch	dist
+src/dist.rs:wishart_setup	1719-D299-wishart-miss-wins-straddle	dist/1719-D299-wishart-miss-wins-straddle.patch	dist
+src/dist.rs:BallVec::dirichlet_log_pdf	1720-D300-dirichlet-log-alpha-unit	dist/1720-D300-dirichlet-log-alpha-unit.patch	dist

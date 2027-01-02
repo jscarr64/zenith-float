@@ -28,7 +28,7 @@ pub mod bridge; // S2
 pub mod carlson; // S4b
 pub mod cball; // CB
 pub mod cholesky; // LA1
-pub mod dist; // ball distributions slices (a)/(b)/(c)
+pub mod dist; // ball distributions slices (a)/(b)/(c)/(d)
 pub mod eigen; // LA5
 pub mod elementary; // S3
 pub mod hypergeom; // S4a

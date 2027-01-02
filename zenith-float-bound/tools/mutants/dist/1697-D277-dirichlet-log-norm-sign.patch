@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4299,7 +4299,7 @@
+     }
+     let mut value = ln_gamma_of(&total, prec)?;
+     for i in 0..alpha.len() {
+-        value = value.sub(&ln_gamma_of(vec_entry(op, alpha, i)?, prec)?, prec)?;
++        value = value.add(&ln_gamma_of(vec_entry(op, alpha, i)?, prec)?, prec)?;
+     }
+     Ok(value)
+ }

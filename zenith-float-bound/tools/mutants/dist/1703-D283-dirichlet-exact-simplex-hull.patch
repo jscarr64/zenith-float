@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4363,7 +4363,7 @@
+                 value = value.mul(&factor, prec)?;
+             }
+             let value = clip_nonneg(OP, &value, prec)?;
+-            if exact_on_simplex(self) {
++            if !exact_on_simplex(self) {
+                 Ok(value)
+             } else {
+                 hull_zero(OP, &value, prec)

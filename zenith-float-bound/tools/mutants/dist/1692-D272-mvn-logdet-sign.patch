@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4139,7 +4139,7 @@
+     let norm = half_ln_two_pi(op, prec)?.mul_exact(&num(dim_i64(op, n)?), prec)?;
+     let value = norm
+         .negated()
+-        .sub(&half_of(&logdet, prec)?, prec)?
++        .add(&half_of(&logdet, prec)?, prec)?
+         .sub(&half_of(&quad, prec)?, prec)?;
+     Ok(Some(value))
+ }

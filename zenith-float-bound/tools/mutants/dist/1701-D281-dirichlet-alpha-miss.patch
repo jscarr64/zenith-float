@@ -1,0 +1,11 @@
+--- a/src/dist.rs
++++ b/src/dist.rs
+@@ -4218,7 +4218,7 @@
+         // so no clone at `prec` is made before the ceiling refusal.
+         let a = vec_entry(op, alpha, i)?;
+         let (lo, hi) = endpoint_signs(a, 0);
+-        if hi != Ordering::Greater {
++        if hi == Ordering::Less {
+             return Err(domain(op, "a parameter ball misses (0, inf)"));
+         }
+         if lo != Ordering::Greater {
