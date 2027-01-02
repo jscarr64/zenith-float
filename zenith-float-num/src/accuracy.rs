@@ -128,6 +128,10 @@ pub const ACCURACY: &[(&str, Accuracy)] = &[
     ("ExactComplex::sub_ref", Accuracy::CorrectlyRounded),
     ("ExactComplex::tan", Accuracy::CorrectlyRounded),
     ("ExactComplex::tanh", Accuracy::CorrectlyRounded),
+    (
+        "ExactComplex::wright_omega",
+        Accuracy::WorkingPrecision { lost_bits: 32 },
+    ),
     ("ExactNum::abs", Accuracy::CorrectlyRounded),
     ("ExactNum::acos", Accuracy::CorrectlyRounded),
     ("ExactNum::acosh", Accuracy::CorrectlyRounded),
@@ -312,6 +316,10 @@ pub const ACCURACY: &[(&str, Accuracy)] = &[
     ("ExactNum::weber_e", Accuracy::Unspecified),
     ("ExactNum::wigner_3j", Accuracy::CorrectlyRounded),
     ("ExactNum::wigner_6j", Accuracy::CorrectlyRounded),
+    (
+        "ExactNum::wright_omega",
+        Accuracy::WorkingPrecision { lost_bits: 32 },
+    ),
     ("GkResult::abs_err_est", Accuracy::Enclosure),
 ];
 

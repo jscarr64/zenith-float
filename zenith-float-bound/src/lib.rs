@@ -38,6 +38,7 @@ pub mod qr; // LA3
 pub mod quadrature; // S5
 pub mod spherical; // spherical harmonics Y_l^m
 pub mod wigner; // Clebsch-Gordan / Wigner 3j/6j
+pub mod wright; // Wright omega
 pub mod zf_special; // S4c
 
 // Held slices (HOLD.md at the repo root): not compiled; the mod line stays here, commented.

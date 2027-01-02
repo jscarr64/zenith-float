@@ -274,6 +274,7 @@ fn eval_unary(
         "elliptic_e_complete" => x.elliptic_e_complete(p, rm, cc),
         "lambert_w0" => x.lambert_w0(p, rm, cc),
         "lambert_wm1" => x.lambert_wm1(p, rm, cc),
+        "wright_omega" => x.wright_omega(p, rm, cc),
         "kelvin_ber" => x.kelvin_ber(p, rm, cc),
         "kelvin_bei" => x.kelvin_bei(p, rm, cc),
         "kelvin_ker" => x.kelvin_ker(p, rm, cc),
@@ -453,6 +454,7 @@ fn eval_complex(
         "c.si" => z.si(p, rm, cc),
         "c.ci" => z.ci(p, rm, cc),
         "c.acosh" => z.acosh(p, rm, cc),
+        "c.wright_omega" => z.wright_omega(p, rm, cc),
         "c.ai" => z.ai(p, rm, cc),
         "c.bi" => z.bi(p, rm, cc),
         "c.bessel_j" => z.bessel_j_nu(cpx(toks, 1)?, p, rm, cc),
@@ -940,4 +942,9 @@ fn wigner() -> Result<(), String> {
 #[test]
 fn spherical() -> Result<(), String> {
     run_file("spherical")
+}
+
+#[test]
+fn wright() -> Result<(), String> {
+    run_file("wright")
 }

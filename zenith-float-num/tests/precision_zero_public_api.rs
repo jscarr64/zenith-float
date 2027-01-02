@@ -198,6 +198,12 @@ fn exact_num_entry_points_reject_precision_zero() -> Result<(), Error> {
     if !bad(&ExactNum::wigner_6j([2, 2, 2, 2, 2, 2], 0, rm)) {
         accepted.push("wigner_6j");
     }
+    if !bad(&x().wright_omega(0, rm, &mut cc)) {
+        accepted.push("wright_omega");
+    }
+    if !bad_c(&ExactComplex::new(x(), y()).wright_omega(0, rm, &mut cc)) {
+        accepted.push("c.wright_omega");
+    }
     if !bad_c(&ExactComplex::spherical_harmonic_y(
         2,
         1,

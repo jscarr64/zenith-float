@@ -132,6 +132,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactComplex::sub_ref", false),
     ("ExactComplex::tan", false),
     ("ExactComplex::tanh", false),
+    ("ExactComplex::wright_omega", false),
     ("ExactComplex::zero", false),
     ("ExactInt::to_exact_num", false),
     ("ExactNum::acos", false),
@@ -371,6 +372,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::wishart_pdf", false),
     ("ExactNum::wigner_3j", false),
     ("ExactNum::wigner_6j", false),
+    ("ExactNum::wright_omega", false),
     ("ExactNumArray::acos", false),
     ("ExactNumArray::acosh", false),
     ("ExactNumArray::ai", false),
@@ -797,6 +799,7 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         }
         "ExactComplex::tan" => show(&cx0.tan(p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::tanh" => show(&cx0.tanh(p, RoundingMode::ToEven, &mut cc)),
+        "ExactComplex::wright_omega" => show(&cx0.wright_omega(p, RoundingMode::ToEven, &mut cc)),
         "ExactComplex::zero" => show(&ExactComplex::zero(p)),
         "ExactInt::to_exact_num" => show(&eint.to_exact_num(p, RoundingMode::ToEven)),
         "ExactNum::acos" => show(&x0.acos(p, RoundingMode::ToEven, &mut cc)),
@@ -1143,6 +1146,7 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
             p,
             RoundingMode::ToEven,
         )),
+        "ExactNum::wright_omega" => show(&x0.wright_omega(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::pareto_quantile" => {
             show(&x0.pareto_quantile(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
         }
