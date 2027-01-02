@@ -54,6 +54,7 @@ mod heun_fox;
 mod hurwitz_jet;
 mod ieee_soft;
 mod integer;
+mod interp;
 mod mantissa;
 mod modular;
 mod num;
@@ -169,6 +170,12 @@ pub use crate::ieee_soft::{
     FFT_MAX_POINTS, IEEE_SIMD_LANE_WIDTH,
 };
 pub use crate::integer::ExactInt;
+pub use crate::interp::cubic_spline_derivative;
+pub use crate::interp::cubic_spline_eval;
+pub use crate::interp::lagrange_eval;
+pub use crate::interp::linear_interp;
+pub use crate::interp::nearest_interp;
+pub use crate::interp::SplineBoundary;
 pub use crate::modular::is_prime;
 pub use crate::modular::miller_rabin;
 pub use crate::modular::mod_inv;
