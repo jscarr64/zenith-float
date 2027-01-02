@@ -69,6 +69,7 @@ mod radix_float;
 mod random_dist;
 mod rational;
 mod roots;
+mod spherical;
 mod strop;
 #[cfg(test)]
 mod test_must;
