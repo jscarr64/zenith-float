@@ -198,6 +198,15 @@ fn exact_num_entry_points_reject_precision_zero() -> Result<(), Error> {
     if !bad(&ExactNum::wigner_6j([2, 2, 2, 2, 2, 2], 0, rm)) {
         accepted.push("wigner_6j");
     }
+    if !bad(&x().q_pochhammer(&y(), 3, 0, rm)) {
+        accepted.push("q_pochhammer");
+    }
+    if !bad(&x().q_factorial(3, 0, rm)) {
+        accepted.push("q_factorial");
+    }
+    if !bad(&x().gaussian_binomial(5, 2, 0, rm)) {
+        accepted.push("gaussian_binomial");
+    }
     if !bad(&x().wright_omega(0, rm, &mut cc)) {
         accepted.push("wright_omega");
     }

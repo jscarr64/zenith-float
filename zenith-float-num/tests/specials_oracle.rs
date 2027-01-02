@@ -353,6 +353,21 @@ fn eval_real(
             p,
             rm,
         ),
+        "q_pochhammer" => num(toks, 0)?.q_pochhammer(
+            num(toks, 1)?,
+            u64::try_from(idx(toks, 2)?).map_err(|_| "n")?,
+            p,
+            rm,
+        ),
+        "q_factorial" => {
+            num(toks, 0)?.q_factorial(u64::try_from(idx(toks, 1)?).map_err(|_| "n")?, p, rm)
+        }
+        "gaussian_binomial" => num(toks, 0)?.gaussian_binomial(
+            u64::try_from(idx(toks, 1)?).map_err(|_| "n")?,
+            u64::try_from(idx(toks, 2)?).map_err(|_| "k")?,
+            p,
+            rm,
+        ),
         "jacobi_am" => num(toks, 0)?.jacobi_am(num(toks, 1)?, p, rm, cc),
         "jacobi_sn" => num(toks, 0)?.jacobi_sn(num(toks, 1)?, p, rm, cc),
         "jacobi_cn" => num(toks, 0)?.jacobi_cn(num(toks, 1)?, p, rm, cc),
@@ -947,4 +962,9 @@ fn spherical() -> Result<(), String> {
 #[test]
 fn wright() -> Result<(), String> {
     run_file("wright")
+}
+
+#[test]
+fn qanalogue() -> Result<(), String> {
+    run_file("qanalogue")
 }

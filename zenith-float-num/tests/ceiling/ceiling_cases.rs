@@ -231,6 +231,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::fused_dot", false),
     ("ExactNum::fused_sum", false),
     ("ExactNum::gamma", false),
+    ("ExactNum::gaussian_binomial", false),
     ("ExactNum::gamma_cdf", false),
     ("ExactNum::gamma_pdf", false),
     ("ExactNum::gamma_quantile", false),
@@ -336,6 +337,8 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::rayleigh_cdf", false),
     ("ExactNum::rayleigh_pdf", false),
     ("ExactNum::rayleigh_quantile", false),
+    ("ExactNum::q_factorial", false),
+    ("ExactNum::q_pochhammer", false),
     ("ExactNum::reciprocal", false),
     ("ExactNum::rem_pi", false),
     ("ExactNum::riemann_zeta", false),
@@ -1147,6 +1150,9 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
             RoundingMode::ToEven,
         )),
         "ExactNum::wright_omega" => show(&x0.wright_omega(p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::q_pochhammer" => show(&x0.q_pochhammer(&x1, 3, p, RoundingMode::ToEven)),
+        "ExactNum::q_factorial" => show(&x0.q_factorial(3, p, RoundingMode::ToEven)),
+        "ExactNum::gaussian_binomial" => show(&x0.gaussian_binomial(5, 2, p, RoundingMode::ToEven)),
         "ExactNum::pareto_quantile" => {
             show(&x0.pareto_quantile(&x0, &x1, p, RoundingMode::ToEven, &mut cc))
         }
