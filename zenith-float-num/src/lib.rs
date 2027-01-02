@@ -63,6 +63,7 @@ mod orthopoly;
 mod parser;
 mod poly;
 mod primality;
+mod qanalogue;
 mod quadrature;
 mod radix_float;
 #[cfg(any(test, feature = "random"))]

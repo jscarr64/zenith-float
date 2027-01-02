@@ -265,6 +265,9 @@ fn discovered() -> Result<BTreeSet<String>, String> {
             set.insert(format!("ExactComplex::{name}"));
         }
     }
+    for name in pub_fn_names(&src("qanalogue.rs")?) {
+        set.insert(format!("ExactNum::{name}"));
+    }
     for name in pub_fn_names(&src("wigner.rs")?) {
         set.insert(format!("ExactNum::{name}"));
     }
@@ -337,6 +340,7 @@ fn accuracy_labels_cover_public_numeric_functions() -> Result<(), Box<dyn std::e
         "wigner.rs",
         "spherical.rs",
         "wright.rs",
+        "qanalogue.rs",
         "gauss_kronrod.rs",
         "accuracy.rs",
     ] {
