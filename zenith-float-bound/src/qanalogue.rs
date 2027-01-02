@@ -59,7 +59,10 @@ fn resource(op: &'static str, detail: &'static str) -> BoundError {
 }
 
 fn work_prec(prec: Precision) -> Precision {
-    prec.saturating_add(GUARD_BITS).min(MAX_PRECISION)
+    match prec.checked_add(GUARD_BITS) {
+        Some(v) => v.min(MAX_PRECISION),
+        None => MAX_PRECISION,
+    }
 }
 
 /// The exact integer ball `v` at width `wp`.
@@ -186,9 +189,10 @@ impl Ball {
             return Err(resource(op, "n above 1024"));
         }
         let wp = work_prec(prec);
-        let kk = usize::try_from(k.min(n.saturating_sub(k))).unwrap_or(0);
+        let kk =
+            usize::try_from(n.checked_sub(k).map(|rest| k.min(rest)).unwrap_or(0)).unwrap_or(0);
         let nn = usize::try_from(n).unwrap_or(0);
-        let mut qpow: Vec<Ball> = Vec::with_capacity(kk.saturating_add(1));
+        let mut qpow: Vec<Ball> = Vec::with_capacity(kk);
         qpow.push(exact_int(1, wp)?);
         while qpow.len() <= kk {
             let next = match qpow.last() {
@@ -197,7 +201,7 @@ impl Ball {
             };
             qpow.push(next);
         }
-        let mut row: Vec<Ball> = Vec::with_capacity(kk.saturating_add(1));
+        let mut row: Vec<Ball> = Vec::with_capacity(kk);
         for _ in 0..=kk {
             row.push(exact_int(0, wp)?);
         }
@@ -207,12 +211,7 @@ impl Ball {
         for m in 1..=nn {
             let top = m.min(kk);
             let mut prev = exact_int(1, wp)?;
-            for (j, slot) in row
-                .iter_mut()
-                .enumerate()
-                .take(top.saturating_add(1))
-                .skip(1)
-            {
+            for (j, slot) in row.iter_mut().enumerate().skip(1).take(top) {
                 let old = core::mem::replace(slot, exact_int(0, wp)?);
                 let qp = match qpow.get(j) {
                     Some(v) => ball_again(v)?,
