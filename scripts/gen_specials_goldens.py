@@ -38,6 +38,7 @@ ZIV = {
     "bi_prime", "bessel_j", "bessel_j_nu", "bessel_y", "bessel_i", "bessel_k",
     "elliptic_k", "elliptic_e_complete", "elliptic_f", "elliptic_e",
     "elliptic_pi", "elliptic_pi_complete", "elliptic_f_phi", "elliptic_e_phi",
+    "carlson_rf", "carlson_rd", "carlson_rj", "carlson_rc",
     "elliptic_pi_phi", "jacobi_am", "jacobi_sn", "jacobi_cn",
     "jacobi_dn", "jacobi_arcsn", "hypergeom_2f1", "betainc", "normal_cdf",
 }
@@ -54,6 +55,8 @@ FILE_OF = {
     "elliptic_pi": "elliptic", "elliptic_pi_complete": "elliptic",
     "elliptic_f_phi": "elliptic", "elliptic_e_phi": "elliptic",
     "elliptic_pi_phi": "elliptic",
+    "carlson_rf": "elliptic", "carlson_rd": "elliptic",
+    "carlson_rj": "elliptic", "carlson_rc": "elliptic",
     "jacobi_am": "jacobi", "jacobi_sn": "jacobi", "jacobi_cn": "jacobi",
     "jacobi_dn": "jacobi", "jacobi_arcsn": "jacobi",
     "ai": "airy", "bi": "airy", "ai_prime": "airy", "bi_prime": "airy",
@@ -171,6 +174,28 @@ def call_mp(op: str, args: list, extra: dict):
         return mp.ellippi(a[0], mp.asin(a[1]), a[2])
     if op == "elliptic_pi_complete":
         return mp.ellippi(a[0], mp.pi / 2, a[1])
+    if op == "carlson_rf":
+        if any(v < 0 for v in a) or sum(1 for v in a if v == 0) > 1:
+            return "nan"
+        return mp.elliprf(a[0], a[1], a[2])
+    if op == "carlson_rd":
+        if a[0] < 0 or a[1] < 0 or a[2] <= 0 or (a[0] == 0 and a[1] == 0):
+            return "nan"
+        return mp.elliprd(a[0], a[1], a[2])
+    if op == "carlson_rj":
+        if any(v < 0 for v in a[:3]) or a[3] <= 0 or sum(1 for v in a[:3] if v == 0) > 1:
+            return "nan"
+        return mp.elliprj(a[0], a[1], a[2], a[3])
+    if op == "carlson_rc":
+        if a[0] < 0 or a[1] == 0:
+            return "nan"
+        # mpmath elliprc follows the same principal-value branch for y < 0
+        # as the crate (checked against sqrt(x/(x-y)) * RC(x-y, -y)), except
+        # at x = 0 where mpmath gives -i*pi/(2 sqrt(-y)) and the crate/bound
+        # principal value is sqrt(0) * RC(-y, -y) = 0.
+        if a[0] == 0 and a[1] < 0:
+            return mp.mpf(0)
+        return mp.elliprc(a[0], a[1])
     if op == "jacobi_am":
         # mpmath has no "am". am(u|m) = asin(sn(u|m)) on the principal range.
         if a[0] == 0:
@@ -499,6 +524,12 @@ def eval_phi(op: str, raw_args: list[str], p: int, rm: str) -> dict:
 
 def eval_row(op: str, raw_args: list[str], p: int, rm: str, extra: dict) -> dict:
     CURRENT_OP[0] = op
+    carlson_dps = None
+    if op.startswith("carlson_"):
+        import mpmath as mp
+
+        carlson_dps = mp.mp.dps
+        mp.mp.dps = max(100, g.round_p(p) // 2 + 40)
     if op in PHI_OPS:
         return eval_phi(op, raw_args, p, rm)
     nums = []
@@ -527,7 +558,12 @@ def eval_row(op: str, raw_args: list[str], p: int, rm: str, extra: dict) -> dict
         value = call_mp(op, nums, parsed_extra)
     except (ValueError, ZeroDivisionError):
         value = "nan"
-    return pack(value, p, rm)
+    packed = pack(value, p, rm)
+    if carlson_dps is not None:
+        import mpmath as mp
+
+        mp.mp.dps = carlson_dps
+    return packed
 
 
 # (op, args, exact, lost_max or None, note or None, extra or None, only_deep_toeven)
@@ -600,6 +636,7 @@ def base_cases() -> list[dict]:
     add("elliptic_e", ["2", "0.3"], note="|x|>1 is InvalidArgument for E as well")
     add("elliptic_pi", ["0.2", sin04, "0.3"], note="Pi(n=0.2; sin(0.4)|m=0.3); x is sin(phi), m=k^2")
     add("jacobi_arcsn", [sin05, "0.3"], note="arcsn is F(sin phi|m)")
+
 
     # Audit misses. exact => limb-identical to the word-rounded value (red today).
     audit = [
@@ -813,6 +850,62 @@ def shortcut_cases() -> list[dict]:
     add("elliptic_pi", ["0.2", "0", "0.3"], "shortcut x=0")
     return rows
 
+
+
+def carlson_cases() -> list[dict]:
+    """Public Carlson RF/RD/RJ/RC rows, appended last so existing elliptic
+    sequence ids do not renumber."""
+    rows: list[dict] = []
+
+    def add(op, args, note=None):
+        rows.append({
+            "op": op,
+            "args": [str(a) for a in args],
+            "exact": False,
+            "lost_max": None,
+            "note": note,
+            "extra": {},
+            "grid": "family",
+        })
+
+    # Public Carlson RF/RD/RJ/RC. mpmath elliprf/elliprd/elliprj/elliprc is
+    # the independent oracle; limb-exact (Ziv). Domains match Ball::carlson_*.
+    add("carlson_rf", ["0", "1", "1"], note="RF(0,1,1) = pi/2")
+    add("carlson_rf", ["1", "2", "3"])
+    add("carlson_rf", ["0.5", "1", "2"])
+    add("carlson_rf", ["2", "2", "2"], note="RF(a,a,a) = 1/sqrt(a)")
+    add("carlson_rf", ["0", "0.25", "1"])
+    add("carlson_rf", ["-0", "1", "1"], note="-0 is zero")
+    add("carlson_rf", ["1e30", "2e30", "3e30"], note="common huge scale")
+    add("carlson_rf", ["1e-30", "2e-30", "3e-30"], note="common tiny scale")
+    add("carlson_rf", ["0", "0", "1"], note="two zeros invalid")
+    add("carlson_rf", ["-1", "1", "1"], note="negative invalid")
+    add("carlson_rd", ["0", "1", "1"], note="RD(0,1,1) = 3pi/4")
+    add("carlson_rd", ["1", "2", "3"])
+    add("carlson_rd", ["0", "2", "1"])
+    add("carlson_rd", ["2", "2", "2"], note="RD(a,a,a) = a^(-3/2)")
+    add("carlson_rd", ["0.5", "1", "0.25"])
+    add("carlson_rd", ["0", "0", "1"], note="x=y=0 invalid")
+    add("carlson_rd", ["1", "1", "0"], note="z=0 invalid")
+    add("carlson_rj", ["0", "1", "1", "2"])
+    add("carlson_rj", ["1", "2", "3", "4"])
+    add("carlson_rj", ["0", "1", "2", "0.5"])
+    add("carlson_rj", ["2", "2", "2", "2"], note="RJ(a,a,a,a) = a^(-3/2)")
+    add("carlson_rj", ["1", "2", "3", "3"], note="RJ(x,y,z,z) = RD(x,y,z)")
+    add("carlson_rj", ["1e100", "2e100", "3e100", "4e100"], note="common huge scale")
+    add("carlson_rj", ["1", "2", "3", "0"], note="pv=0 invalid")
+    add("carlson_rj", ["0", "0", "1", "2"], note="two zeros invalid")
+    add("carlson_rc", ["0", "1"], note="RC(0,1) = pi/2")
+    add("carlson_rc", ["1", "2"])
+    add("carlson_rc", ["2", "1"])
+    add("carlson_rc", ["1", "1"], note="RC(a,a) = 1/sqrt(a)")
+    add("carlson_rc", ["0.5", "2"])
+    add("carlson_rc", ["1", "-2"], note="y<0 principal-value branch")
+    add("carlson_rc", ["0", "-1"], note="RC(0,y<0) = 0")
+    add("carlson_rc", ["2", "-0.5"], note="y<0 principal-value branch")
+    add("carlson_rc", ["1", "0"], note="y=0 invalid")
+    add("carlson_rc", ["-1", "1"], note="x<0 invalid")
+    return rows
 
 def fixture_rows() -> list[dict]:
     rows = []
@@ -1046,7 +1139,15 @@ def main() -> None:
     pole = eval_row("elliptic_pi_phi", ["1", HALF_PI, "0.3"], 256, "ToEven", {})
     if pole.get("k") != "f":
         raise SystemExit(f"Pi(1; fl256(pi/2)|0.3) golden is not finite: {pole}")
-    cases = base_cases() + fixture_rows() + phi_cases() + shortcut_cases()
+    # Carlson oracle pins: RF(0,1,1) = pi/2 and the RC y<0 branch identity.
+    mp.mp.dps = 80
+    if abs(mp.elliprf(0, 1, 1) - mp.pi / 2) > mp.power(10, -60):
+        raise SystemExit("mpmath elliprf(0,1,1) is not pi/2")
+    rc_neg = mp.elliprc(1, -2)
+    rc_id = mp.sqrt(mp.mpf(1) / 3) * mp.elliprc(3, 2)
+    if abs(rc_neg - rc_id) > mp.power(10, -60):
+        raise SystemExit("mpmath elliprc y<0 branch is not the principal value")
+    cases = base_cases() + fixture_rows() + phi_cases() + shortcut_cases() + carlson_cases()
     files = expand(cases)
     OUT.mkdir(parents=True, exist_ok=True)
     for name, rows in files.items():
