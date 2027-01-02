@@ -34,6 +34,7 @@ pub mod elementary; // S3
 pub mod hypergeom; // S4a
 pub mod lu; // LA2
 pub mod matrix; // S6
+pub mod qanalogue; // q-analogues
 pub mod qr; // LA3
 pub mod quadrature; // S5
 pub mod spherical; // spherical harmonics Y_l^m

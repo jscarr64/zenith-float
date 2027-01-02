@@ -209,6 +209,10 @@ pub const ACCURACY: &[(&str, Accuracy)] = &[
     ("ExactNum::gammainc", Accuracy::CorrectlyRounded),
     ("ExactNum::gammainc_upper", Accuracy::CorrectlyRounded),
     (
+        "ExactNum::gaussian_binomial",
+        Accuracy::WorkingPrecision { lost_bits: 32 },
+    ),
+    (
         "ExactNum::gegenbauer",
         Accuracy::WorkingPrecision { lost_bits: 32 },
     ),
@@ -292,6 +296,14 @@ pub const ACCURACY: &[(&str, Accuracy)] = &[
     ("ExactNum::pow", Accuracy::CorrectlyRounded),
     ("ExactNum::powi", Accuracy::CorrectlyRounded),
     ("ExactNum::powsi", Accuracy::CorrectlyRounded),
+    (
+        "ExactNum::q_factorial",
+        Accuracy::WorkingPrecision { lost_bits: 32 },
+    ),
+    (
+        "ExactNum::q_pochhammer",
+        Accuracy::WorkingPrecision { lost_bits: 32 },
+    ),
     ("ExactNum::reciprocal", Accuracy::CorrectlyRounded),
     ("ExactNum::rem", Accuracy::CorrectlyRounded),
     ("ExactNum::riemann_zeta", Accuracy::Unspecified),
