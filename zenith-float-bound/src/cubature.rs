@@ -421,7 +421,14 @@ where
     let mut target: Option<Mag> = None;
     let mut next_scale_at: usize = 1;
     loop {
-        if total_rad.is_some() && heap.len() >= next_scale_at {
+        if heap.len() >= next_scale_at {
+            // Refresh the exact total and the scale target only at
+            // panel-count doublings: recomputing the total after
+            // every split is quadratic in the panel count when the
+            // incremental total goes inexact (wide radius ranges).
+            if total_rad.is_none() {
+                total_rad = total_radius(&heap);
+            }
             let fresh = scale_target(&heap, prec);
             target = Some(match target {
                 Some(old) if old <= fresh => old,
@@ -435,7 +442,22 @@ where
             }
         }
         if heap.len() >= opts.max_panels {
-            return Err(resource(op, "max_panels reached before the radius target"));
+            // One fresh exact check before refusing: the total may
+            // be stale-inexact between doubling refreshes.
+            if total_rad.is_none() {
+                total_rad = total_radius(&heap);
+            }
+            let fresh = scale_target(&heap, prec);
+            target = Some(match target {
+                Some(old) if old <= fresh => old,
+                _ => fresh,
+            });
+            match (&target, &total_rad) {
+                (Some(t), Some(total)) if Mag::from_exact_num(total) <= *t => break,
+                _ => {
+                    return Err(resource(op, "max_panels reached before the radius target"));
+                }
+            }
         }
         let panel = heap
             .pop()
@@ -473,17 +495,9 @@ where
                 }
                 _ => None,
             },
-            None => {
-                let rest_finite = heap.peek().is_none_or(|p| !p.contrib.rad().is_infinity());
-                if rest_finite && !left.rad().is_infinity() && !right.rad().is_infinity() {
-                    let mut panels: Vec<&Ball> = heap.iter().map(|p| &p.contrib).collect();
-                    panels.push(&left);
-                    panels.push(&right);
-                    sum_radii(panels.iter().copied())
-                } else {
-                    None
-                }
-            }
+            // Refreshed at the next panel-count doubling (loop top),
+            // never by a full heap scan after every split.
+            None => None,
         };
         let child_depth = panel
             .depth

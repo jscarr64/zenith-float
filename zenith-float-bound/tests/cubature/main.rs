@@ -310,7 +310,7 @@ fn cubature_dim_caps_and_radii() -> TestResult {
     let x6_bounds = |_panel: &[Ball], _prec: Precision| -> BoundResult<Vec<Mag>> {
         Ok(vec![Mag::from_exact_num(&num(720)), Mag::zero()])
     };
-    let v = integrate_box_boole(x6, x6_bounds, &unit(2), 16, &QuadOpts::default())?;
+    let v = integrate_box_boole(x6, x6_bounds, &unit(2), 32, &QuadOpts::default())?;
     let seventh = parse(
         "0.142857142857142857142857142857142857142857142857142857142857142857",
         &mut cc,
