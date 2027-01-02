@@ -2,7 +2,10 @@
 //! Generated from the `-> Self` public methods of `ExactNum` (ext.rs, catalog.rs) and `ExactComplex`
 //! (complex.rs) that take `p: usize`; Ball/ComplexBall are out of scope.
 
-use zenith_float_num::{Consts, Error, ExactComplex, ExactNum, RoundingMode};
+use zenith_float_num::{
+    cubic_spline_derivative, cubic_spline_eval, lagrange_eval, linear_interp, nearest_interp,
+    Consts, Error, ExactComplex, ExactNum, RoundingMode, SplineBoundary,
+};
 
 fn bad(v: &ExactNum) -> bool {
     v.err() == Some(Error::InvalidArgument)
@@ -206,6 +209,35 @@ fn exact_num_entry_points_reject_precision_zero() -> Result<(), Error> {
     }
     if !bad(&x().gaussian_binomial(5, 2, 0, rm)) {
         accepted.push("gaussian_binomial");
+    }
+    if !bad(&cubic_spline_eval(
+        &[x(), y()],
+        &[x(), y()],
+        SplineBoundary::Natural,
+        &x(),
+        0,
+        rm,
+    )) {
+        accepted.push("cubic_spline_eval");
+    }
+    if !bad(&cubic_spline_derivative(
+        &[x(), y()],
+        &[x(), y()],
+        SplineBoundary::Natural,
+        &x(),
+        0,
+        rm,
+    )) {
+        accepted.push("cubic_spline_derivative");
+    }
+    if !bad(&lagrange_eval(&[x(), y()], &[x(), y()], &x(), 0, rm)) {
+        accepted.push("lagrange_eval");
+    }
+    if !bad(&linear_interp(&[x(), y()], &[x(), y()], &x(), 0, rm)) {
+        accepted.push("linear_interp");
+    }
+    if !bad(&nearest_interp(&[x(), y()], &[x(), y()], &x(), 0, rm)) {
+        accepted.push("nearest_interp");
     }
     if !bad(&x().wright_omega(0, rm, &mut cc)) {
         accepted.push("wright_omega");
