@@ -42,7 +42,7 @@ fn contains(part: &Ball, value: &ExactNum) -> bool {
         Err(_) => return false,
     };
     let wide = PREC + 256;
-    let diff = ExactNum::sub_ref(value, part.mid(), wide, RoundingMode::None);
+    let diff = value.add_full_prec(&part.mid().neg_ref());
     let slack = ExactNum::from(1i64).ldexp(-200, wide, RoundingMode::ToEven);
     let bound = rad.add(&slack, wide, RoundingMode::Up);
     let mag = if diff.is_negative() {
