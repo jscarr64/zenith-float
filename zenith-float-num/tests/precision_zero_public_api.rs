@@ -177,6 +177,18 @@ fn exact_num_entry_points_reject_precision_zero() -> Result<(), Error> {
     if !bad(&x().elliptic_e_phi(&y(), 0, rm, &mut cc)) {
         accepted.push("elliptic_e_phi");
     }
+    if !bad(&x().carlson_rf(&y(), &y(), 0, rm, &mut cc)) {
+        accepted.push("carlson_rf");
+    }
+    if !bad(&x().carlson_rd(&y(), &y(), 0, rm, &mut cc)) {
+        accepted.push("carlson_rd");
+    }
+    if !bad(&x().carlson_rj(&y(), &y(), &y(), 0, rm, &mut cc)) {
+        accepted.push("carlson_rj");
+    }
+    if !bad(&x().carlson_rc(&y(), 0, rm, &mut cc)) {
+        accepted.push("carlson_rc");
+    }
     if !bad(&x().jacobi_am(&y(), 0, rm, &mut cc)) {
         accepted.push("jacobi_am");
     }
