@@ -160,6 +160,7 @@ fn interp_ball_enclosure() -> TestResult {
         contains(&v, &parse("0", &mut cc)),
         "nearest tie contains lower",
     )?;
+    check(v.rad().is_zero(), "nearest exact radius zero")?;
     Ok(())
 }
 
@@ -198,6 +199,10 @@ fn interp_ball_straddle_and_wide() -> TestResult {
     let v = nearest_interp(&xs, &ys, &x, PREC, &strict)?;
     check(contains(&v, &parse("0", &mut cc)), "nearest hull low")?;
     check(contains(&v, &parse("1", &mut cc)), "nearest hull high")?;
+    check(
+        !contains(&v, &parse("2", &mut cc)),
+        "nearest hull excludes far value",
+    )?;
     Ok(())
 }
 
