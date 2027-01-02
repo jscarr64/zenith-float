@@ -167,6 +167,7 @@ pub const ACCURACY: &[(&str, Accuracy)] = &[
     ("ExactNum::ci", Accuracy::CorrectlyRounded),
     ("ExactNum::clausen_cl2", Accuracy::Unspecified),
     ("ExactNum::clausen_cl3", Accuracy::Unspecified),
+    ("ExactNum::clebsch_gordan", Accuracy::CorrectlyRounded),
     ("ExactNum::copysign", Accuracy::CorrectlyRounded),
     ("ExactNum::cos", Accuracy::CorrectlyRounded),
     ("ExactNum::cosh", Accuracy::CorrectlyRounded),
@@ -305,6 +306,8 @@ pub const ACCURACY: &[(&str, Accuracy)] = &[
     ("ExactNum::two_product", Accuracy::CorrectlyRounded),
     ("ExactNum::two_sum", Accuracy::CorrectlyRounded),
     ("ExactNum::weber_e", Accuracy::Unspecified),
+    ("ExactNum::wigner_3j", Accuracy::CorrectlyRounded),
+    ("ExactNum::wigner_6j", Accuracy::CorrectlyRounded),
     ("GkResult::abs_err_est", Accuracy::Enclosure),
 ];
 

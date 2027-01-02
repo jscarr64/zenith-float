@@ -36,6 +36,7 @@ pub mod lu; // LA2
 pub mod matrix; // S6
 pub mod qr; // LA3
 pub mod quadrature; // S5
+pub mod wigner; // Clebsch-Gordan / Wigner 3j/6j
 pub mod zf_special; // S4c
 
 // Held slices (HOLD.md at the repo root): not compiled; the mod line stays here, commented.
