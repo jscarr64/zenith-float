@@ -238,6 +238,7 @@ compile_error!("zenith-float requires a 64-bit target (target_pointer_width = 64
 ///  - `ExactComplex::spherical_harmonic_y(l, m, &theta, &phi, p, rm, &mut cc)`: spherical harmonic `Y_l^m(theta, phi)`, physics convention with Condon-Shortley phase, working-precision; `|m| > l` or a non-finite angle is NaN, `l > 256` a resource refusal.
 ///  - `wright_omega(x)` / `ExactComplex::wright_omega(p, rm, &mut cc)`: Wright omega, `omega + Log omega = z`, cuts `Im z = +-pi`, `Re z <= -1`, working-precision; `omega(1) = 1` exactly.
 ///  - `q_pochhammer(a, q, n)`, `q_factorial(q, n)`, `gaussian_binomial(q, n, k)`: q-analogues, exact counts, working-precision; Gaussian by Pascal recurrence (roots of unity answer the polynomial value).
+///  - `cubic_spline_eval(xs, ys, boundary, x, p, rm)`, `cubic_spline_derivative`, `lagrange_eval`, `linear_interp`, `nearest_interp`: spline (natural/clamped/not-a-knot) and general interpolation over data slices, working-precision; no `expr!` leaves.
 ///  - `jacobi_am(u, m)`, `jacobi_sn(u, m)`, `jacobi_cn(u, m)`, `jacobi_dn(u, m)`, `jacobi_cd(u, m)`, `jacobi_ns`, `jacobi_nc`, `jacobi_nd`, `jacobi_sc`, `jacobi_sd`, `jacobi_cs`, `jacobi_ds`, `jacobi_dc`: Jacobi elliptic functions (\(m=k^2\in[0,1]\)).
 ///  - `legendre_p(x, n)`, `legendre_p_assoc(x, n, m)`: Legendre / associated (Condon–Shortley).
 ///  - `hypergeom_2f1(a, b, c, z)`: Gaussian \({}_2F_1\).
