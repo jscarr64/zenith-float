@@ -189,6 +189,15 @@ fn exact_num_entry_points_reject_precision_zero() -> Result<(), Error> {
     if !bad(&x().carlson_rc(&y(), 0, rm, &mut cc)) {
         accepted.push("carlson_rc");
     }
+    if !bad(&ExactNum::wigner_3j([2, 2, 0], [0, 0, 0], 0, rm)) {
+        accepted.push("wigner_3j");
+    }
+    if !bad(&ExactNum::clebsch_gordan([2, 2, 4], [2, 0, 2], 0, rm)) {
+        accepted.push("clebsch_gordan");
+    }
+    if !bad(&ExactNum::wigner_6j([2, 2, 2, 2, 2, 2], 0, rm)) {
+        accepted.push("wigner_6j");
+    }
     if !bad(&x().jacobi_am(&y(), 0, rm, &mut cc)) {
         accepted.push("jacobi_am");
     }
