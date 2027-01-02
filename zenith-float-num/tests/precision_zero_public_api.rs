@@ -198,6 +198,17 @@ fn exact_num_entry_points_reject_precision_zero() -> Result<(), Error> {
     if !bad(&ExactNum::wigner_6j([2, 2, 2, 2, 2, 2], 0, rm)) {
         accepted.push("wigner_6j");
     }
+    if !bad_c(&ExactComplex::spherical_harmonic_y(
+        2,
+        1,
+        &x(),
+        &y(),
+        0,
+        rm,
+        &mut cc,
+    )) {
+        accepted.push("spherical_harmonic_y");
+    }
     if !bad(&x().jacobi_am(&y(), 0, rm, &mut cc)) {
         accepted.push("jacobi_am");
     }

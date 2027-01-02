@@ -296,6 +296,12 @@ fn eval_real(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Result<Canon, String> {
+    if op == "spherical_harmonic_y" {
+        let l = u32::try_from(idx(toks, 0)?).map_err(|_| "l")?;
+        let m = i32::try_from(sidx(toks, 1)?).map_err(|_| "m")?;
+        let y = ExactComplex::spherical_harmonic_y(l, m, num(toks, 2)?, num(toks, 3)?, p, rm, cc);
+        return Ok(complex_of(&y));
+    }
     if let Some(Tok::N(x)) = toks.first() {
         if let Some(y) = eval_unary(op, x, p, rm, cc) {
             return Ok(canon_of(&y));
@@ -655,6 +661,9 @@ fn smoke_ok(got: &Canon, expect: &Canon) -> Result<(), String> {
 }
 
 fn accuracy_path(op: &str) -> String {
+    if op == "spherical_harmonic_y" {
+        return "ExactComplex::spherical_harmonic_y".to_string();
+    }
     if let Some(rest) = op.strip_prefix("c.") {
         let name = match rest {
             "bessel_j" => "bessel_j_nu",
@@ -926,4 +935,9 @@ fn other() -> Result<(), String> {
 #[test]
 fn wigner() -> Result<(), String> {
     run_file("wigner")
+}
+
+#[test]
+fn spherical() -> Result<(), String> {
+    run_file("spherical")
 }
