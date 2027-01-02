@@ -38,7 +38,7 @@ use crate::ball::Ball;
 use crate::error::{BoundError, BoundResult};
 use crate::mag::Mag;
 use crate::precision::{Precision, MAX_PRECISION, MIN_PRECISION};
-use crate::quadrature::QuadOpts;
+use crate::quadrature::{copy_exact, QuadOpts};
 
 /// Guard bits of the working precision over `prec` (16.S5.2).
 const GUARD_BITS: Precision = 64;
@@ -434,7 +434,10 @@ where
                 Some(old) if old <= fresh => old,
                 _ => fresh,
             });
-            next_scale_at = heap.len().saturating_mul(2);
+            next_scale_at = heap
+                .len()
+                .checked_mul(2)
+                .ok_or_else(|| resource(op, "panel count overflow"))?;
         }
         if let (Some(t), Some(total)) = (&target, &total_rad) {
             if Mag::from_exact_num(total) <= *t {
@@ -665,10 +668,6 @@ fn exact_sub(op: &'static str, a: &ExactNum, b: &ExactNum) -> BoundResult<ExactN
 }
 
 /// An owned copy of the exact value `x`: `x + 0` at full precision.
-fn copy_exact(op: &'static str, x: &ExactNum) -> BoundResult<ExactNum> {
-    exact_add(op, x, &ExactNum::from(0i64))
-}
-
 /// `a` compared with `b`; `None` when either is NaN.
 fn cmp_exact(a: &ExactNum, b: &ExactNum) -> Option<Ordering> {
     a.compare(b).map(|s| s.cmp(&0))

@@ -33,7 +33,7 @@ fn num(v: i64) -> ExactNum {
     ExactNum::from(v)
 }
 
-fn copy(x: &ExactNum) -> ExactNum {
+fn again(x: &ExactNum) -> ExactNum {
     x.add_full_prec(&ExactNum::from(0i64))
 }
 
@@ -42,7 +42,7 @@ fn ball_again(b: &Ball) -> BoundResult<Ball> {
         (Some(m), Some(e)) => Mag::finite(m, e)?,
         _ => Mag::infinity(),
     };
-    Ball::from_mid_rad(copy(b.mid()), rad, b.prec())
+    Ball::from_mid_rad(again(b.mid()), rad, b.prec())
 }
 
 fn contains(part: &Ball, value: &ExactNum) -> bool {
@@ -93,8 +93,8 @@ fn boole_enclosure() -> TestResult {
         "2.7182818284590452353602874713526624977572470936999595749669676277240766303535",
         &mut cc,
     );
-    let em1 = copy(&e).sub(&num(1), 512, RoundingMode::ToEven);
-    let want2 = copy(&em1).mul(&em1, 512, RoundingMode::ToEven);
+    let em1 = again(&e).sub(&num(1), 512, RoundingMode::ToEven);
+    let want2 = again(&em1).mul(&em1, 512, RoundingMode::ToEven);
     // d^6/dx^6 exp(x+y) = exp(x+y) <= e^2 < 8 on the unit square.
     let coarse = integrate_box_boole(
         exp_sum,
@@ -121,7 +121,7 @@ fn boole_enclosure() -> TestResult {
     )?;
     check(fine.prec() == 32, "prec kept")?;
     // Three dimensions: bound e^3 < 21.
-    let want3 = copy(&want2).mul(&em1, 512, RoundingMode::ToEven);
+    let want3 = again(&want2).mul(&em1, 512, RoundingMode::ToEven);
     let v = integrate_box_boole(
         exp_sum,
         const_bounds(21, 3),
@@ -154,8 +154,8 @@ fn box_enclosure() -> TestResult {
         "2.7182818284590452353602874713526624977572470936999595749669676277240766303535",
         &mut cc,
     );
-    let em1 = copy(&e).sub(&num(1), 512, RoundingMode::ToEven);
-    let want2 = copy(&em1).mul(&em1, 512, RoundingMode::ToEven);
+    let em1 = again(&e).sub(&num(1), 512, RoundingMode::ToEven);
+    let want2 = again(&em1).mul(&em1, 512, RoundingMode::ToEven);
     let mut budget = QuadOpts::default();
     // Variation only in y: cycling the split dimension reaches the
     // target within a small budget; splitting x forever cannot.
@@ -189,8 +189,8 @@ fn orientation_and_degenerate() -> TestResult {
         "2.7182818284590452353602874713526624977572470936999595749669676277240766303535",
         &mut cc,
     );
-    let em1 = copy(&e).sub(&num(1), 512, RoundingMode::ToEven);
-    let want2 = copy(&em1).mul(&em1, 512, RoundingMode::ToEven).neg();
+    let em1 = again(&e).sub(&num(1), 512, RoundingMode::ToEven);
+    let want2 = again(&em1).mul(&em1, 512, RoundingMode::ToEven).neg();
     let reversed = [(num(1), num(0)), (num(0), num(1))];
     let v = integrate_box_boole(
         exp_sum,
