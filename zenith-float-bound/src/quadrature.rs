@@ -486,7 +486,7 @@ fn exact_sub(op: &'static str, a: &ExactNum, b: &ExactNum) -> BoundResult<ExactN
 }
 
 /// An owned copy of the exact value `x` (`ExactNum` is not `Clone`): `x + 0` at full precision.
-fn copy_exact(op: &'static str, x: &ExactNum) -> BoundResult<ExactNum> {
+pub(crate) fn copy_exact(op: &'static str, x: &ExactNum) -> BoundResult<ExactNum> {
     exact_add(op, x, &ExactNum::from(0i64))
 }
 
