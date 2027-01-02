@@ -42,7 +42,7 @@ MUTANTS = [
     ("D433", NUM, "acc = acc.mul_body(&qnum, wp, none);", "acc = acc.div_body(&qnum, wp, none);"),
     ("D434", NUM, "qpow = qpow.mul_body(self, wp, none);\n        }\n        finish(acc, p, rm)\n    }\n\n    /// Gaussian", "qpow = qpow.mul_body(&qnum, wp, none);\n        }\n        finish(acc, p, rm)\n    }\n\n    /// Gaussian"),
     ("D435", NUM, "if n <= 1 {", "if n < 1 {"),
-    ("D436", NUM, "let kk = usize::try_from(k.min(n - k)).unwrap_or(0);", "let kk = usize::try_from(k.max(n - k)).unwrap_or(0);"),
+    ("D436", NUM, "let kk = usize::try_from(k.min(n - k)).unwrap_or(0);", "let kk = usize::try_from(k.min(n - k).saturating_add(1)).unwrap_or(0);"),
     ("D437", NUM, "let mut prev = one_at(wp);", "let mut prev = zero_at(wp);"),
     ("D438", NUM, "&ExactNum::mul_ref_body(&qpow[j], &old, wp, none),", "&ExactNum::mul_ref_body(&qpow[j - 1], &old, wp, none),"),
     ("D439", NUM, "let next = ExactNum::add_ref_body(\n                    &prev,", "let next = ExactNum::sub_ref_body(\n                    &prev,"),

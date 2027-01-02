@@ -74,6 +74,9 @@ fn qanalogue_ball_enclosure() -> TestResult {
         contains(&v, &parse("4.921875", &mut cc)),
         "factorial contains",
     )?;
+    let v = q.q_factorial(5, PREC, &strict)?;
+    let exact = parse("0.5", &mut cc).q_factorial(5, 256, RoundingMode::ToEven);
+    check(contains(&v, &exact), "factorial odd contains")?;
     let v = q.gaussian_binomial(4, 2, PREC, &strict)?;
     check(contains(&v, &parse("2.1875", &mut cc)), "gaussian contains")?;
     // Root of unity encloses the polynomial value.

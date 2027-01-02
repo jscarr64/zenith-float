@@ -16,7 +16,7 @@
 //! zenith-float-num/src/qanalogue.rs:q_factorial  D433 product as quotient qanalogue_mutant_kills
 //! zenith-float-num/src/qanalogue.rs:q_factorial  D434 q power base       qanalogue_mutant_kills
 //! zenith-float-num/src/qanalogue.rs:q_factorial  D435 exact case narrowed qanalogue_mutant_kills
-//! zenith-float-num/src/qanalogue.rs:gaussian     D436 symmetry cut       qanalogue_mutant_kills
+//! zenith-float-num/src/qanalogue.rs:gaussian     D436 symmetry cut shifted       qanalogue_mutant_kills
 //! zenith-float-num/src/qanalogue.rs:gaussian     D437 Pascal seed        qanalogue_mutant_kills
 //! zenith-float-num/src/qanalogue.rs:gaussian     D438 Pascal q power     qanalogue_mutant_kills
 //! zenith-float-num/src/qanalogue.rs:gaussian     D439 Pascal sign        qanalogue_mutant_kills
