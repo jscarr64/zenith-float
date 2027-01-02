@@ -16,8 +16,9 @@ use std::time::Duration;
 use zenith_float_testkit::test_time;
 
 use zenith_float_num::{
-    accuracy_of, Accuracy, Consts, Error, ExactComplex, ExactNum, Exponent, FoxHParams,
-    HeunGParams, MeijerParams, Radix, RoundingMode, Sign, Word, INF_NEG, INF_POS,
+    accuracy_of, cubic_spline_derivative, cubic_spline_eval, lagrange_eval, linear_interp,
+    nearest_interp, Accuracy, Consts, Error, ExactComplex, ExactNum, Exponent, FoxHParams,
+    HeunGParams, MeijerParams, Radix, RoundingMode, Sign, SplineBoundary, Word, INF_NEG, INF_POS,
 };
 
 /// `|x|` for an operand that stays borrowed: fresh `±1` times `x` at `x`'s own precision.
@@ -289,6 +290,47 @@ fn eval_unary(
     })
 }
 
+/// Interpolation rows: `n:<count>`, spline rows then `n:<boundary>`,
+/// then xs, ys, x, and the clamped slopes when boundary is 1.
+fn eval_interp(op: &str, toks: &[Tok], p: usize, rm: RoundingMode) -> Result<Canon, String> {
+    let n = idx(toks, 0)?;
+    let spline = op.starts_with("cubic_spline");
+    let base = if spline { 2 } else { 1 };
+    let copy = |i: usize| -> Result<ExactNum, String> {
+        Ok(num(toks, i)?.add_full_prec(&ExactNum::from_word(0, 64)))
+    };
+    let mut xs = Vec::with_capacity(n);
+    let mut ys = Vec::with_capacity(n);
+    for j in 0..n {
+        xs.push(copy(base + j)?);
+        ys.push(copy(base + n + j)?);
+    }
+    let x = num(toks, base + 2 * n)?;
+    let y = match op {
+        "cubic_spline_eval" | "cubic_spline_derivative" => {
+            let boundary = match idx(toks, 1)? {
+                0 => SplineBoundary::Natural,
+                1 => SplineBoundary::Clamped {
+                    left: num(toks, base + 2 * n + 1)?,
+                    right: num(toks, base + 2 * n + 2)?,
+                },
+                2 => SplineBoundary::NotAKnot,
+                _ => return Err("boundary".to_string()),
+            };
+            if op == "cubic_spline_eval" {
+                cubic_spline_eval(&xs, &ys, boundary, x, p, rm)
+            } else {
+                cubic_spline_derivative(&xs, &ys, boundary, x, p, rm)
+            }
+        }
+        "lagrange_eval" => lagrange_eval(&xs, &ys, x, p, rm),
+        "linear_interp" => linear_interp(&xs, &ys, x, p, rm),
+        "nearest_interp" => nearest_interp(&xs, &ys, x, p, rm),
+        _ => return Err(format!("interp op {op}")),
+    };
+    Ok(canon_of(&y))
+}
+
 fn eval_real(
     op: &str,
     toks: &[Tok],
@@ -297,6 +339,16 @@ fn eval_real(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Result<Canon, String> {
+    if matches!(
+        op,
+        "cubic_spline_eval"
+            | "cubic_spline_derivative"
+            | "lagrange_eval"
+            | "linear_interp"
+            | "nearest_interp"
+    ) {
+        return eval_interp(op, toks, p, rm);
+    }
     if op == "spherical_harmonic_y" {
         let l = u32::try_from(idx(toks, 0)?).map_err(|_| "l")?;
         let m = i32::try_from(sidx(toks, 1)?).map_err(|_| "m")?;
@@ -678,6 +730,16 @@ fn smoke_ok(got: &Canon, expect: &Canon) -> Result<(), String> {
 }
 
 fn accuracy_path(op: &str) -> String {
+    if matches!(
+        op,
+        "cubic_spline_eval"
+            | "cubic_spline_derivative"
+            | "lagrange_eval"
+            | "linear_interp"
+            | "nearest_interp"
+    ) {
+        return format!("<free>::{op}");
+    }
     if op == "spherical_harmonic_y" {
         return "ExactComplex::spherical_harmonic_y".to_string();
     }
@@ -967,4 +1029,9 @@ fn wright() -> Result<(), String> {
 #[test]
 fn qanalogue() -> Result<(), String> {
     run_file("qanalogue")
+}
+
+#[test]
+fn interp() -> Result<(), String> {
+    run_file("interp")
 }

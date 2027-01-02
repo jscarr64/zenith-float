@@ -51,6 +51,26 @@ impl Accuracy {
 
 /// Path (`Type::method` or `Type::field`) to its accuracy class.
 pub const ACCURACY: &[(&str, Accuracy)] = &[
+    (
+        "<free>::cubic_spline_derivative",
+        Accuracy::WorkingPrecision { lost_bits: 32 },
+    ),
+    (
+        "<free>::cubic_spline_eval",
+        Accuracy::WorkingPrecision { lost_bits: 32 },
+    ),
+    (
+        "<free>::lagrange_eval",
+        Accuracy::WorkingPrecision { lost_bits: 32 },
+    ),
+    (
+        "<free>::linear_interp",
+        Accuracy::WorkingPrecision { lost_bits: 32 },
+    ),
+    (
+        "<free>::nearest_interp",
+        Accuracy::WorkingPrecision { lost_bits: 32 },
+    ),
     ("Ball::rad", Accuracy::Enclosure),
     ("ComplexBall::rad", Accuracy::Enclosure),
     ("ExactComplex::abs", Accuracy::CorrectlyRounded),

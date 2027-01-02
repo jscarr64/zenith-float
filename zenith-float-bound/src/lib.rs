@@ -32,6 +32,7 @@ pub mod dist; // ball distributions slices (a)/(b)/(c)/(d)
 pub mod eigen; // LA5
 pub mod elementary; // S3
 pub mod hypergeom; // S4a
+pub mod interp; // spline / general interpolation
 pub mod lu; // LA2
 pub mod matrix; // S6
 pub mod qanalogue; // q-analogues
