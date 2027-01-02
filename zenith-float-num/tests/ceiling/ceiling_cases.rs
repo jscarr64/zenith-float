@@ -176,6 +176,7 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::chi_squared_quantile", false),
     ("ExactNum::ci", false),
     ("ExactNum::clausen_cl2", false),
+    ("ExactNum::clebsch_gordan", false),
     ("ExactNum::clausen_cl3", false),
     ("ExactNum::convert_from_radix", true),
     ("ExactNum::copysign", false),
@@ -367,6 +368,8 @@ pub const ROWS: &[(&str, bool)] = &[
     ("ExactNum::weibull_quantile", false),
     ("ExactNum::wishart_log_pdf", false),
     ("ExactNum::wishart_pdf", false),
+    ("ExactNum::wigner_3j", false),
+    ("ExactNum::wigner_6j", false),
     ("ExactNumArray::acos", false),
     ("ExactNumArray::acosh", false),
     ("ExactNumArray::ai", false),
@@ -835,6 +838,12 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
         }
         "ExactNum::ci" => show(&x0.ci(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::clausen_cl2" => show(&x0.clausen_cl2(p, RoundingMode::ToEven, &mut cc)),
+        "ExactNum::clebsch_gordan" => show(&ExactNum::clebsch_gordan(
+            [2, 2, 4],
+            [2, 0, 2],
+            p,
+            RoundingMode::ToEven,
+        )),
         "ExactNum::clausen_cl3" => show(&x0.clausen_cl3(p, RoundingMode::ToEven, &mut cc)),
         "ExactNum::convert_from_radix" => show(&ExactNum::convert_from_radix(
             Sign::Pos,
@@ -1112,6 +1121,17 @@ pub fn run(name: &str, p: usize) -> Result<String, String> {
             p,
             RoundingMode::ToEven,
             &mut cc,
+        )),
+        "ExactNum::wigner_3j" => show(&ExactNum::wigner_3j(
+            [2, 2, 4],
+            [2, 0, -2],
+            p,
+            RoundingMode::ToEven,
+        )),
+        "ExactNum::wigner_6j" => show(&ExactNum::wigner_6j(
+            [2, 2, 2, 2, 2, 2],
+            p,
+            RoundingMode::ToEven,
         )),
         "ExactNum::pareto_quantile" => {
             show(&x0.pareto_quantile(&x0, &x1, p, RoundingMode::ToEven, &mut cc))

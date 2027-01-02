@@ -47,6 +47,7 @@ enum Canon {
 enum Tok {
     N(ExactNum),
     I(usize),
+    S(i64),
     Z(ExactComplex),
 }
 
@@ -161,6 +162,10 @@ fn arg_value(tok: &str, p: usize, cc: &mut Consts) -> ExactNum {
 }
 
 fn parse_tok(tok: &str, p: usize, cc: &mut Consts) -> Result<Tok, String> {
+    if let Some(rest) = tok.strip_prefix("z:") {
+        let n = rest.parse::<i64>().map_err(|_| format!("signed {tok}"))?;
+        return Ok(Tok::S(n));
+    }
     if let Some(rest) = tok.strip_prefix("n:") {
         let n = rest.parse::<usize>().map_err(|_| format!("int {tok}"))?;
         return Ok(Tok::I(n));
@@ -188,6 +193,13 @@ fn idx(toks: &[Tok], i: usize) -> Result<usize, String> {
     match toks.get(i) {
         Some(Tok::I(n)) => Ok(*n),
         _ => Err(format!("arg {i} is not an integer")),
+    }
+}
+
+fn sidx(toks: &[Tok], i: usize) -> Result<i64, String> {
+    match toks.get(i) {
+        Some(Tok::S(n)) => Ok(*n),
+        _ => Err(format!("arg {i} is not a signed integer")),
     }
 }
 
@@ -284,8 +296,10 @@ fn eval_real(
     rm: RoundingMode,
     cc: &mut Consts,
 ) -> Result<Canon, String> {
-    if let Some(y) = eval_unary(op, num(toks, 0)?, p, rm, cc) {
-        return Ok(canon_of(&y));
+    if let Some(Tok::N(x)) = toks.first() {
+        if let Some(y) = eval_unary(op, x, p, rm, cc) {
+            return Ok(canon_of(&y));
+        }
     }
     let y = match op {
         "gammainc" => num(toks, 0)?.gammainc(num(toks, 1)?, p, rm, cc),
@@ -308,6 +322,30 @@ fn eval_real(
             num(toks, 0)?.carlson_rj(num(toks, 1)?, num(toks, 2)?, num(toks, 3)?, p, rm, cc)
         }
         "carlson_rc" => num(toks, 0)?.carlson_rc(num(toks, 1)?, p, rm, cc),
+        "wigner_3j" => ExactNum::wigner_3j(
+            [sidx(toks, 0)?, sidx(toks, 1)?, sidx(toks, 2)?],
+            [sidx(toks, 3)?, sidx(toks, 4)?, sidx(toks, 5)?],
+            p,
+            rm,
+        ),
+        "clebsch_gordan" => ExactNum::clebsch_gordan(
+            [sidx(toks, 0)?, sidx(toks, 1)?, sidx(toks, 2)?],
+            [sidx(toks, 3)?, sidx(toks, 4)?, sidx(toks, 5)?],
+            p,
+            rm,
+        ),
+        "wigner_6j" => ExactNum::wigner_6j(
+            [
+                sidx(toks, 0)?,
+                sidx(toks, 1)?,
+                sidx(toks, 2)?,
+                sidx(toks, 3)?,
+                sidx(toks, 4)?,
+                sidx(toks, 5)?,
+            ],
+            p,
+            rm,
+        ),
         "jacobi_am" => num(toks, 0)?.jacobi_am(num(toks, 1)?, p, rm, cc),
         "jacobi_sn" => num(toks, 0)?.jacobi_sn(num(toks, 1)?, p, rm, cc),
         "jacobi_cn" => num(toks, 0)?.jacobi_cn(num(toks, 1)?, p, rm, cc),
@@ -883,4 +921,9 @@ fn complex() -> Result<(), String> {
 #[test]
 fn other() -> Result<(), String> {
     run_file("other")
+}
+
+#[test]
+fn wigner() -> Result<(), String> {
+    run_file("wigner")
 }

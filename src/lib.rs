@@ -234,6 +234,7 @@ compile_error!("zenith-float requires a 64-bit target (target_pointer_width = 64
 ///  - `bessel_j_nu(x, nu)`, `bessel_y(x, nu)`, `bessel_i(x, nu)`, `bessel_k(x, nu)`: real-order Bessel.
 ///  - `elliptic_k(m)`, `elliptic_e(m)`, `elliptic_f(x, m)`, `elliptic_e_inc(x, m)`, `elliptic_pi(n, m)`, `elliptic_pi_inc(n, x, m)`: elliptic integrals (\(m=k^2\), \(x=\sin\varphi\)).
 ///  - `carlson_rf(x, y, z)`, `carlson_rd(x, y, z)`, `carlson_rj(x, y, z, pv)`, `carlson_rc(x, y)`: Carlson symmetric integrals (RC `y < 0` is the real principal value).
+///  - `ExactNum::wigner_3j([2j1,2j2,2j3], [2m1,2m2,2m3], p, rm)`, `ExactNum::clebsch_gordan([2j1,2j2,2j], [2m1,2m2,2m], p, rm)`, `ExactNum::wigner_6j([2a,2b,2c,2d,2e,2f], p, rm)`: Wigner 3j / Clebsch-Gordan / 6j coefficients from doubled quantum numbers, correctly rounded; selection-rule violations are exact 0, invalid pairs NaN.
 ///  - `jacobi_am(u, m)`, `jacobi_sn(u, m)`, `jacobi_cn(u, m)`, `jacobi_dn(u, m)`, `jacobi_cd(u, m)`, `jacobi_ns`, `jacobi_nc`, `jacobi_nd`, `jacobi_sc`, `jacobi_sd`, `jacobi_cs`, `jacobi_ds`, `jacobi_dc`: Jacobi elliptic functions (\(m=k^2\in[0,1]\)).
 ///  - `legendre_p(x, n)`, `legendre_p_assoc(x, n, m)`: Legendre / associated (Condon–Shortley).
 ///  - `hypergeom_2f1(a, b, c, z)`: Gaussian \({}_2F_1\).

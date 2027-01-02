@@ -72,6 +72,7 @@ mod roots;
 mod strop;
 #[cfg(test)]
 mod test_must;
+mod wigner;
 /// `?` on a library `Result` inside a unit test returning `Result<(), String>` (see `test_must`).
 #[cfg(test)]
 impl From<Error> for alloc::string::String {
